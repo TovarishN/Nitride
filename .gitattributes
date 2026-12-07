@@ -1,4 +1,6 @@
 * text=auto eol=lf
 # Vendored third-party corpus keeps its original bytes.
 languages/csharp4/corpus/** -text
+# Vendored CSNitrogen grammars keep the bytes provenance.json hashes.
+languages/csharp/Grammars/** -text
 tests/json-testsuite/** -text

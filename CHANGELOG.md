@@ -20,6 +20,10 @@ their linked reports.
 The [improvement tracker](docs/project/improvement-tracker.md) maps this work to
 the original review suggestions and records remaining scope.
 
+- Every CSNitrogen C# profile (CSharp1–CSharp14, CSharp7_1–CSharp7_3, CSharp1Safe)
+  as a workspace language, vendored with provenance by `scripts/vendor_csharp.py`;
+  separated lists admit any delimiter, and observed trees keep rules that test parse
+  context, as Nitrogen does. [C# profiles](languages/csharp/README.md).
 - Standalone `nitride` Rust facade, optional Cargo build helper, owned calculator
   example and documented source compatibility contract. [Embedding guide](docs/guides/embedding.md).
 - Shared-parser module split, documentation index/architecture guide and a bounded

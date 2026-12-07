@@ -256,6 +256,75 @@ fn vendored_csharp4_matches_provenance() {
 }
 
 #[test]
+fn separated_lists_admit_any_delimiter() {
+    // CSNitrogen's interpolated strings separate holes by a token, as Nitrogen
+    // admits: `(Hole; Mid)+` is `Hole (Mid Hole)*`.
+    let prepared = prepare(
+        "syntax module Test { token Mid = \"}\" \"{\"; token Num = ['0'..'9']+; syntax Hole = Value:Num; syntax Start = \"a\" (Hole; Mid)+; }",
+    )
+    .unwrap();
+    let start = prepared["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "Test.Start")
+        .unwrap();
+    let list = &start["expr"]["items"][1];
+    assert_eq!(list["kind"], "sequence", "{list}");
+    assert_eq!(list["items"][0]["name"], "Test.Hole");
+    let tail = &list["items"][1];
+    assert_eq!(tail["kind"], "repeat");
+    assert_eq!(tail["inner"]["items"][0]["name"], "Test.Mid");
+    assert_eq!(tail["inner"]["items"][1]["name"], "Test.Hole");
+}
+
+/// Every vendored CSNitrogen profile is a project over the recorded grammars,
+/// whose bytes match the recorded revision (scripts/vendor_csharp.py).
+#[test]
+fn vendored_csharp_profiles_match_provenance() {
+    use nitride_prepare::{Source, read_language};
+    use sha2::{Digest, Sha256};
+    let directory = root().join("languages/csharp");
+    let provenance: Value =
+        serde_json::from_str(&std::fs::read_to_string(directory.join("provenance.json")).unwrap())
+            .unwrap();
+    for (path, hash) in provenance["files"].as_object().unwrap() {
+        let bytes = std::fs::read(directory.join(path)).unwrap();
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&bytes)),
+            hash.as_str().unwrap(),
+            "{path}"
+        );
+    }
+    let profiles = provenance["profiles"].as_object().unwrap();
+    assert_eq!(profiles.len(), 18);
+    for (name, profile) in profiles {
+        let path = directory.join(name).join(format!("{name}.nproj"));
+        let source = Source {
+            path: path.display().to_string(),
+            text: std::fs::read_to_string(&path).unwrap(),
+        };
+        let language = read_language(&source, &|p: &std::path::Path| p.exists())
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_eq!(&language.name, name);
+        assert_eq!(language.start, profile["start"].as_str().unwrap(), "{name}");
+        assert_eq!(language.extensions, [format!(".{}", name.to_lowercase())]);
+        let grammars: Vec<_> = language
+            .grammars
+            .iter()
+            .map(|g| g.canonicalize().unwrap())
+            .collect();
+        let expected: Vec<_> = profile["grammars"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| directory.join(g.as_str().unwrap()).canonicalize().unwrap())
+            .collect();
+        assert_eq!(grammars, expected, "{name}");
+    }
+}
+
+#[test]
 fn transparent_marker_requires_name_or_element() {
     let prepared = prepare(
         "syntax module Test { syntax Start = S; extensible syntax S { | transparent Plain = Body:(W / \";\") | transparent W2 = W | Other = transparent } syntax W = \"w\"; syntax transparent = \"t\"; }",

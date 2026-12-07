@@ -164,7 +164,8 @@ source of ideas and optional comparisons; compatibility is a nice-to-have, not
 a roadmap goal or completeness requirement. Existing reference fixtures remain
 useful regression evidence without defining which features Nitride must adopt.
 
-CSharp4 remains syntax-only. Reproducing DateCalc or arbitrary C# semantic helpers
+The C# profiles (CSharp1–CSharp14, vendored from CSNitrogen) and the pinned
+CSharp4 benchmark snapshot remain syntax-only. Reproducing DateCalc or arbitrary C# semantic helpers
 is not a target. Modern C# semantics, embedded targets and no_std are outside the
 current scope. Distributed native binaries omit the component runtime;
 process-only Calendar is the native deployment example.

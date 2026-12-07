@@ -135,6 +135,7 @@ cargo build --release --locked
 ./target/release/nitride --power languages/power/sample.powercalc
 ./target/release/nitride --parse-xml languages/xml/sample.xml
 ./target/release/nitride --parse-csharp4 languages/csharp4/corpus/Mono2008/gtest-linq-01.cs
+./target/release/nitride parse languages/csharp/CSharp14/CSharp14.nproj languages/csharp4/corpus/Mono2008/gtest-linq-01.cs
 ./target/release/nitride parse languages/xml/Xml.nproj languages/xml/sample.xml
 cargo run --locked -p nitride-embedded-calculator
 ```
@@ -186,6 +187,8 @@ Unsupported constructs and incompatible catalogs fail preparation.
 - Immutable syntax snapshots with shared subtrees and bounded recovery. Older
   snapshots remain readable. Export and semantic recomputation have separate
   costs; incremental syntax does not imply incremental binding.
+- Every CSNitrogen C# profile, `CSharp1` through `CSharp14`, as a syntax-only
+  workspace language with recorded provenance; see [languages/csharp](languages/csharp).
 - A native grammar frontend bootstrapped from a checked-in Rust seed, with a
   [regeneration fixed-point check](docs/archive/stages/stage9-evidence.md).
 
@@ -279,8 +282,8 @@ agreement with Nitrogen is not a product acceptance requirement.
 ## Credits
 
 Nitrogen supplies the language-workbench model and independent reference engine.
-The CSharp4 grammar and Mono corpus carry provenance and license records under
-[languages/csharp4](languages/csharp4). Roslyn supplies an independent C# baseline;
+The C# grammars and Mono corpus carry provenance and license records under
+[languages/csharp](languages/csharp) and [languages/csharp4](languages/csharp4). Roslyn supplies an independent C# baseline;
 its inclusion implies no affiliation or endorsement. Preserve accompanying
 third-party notices when redistributing those sources.
 
