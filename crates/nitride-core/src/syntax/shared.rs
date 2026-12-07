@@ -87,6 +87,10 @@ pub struct BorrowedParseSnapshot<'g> {
     pub(crate) maintenance_debt: usize,
     pub(crate) maintenance_base: usize,
     pub(crate) recognitions: crate::incremental::dependencies::Index,
+    /// Whether the syntax holds an Ambiguous node; its diagnostics are then
+    /// among `diagnostics`. An edit of a snapshot without one only looks
+    /// for them when its reparse made one.
+    pub(crate) ambiguous: bool,
 }
 pub(crate) struct Occurrences {
     pub nodes: Vec<Node>,
@@ -124,7 +128,50 @@ impl<'g> BorrowedParseSnapshot<'g> {
             recovery: None,
             stats: SnapshotStats::default(),
             recognitions: Default::default(),
+            ambiguous: false,
         }
+    }
+    /// Appends one error diagnostic per Ambiguous node occurrence, in source
+    /// order, after the diagnostics already present, and records whether any
+    /// was found. The parse still succeeds, as Nitrogen's does.
+    pub(crate) fn attach_ambiguities(&mut self) {
+        let mut reader = self.arena.reader();
+        let mut found = Vec::new();
+        let mut pending = vec![(self.root, self.start)];
+        while let Some((id, start)) = pending.pop() {
+            let node = reader.node(id).expect("reachable node");
+            let count = node.child_count();
+            if count == 0 {
+                continue;
+            }
+            let ambiguous = self.language.is_ambiguity(node.rule, count);
+            let mut candidates = Vec::new();
+            let mut position = start;
+            for child in reader.children(id) {
+                let record = reader.node(child.node).expect("owned child");
+                position += child.extent;
+                pending.push((child.node, position - record.width));
+                if ambiguous {
+                    candidates.push(record.rule);
+                }
+            }
+            if ambiguous {
+                found.push(crate::ambiguity_diagnostic(
+                    self.language,
+                    [start, start + node.width],
+                    candidates,
+                ));
+            }
+        }
+        self.ambiguous = !found.is_empty();
+        if found.is_empty() {
+            return;
+        }
+        found.sort_by_key(|d| (d.span[0], std::cmp::Reverse(d.span[1])));
+        found.dedup();
+        let mut all = self.diagnostics().to_vec();
+        all.extend(found);
+        self.diagnostics = Arc::new(DiagnosticStore::new(all, None));
     }
     pub fn root(&self) -> BorrowedNodeView<'_, 'g> {
         BorrowedNodeView {

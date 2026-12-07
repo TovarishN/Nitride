@@ -54,6 +54,31 @@ impl<'g> SyntaxTree<'g> {
             .find(|e| self.label(e) == label)
             .map(|e| e.node)
     }
+    /// Whether `id` is an Ambiguous node, whose children are tied
+    /// extensible alternatives ([`crate::Language::is_ambiguity`]).
+    pub fn is_ambiguity(&self, id: u32) -> bool {
+        self.node(id)
+            .is_some_and(|n| self.language.is_ambiguity(n.rule, n.child_count))
+    }
+    /// One error diagnostic per Ambiguous node, in source order. A tree with
+    /// any is a successful parse that is not admitted for semantics, as in
+    /// Nitrogen.
+    pub fn ambiguity_diagnostics(&self) -> Vec<crate::Diagnostic> {
+        let mut found: Vec<_> = (0..self.nodes.len() as u32)
+            .filter(|id| self.is_ambiguity(*id))
+            .map(|id| {
+                let candidates = self
+                    .children(id)
+                    .iter()
+                    .map(|e| self.nodes[e.node as usize].rule);
+                crate::ambiguity_diagnostic(self.language, self.nodes[id as usize].span, candidates)
+            })
+            .collect();
+        found.sort_by_key(|d| (d.span[0], std::cmp::Reverse(d.span[1])));
+        // Candidates may each hold a copy of the same inner ambiguity.
+        found.dedup();
+        found
+    }
     pub fn text(&self, id: u32) -> Option<&str> {
         let n = self.node(id)?;
         self.source.get(n.span[0] as usize..n.span[1] as usize)

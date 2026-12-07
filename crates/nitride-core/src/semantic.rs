@@ -150,6 +150,12 @@ fn check_storage<'g>(
                 "invalid syntax storage or non-postorder child",
             ));
         }
+        // Tied extensible alternatives parse, but no semantics admit them.
+        if language.is_ambiguity(node.rule, node.child_count) {
+            let edges = &tree.edges()[node.first_child as usize..end as usize];
+            let candidates = edges.iter().map(|e| tree.nodes()[e.node as usize].rule);
+            return Err(crate::ambiguity_diagnostic(language, node.span, candidates));
+        }
     }
     Ok(())
 }

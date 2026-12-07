@@ -454,6 +454,9 @@ pub(super) fn publish<'g>(
         }
     }
     snapshot.stats.reparsed_bytes = u64::from(text.len()).saturating_sub(covered);
+    if parser.ambiguities != 0 || base.is_some_and(|b| b.ambiguous) {
+        snapshot.attach_ambiguities();
+    }
     snapshot.stats.syntax_bytes_copied += copied_bytes;
     snapshot.stats.source_bytes_copied = if base.is_none() {
         u64::from(text.len())

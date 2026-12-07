@@ -143,12 +143,12 @@ fn extensible_prefix_uses_longest_match_independent_of_module_order() {
 }
 
 #[test]
-fn equally_ranked_prefixes_are_reported_as_unadmitted_ambiguity() {
+fn equally_ranked_prefixes_are_kept_as_an_ambiguous_node() {
     let language = prefix_language(&[1, 2], Expr::Literal("a"));
-    assert_eq!(
-        parse(language, "a", Limits::default())
-            .unwrap_err()
-            .category,
-        "ambiguity"
-    );
+    let tree = parse(language, "a", Limits::default()).unwrap();
+    assert!(tree.is_ambiguity(tree.root));
+    let diagnostics = tree.ambiguity_diagnostics();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].category, "ambiguity");
+    assert_eq!(diagnostics[0].message, "ambiguous parse: Short or Long");
 }

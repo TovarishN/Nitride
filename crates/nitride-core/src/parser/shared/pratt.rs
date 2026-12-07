@@ -104,7 +104,7 @@ impl<'a, 'g> Parser<'a, 'g> {
         if self.optimize_recognition && self.hole(point).is_none() {
             let dispatch = std::sync::Arc::clone(&self.dispatch);
             if let Some(plan) = dispatch.pratt(point) {
-                return self.pratt_planned(&dispatch, plan, minimum, depth);
+                return self.pratt_planned(point, &dispatch, plan, minimum, depth);
             }
         }
         self.tick(depth)?;
@@ -169,7 +169,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             self.position += length;
             Some(self.add_node(point, start, &Children::new(start, None))?)
         } else {
-            self.accept_winner(prefix_mark, winner)?
+            self.accept_winner(prefix_mark, point, winner)?
                 .map(|node| self.stand_in(node))
         };
         let Some(mut left) = left else {
@@ -290,7 +290,7 @@ impl<'a, 'g> Parser<'a, 'g> {
                 self.restore(mark);
             }
             decision.finish(winner.is_some());
-            if let Some(node) = self.accept_winner(infix_mark, winner)? {
+            if let Some(node) = self.accept_winner(infix_mark, point, winner)? {
                 self.arena.commit(prefix_mark.trail, node.node);
                 left = node;
             } else {
@@ -303,6 +303,7 @@ impl<'a, 'g> Parser<'a, 'g> {
     /// charge for the excluded remainder.
     pub(super) fn pratt_planned(
         &mut self,
+        point: u16,
         dispatch: &dispatch::Dispatch<'g>,
         plan: &dispatch::PrattPlan<'g>,
         minimum: u32,
@@ -345,7 +346,7 @@ impl<'a, 'g> Parser<'a, 'g> {
         decision.finish(winner.is_some());
         self.skip_alternatives(plan.prefixes.len() - attempted, at, depth + 1)?;
         let left = self
-            .accept_winner(prefix_mark, winner)?
+            .accept_winner(prefix_mark, point, winner)?
             .map(|node| self.stand_in(node));
         let Some(mut left) = left else {
             return Ok(None);
@@ -432,7 +433,7 @@ impl<'a, 'g> Parser<'a, 'g> {
                 self.restore(mark);
             }
             decision.finish(winner.is_some());
-            if let Some(node) = self.accept_winner(infix_mark, winner)? {
+            if let Some(node) = self.accept_winner(infix_mark, point, winner)? {
                 self.arena.commit(prefix_mark.trail, node.node);
                 left = node;
             } else {
