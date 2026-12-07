@@ -1324,16 +1324,11 @@ impl Decoder<'_> {
                     && self.tree.field(primary, "Separator").is_some()
                 {
                     let item = self.expr(self.field(primary, "Inner"))?;
+                    // Any expression delimits, as in Nitrogen (CSNitrogen's
+                    // interpolated strings separate holes by a token); an
+                    // empty literal is already refused as a literal.
                     let separator =
                         self.expr(self.field(self.field(primary, "Separator"), "Value"))?;
-                    if separator["kind"] != "literal"
-                        || separator["text"].as_str().is_none_or(|s| s.is_empty())
-                    {
-                        return Err(self.error(
-                            primary,
-                            "separated lists require a nonempty literal delimiter",
-                        ));
-                    }
                     let op = ops
                         .next()
                         .ok_or_else(|| self.error(primary, "separated list requires '*' or '+'"))?;

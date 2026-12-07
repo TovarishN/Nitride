@@ -172,7 +172,18 @@ pub fn syntax_observe(language: &'static Language<'static>, source: &str) -> Val
         }
         let plain_alias =
             rule.owner.is_none() && !rule.lexical && literals_and_references(&rule.expr);
-        let next_parent = if !alias(&rule.expr) && !plain_alias && !rule.transparent {
+        // A syntax-only rule's own flag was decided before context tests were
+        // folded away (a test is not a reference): a rule that tests context
+        // keeps its node though its folded body is one reference.
+        let decided = matches!(language.profile, Profile::SyntaxOnly)
+            && !rule.lexical
+            && node.rule != language.start;
+        let hidden = if decided {
+            rule.alias
+        } else {
+            alias(&rule.expr) || plain_alias
+        };
+        let next_parent = if !hidden && !rule.transparent {
             let index = nodes.len();
             nodes.push(json!({"rule":rule.name,"span":node.span,"parent":parent}));
             Some(index)

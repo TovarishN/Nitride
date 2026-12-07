@@ -1,0 +1,11 @@
+syntax module CSharp.AnonymousMethods
+{
+ extensible syntax AsyncMarker {}
+ syntax AnonymousParameter = Mode:(!CSharp.Lexical.Identifier ("ref" / "out"))? Type:CSharp.NamesTypes.TypeReference Name:CSharp.Lexical.Identifier;
+ syntax AnonymousParameters = "(" Items:(AnonymousParameter; ",")* ")";
+ extend syntax CSharp.Expressions.Expression
+ {
+  | AnonymousMethodExpression = (&CSharp.AnonymousMethods.AsyncMarker with(CSharp.Core.Await = true) (Async:AsyncMarker? "delegate" Parameters:AnonymousParameters? Body:CSharp.Statements.Block)) / (!CSharp.AnonymousMethods.AsyncMarker (Async:AsyncMarker? "delegate" Parameters:AnonymousParameters? Body:CSharp.Statements.Block))
+ }
+ extend syntax CSharp.Expressions.AdditionalCastFollower { | AnonymousCastFollower = "delegate" }
+}
