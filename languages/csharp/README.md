@@ -32,13 +32,16 @@ python3 scripts/vendor_csharp.py --check
 Parse parity with Nitrogen's generated parser for the same revision is measured
 with CSNitrogen's `eng/nitride-parity` tool.
 
-## Known gap
+## Ambiguous `nameof`
 
 CSharp6 and later make `nameof(x)` tie with the invocation `nameof(x)` where both
-readings parse. Nitrogen keeps such a tie as an `Ambiguous` node with an error
-diagnostic, which CSNitrogen's C# 6 policy then sanctions; Nitride rejects the
-parse. Until Nitride represents ambiguity, those profiles reject such `nameof`
-uses. Every other measured file matches Nitrogen's tree.
+readings parse. As in Nitrogen, the parse succeeds with an Ambiguous node whose
+children are both readings, and one error diagnostic (category `ambiguity`) per
+Ambiguous node. `nitride parse` lists both readings under the enclosing node and
+reports the tie in `diagnostics`; the editor shows it as an error. CSNitrogen's
+C# 6 policy sanctions this tie; Nitride applies no source policy. CSNitrogen's
+parity tool shows no differences on `nameof` samples in CSharp6 through CSharp14,
+and every other measured file matches Nitrogen's tree.
 
 [languages/csharp4](../csharp4) is a separate, older CSharp4 snapshot that the
 benchmarks, `--parse-csharp4` and the Roslyn/Nitrogen reference fixtures pin. The

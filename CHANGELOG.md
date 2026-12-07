@@ -24,6 +24,9 @@ the original review suggestions and records remaining scope.
   as a workspace language, vendored with provenance by `scripts/vendor_csharp.py`;
   separated lists admit any delimiter, and observed trees keep rules that test parse
   context, as Nitrogen does. [C# profiles](languages/csharp/README.md).
+- Tied extensible alternatives no longer fail the parse: as in Nitrogen, they are
+  kept under an Ambiguous node with one `ambiguity` error diagnostic each, which
+  semantics do not admit. C# 6+ `nameof(x)` now parses. [C# profiles](languages/csharp/README.md#ambiguous-nameof).
 - Standalone `nitride` Rust facade, optional Cargo build helper, owned calculator
   example and documented source compatibility contract. [Embedding guide](docs/guides/embedding.md).
 - Shared-parser module split, documentation index/architecture guide and a bounded

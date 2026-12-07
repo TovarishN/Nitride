@@ -520,6 +520,7 @@ impl<'g> Engine<'g, '_, SharedProbe<'_, 'g>> {
             diagnostics,
             base.map(|b| b.diagnostics.as_ref()),
         ));
+        snapshot.attach_ambiguities();
         snapshot.stats.recovery_batches = self.reused_batches;
         snapshot.stats.recovery_metadata_work = snapshot
             .stats

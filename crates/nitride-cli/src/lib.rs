@@ -183,7 +183,10 @@ pub fn syntax_observe(language: &'static Language<'static>, source: &str) -> Val
         } else {
             alias(&rule.expr) || plain_alias
         };
-        let next_parent = if !hidden && !rule.transparent {
+        // Nitrogen's Ambiguous node is not a rule: its candidates are
+        // children of the enclosing node, and a diagnostic reports it.
+        let ambiguous = language.is_ambiguity(node.rule, node.child_count);
+        let next_parent = if !hidden && !rule.transparent && !ambiguous {
             let index = nodes.len();
             nodes.push(json!({"rule":rule.name,"span":node.span,"parent":parent}));
             Some(index)
@@ -201,7 +204,15 @@ pub fn syntax_observe(language: &'static Language<'static>, source: &str) -> Val
                 .map(|edge| (edge.node, next_parent)),
         );
     }
-    json!({"ok":true,"profile":"syntax-only","semantic_validation":false,"nodes":nodes})
+    let ambiguities = tree.ambiguity_diagnostics();
+    if ambiguities.is_empty() {
+        return json!({"ok":true,"profile":"syntax-only","semantic_validation":false,"nodes":nodes});
+    }
+    let diagnostics: Vec<Value> = ambiguities
+        .iter()
+        .map(|d| json!({"category":d.category,"span":d.span,"message":d.message}))
+        .collect();
+    json!({"ok":true,"profile":"syntax-only","semantic_validation":false,"nodes":nodes,"diagnostics":diagnostics})
 }
 pub fn observe_power(source: &str) -> Value {
     observe_language(&power::LANGUAGE, source)

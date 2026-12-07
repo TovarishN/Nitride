@@ -367,3 +367,39 @@ fn xml_sample_matches_nitrogen() {
     .map(|(code, line, column, message)| (code.to_owned(), line, column, message.to_owned(), 2));
     assert_eq!(found, expected, "{diagnostics}");
 }
+
+#[test]
+fn tied_extensible_alternatives_are_an_error_not_a_failed_parse() {
+    // C# 6 `nameof(P)` is both a nameof expression and an invocation.
+    let dir = scratch("ambiguous-nameof");
+    let profile = lang("csharp/CSharp6").canonicalize().unwrap();
+    std::fs::write(
+        dir.join("nitride.nproj"),
+        format!(
+            "workspace\n{{\n  include {};\n}}\n",
+            relative(&dir, &profile)
+        ),
+    )
+    .unwrap();
+    let program = dir.join("ambiguous-nameof.csharp6");
+    let messages = Session::run(
+        &dir,
+        vec![open(&program, "class C { string N => nameof(P); }")],
+    );
+    let diagnostics = diagnostics(&messages, &program);
+    let errors = diagnostics.as_array().unwrap();
+    assert_eq!(errors.len(), 1, "{diagnostics}");
+    assert_eq!(errors[0]["severity"], 1);
+    assert_eq!(
+        errors[0]["range"]["start"],
+        json!({"line":0,"character":22})
+    );
+    assert_eq!(errors[0]["range"]["end"], json!({"line":0,"character":31}));
+    assert!(
+        errors[0]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("ambiguous parse: "),
+        "{diagnostics}"
+    );
+}

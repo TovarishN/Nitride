@@ -54,6 +54,10 @@ pub fn parse_template<'g>(
         category,
         holes,
     )?;
+    // A template is one reading: tied alternatives are not admitted.
+    if let Some(ambiguity) = tree.ambiguity_diagnostics().into_iter().next() {
+        return Err(ambiguity);
+    }
     let found = (0..tree.nodes.len() as u32)
         .filter_map(|id| {
             let node = tree.nodes[id as usize];
@@ -89,6 +93,10 @@ pub(crate) fn parse_quote<'g>(
         category,
         holes,
     )?;
+    // A template is one reading: tied alternatives are not admitted.
+    if let Some(ambiguity) = tree.ambiguity_diagnostics().into_iter().next() {
+        return Err(ambiguity);
+    }
     let found = (0..tree.nodes.len() as u32)
         .filter_map(|id| {
             let node = tree.nodes[id as usize];
@@ -227,7 +235,9 @@ struct Winner {
     node: u32,
     nodes: Vec<Node>,
     edges: Vec<Edge>,
-    tied: bool,
+    /// Candidates tied with the best one (same end and precedence), each
+    /// with its root and the syntax it built after the mark, in grammar order.
+    ties: Vec<(u32, Vec<Node>, Vec<Edge>)>,
 }
 struct Parser<'g, 'a> {
     language: &'g Language<'g>,
@@ -481,7 +491,7 @@ impl<'g> Parser<'g, '_> {
                 node: 0,
                 nodes: self.node_buffers.pop().unwrap_or_default(),
                 edges: self.edge_buffers.pop().unwrap_or_default(),
-                tied: false,
+                ties: Vec::new(),
             });
             best.end = self.position;
             best.precedence = precedence;
@@ -490,35 +500,99 @@ impl<'g> Parser<'g, '_> {
             best.nodes.extend_from_slice(&self.nodes[mark.nodes..]);
             best.edges.clear();
             best.edges.extend_from_slice(&self.edges[mark.edges..]);
-            best.tied = false;
+            for (_, nodes, edges) in best.ties.drain(..) {
+                Self::recycle(&mut self.node_buffers, nodes);
+                Self::recycle(&mut self.edge_buffers, edges);
+            }
         } else if let Some(best) = winner.as_mut() {
             if rank == (best.end, best.precedence) {
-                best.tied = true;
+                let mut nodes = self.node_buffers.pop().unwrap_or_default();
+                nodes.extend_from_slice(&self.nodes[mark.nodes..]);
+                let mut edges = self.edge_buffers.pop().unwrap_or_default();
+                edges.extend_from_slice(&self.edges[mark.edges..]);
+                best.ties.push((node, nodes, edges));
             }
         }
     }
+    /// Commits the best candidate. Tied candidates are kept, as in Nitrogen,
+    /// under one Ambiguous node of the extensible `point`; see
+    /// [`Language::is_ambiguity`].
     fn accept_winner(
         &mut self,
         mark: Mark,
+        point: u16,
         winner: Option<Winner>,
     ) -> Result<Option<u32>, Diagnostic> {
         self.restore(mark);
-        let Some(winner) = winner else {
+        let Some(mut winner) = winner else {
             return Ok(None);
         };
-        if winner.tied {
-            return Err(Diagnostic::new(
-                "ambiguity",
-                [mark.position as u32, winner.end as u32],
-                "equally ranked extensible alternatives are outside current admission",
-            ));
-        }
         self.position = winner.end;
-        self.nodes.extend_from_slice(&winner.nodes);
-        self.edges.extend_from_slice(&winner.edges);
-        Self::recycle(&mut self.node_buffers, winner.nodes);
-        Self::recycle(&mut self.edge_buffers, winner.edges);
-        Ok(Some(winner.node))
+        if winner.ties.is_empty() || winner.node == NO_NODE {
+            self.nodes.extend_from_slice(&winner.nodes);
+            self.edges.extend_from_slice(&winner.edges);
+            Self::recycle(&mut self.node_buffers, winner.nodes);
+            Self::recycle(&mut self.edge_buffers, winner.edges);
+            for (_, nodes, edges) in winner.ties {
+                Self::recycle(&mut self.node_buffers, nodes);
+                Self::recycle(&mut self.edge_buffers, edges);
+            }
+            return Ok(Some(winner.node));
+        }
+        let first = (
+            winner.node,
+            std::mem::take(&mut winner.nodes),
+            std::mem::take(&mut winner.edges),
+        );
+        let mut candidates = self.edge_buffers.pop().unwrap_or_default();
+        for (root, mut nodes, mut edges) in std::iter::once(first).chain(winner.ties) {
+            // A transparent candidate is its one element, as in `stand_in`;
+            // its own node is the last one built, its edges the last ones.
+            let mut root = root;
+            if let Some(last) = nodes.last().copied().filter(|n| {
+                self.language.rules[n.rule as usize].transparent
+                    && n.child_count == 1
+                    && root as usize == mark.nodes + nodes.len() - 1
+            }) {
+                root = edges[last.first_child as usize - mark.edges].node;
+                nodes.pop();
+                edges.truncate(last.first_child as usize - mark.edges);
+            }
+            // Each candidate was built at the mark; place it after the others.
+            let node_shift = (self.nodes.len() - mark.nodes) as u32;
+            let edge_shift = (self.edges.len() - mark.edges) as u32;
+            let (base_nodes, base_edges) = (mark.nodes as u32, mark.edges as u32);
+            self.nodes.extend(nodes.iter().map(|n| Node {
+                first_child: if n.first_child >= base_edges {
+                    n.first_child + edge_shift
+                } else {
+                    n.first_child
+                },
+                ..*n
+            }));
+            self.edges.extend(edges.iter().map(|e| Edge {
+                node: if e.node >= base_nodes {
+                    e.node + node_shift
+                } else {
+                    e.node
+                },
+                ..*e
+            }));
+            candidates.push(Edge {
+                label: 0,
+                node: if root >= base_nodes {
+                    root + node_shift
+                } else {
+                    root
+                },
+            });
+            Self::recycle(&mut self.node_buffers, nodes);
+            Self::recycle(&mut self.edge_buffers, edges);
+        }
+        let start = self.nodes[candidates[0].node as usize].span[0] as usize;
+        let node = self.add_node(point, start, &candidates)?;
+        Self::recycle(&mut self.edge_buffers, candidates);
+        Ok(Some(node))
     }
     /// This tree's index for a label; labels are static grammar strings, so
     /// they are keyed by address (a repeated spelling only costs a slot).
@@ -894,7 +968,7 @@ impl<'g> Parser<'g, '_> {
             self.position += length;
             Some(self.add_node(point, start, &[])?)
         } else {
-            self.accept_winner(prefix_mark, winner)?
+            self.accept_winner(prefix_mark, point, winner)?
                 .map(|node| self.stand_in(node))
         };
         let Some(mut left) = left else {
@@ -965,7 +1039,7 @@ impl<'g> Parser<'g, '_> {
                 Self::recycle(&mut self.edge_buffers, children);
                 self.restore(mark);
             }
-            if let Some(node) = self.accept_winner(infix_mark, winner)? {
+            if let Some(node) = self.accept_winner(infix_mark, point, winner)? {
                 left = node;
             } else {
                 return Ok(Some(left));

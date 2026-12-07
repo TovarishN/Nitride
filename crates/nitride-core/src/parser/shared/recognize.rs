@@ -332,41 +332,91 @@ impl<'a, 'g> Parser<'a, 'g> {
         let rank = (self.position, precedence);
         if winner.as_ref().is_none_or(|w| rank > (w.end, w.precedence)) {
             self.arena.retain(node.node);
-            if let Some(old) = winner.as_ref() {
+            if let Some(old) = winner.take() {
                 self.arena.release(old.node.node);
+                for tie in old.ties {
+                    self.arena.release(tie.node);
+                }
             }
             *winner = Some(Winner {
                 end: self.position,
                 precedence,
                 node,
-                tied: false,
+                ties: Vec::new(),
             });
         } else if let Some(winner) = winner {
             if rank == (winner.end, winner.precedence) {
-                winner.tied = true;
+                self.arena.retain(node.node);
+                winner.ties.push(node);
             }
         }
     }
+    /// Commits the best candidate. Tied candidates are kept, as in Nitrogen,
+    /// under one Ambiguous node of the extensible `point`; see
+    /// [`Language::is_ambiguity`].
     pub(super) fn accept_winner(
         &mut self,
         mark: Mark,
+        point: u16,
         winner: Option<Winner>,
     ) -> Result<Option<Handle>, Diagnostic> {
         self.restore(mark);
         let Some(winner) = winner else {
             return Ok(None);
         };
-        if winner.tied {
-            self.arena.release(winner.node.node);
-            return Err(Diagnostic::new(
-                "ambiguity",
-                [mark.position as u32, winner.end as u32],
-                "equally ranked extensible alternatives are outside current admission",
-            ));
-        }
         self.position = winner.end;
-        self.arena.adopt(winner.node.node);
-        Ok(Some(winner.node))
+        if winner.ties.is_empty() || winner.node == NO_NODE {
+            for tie in winner.ties {
+                self.arena.release(tie.node);
+            }
+            self.arena.adopt(winner.node.node);
+            return Ok(Some(winner.node));
+        }
+        let held: Vec<Handle> = std::iter::once(winner.node).chain(winner.ties).collect();
+        // A transparent candidate is its one element, as in `stand_in`.
+        let candidates: Vec<Handle> = held
+            .iter()
+            .map(|&candidate| {
+                let current = self.arena.node(candidate.node).expect("built node");
+                if !self.language.rules[current.rule as usize].transparent
+                    || current.child_count() != 1
+                {
+                    return candidate;
+                }
+                let child = self
+                    .arena
+                    .children(candidate.node)
+                    .next()
+                    .expect("one child");
+                let width = self.arena.node(child.node).unwrap().width;
+                Handle {
+                    node: child.node,
+                    start: candidate.start + child.extent - width,
+                    width,
+                }
+            })
+            .collect();
+        let start = candidates
+            .iter()
+            .map(|c| c.start)
+            .min()
+            .unwrap_or(mark.position as u32);
+        let mut children = Children::new(start as usize, None);
+        for candidate in &candidates {
+            children.push(
+                Edge {
+                    label: 0,
+                    node: *candidate,
+                },
+                None,
+            );
+        }
+        let result = self.add_node(point, start as usize, &children);
+        self.ambiguities += 1;
+        for candidate in held {
+            self.arena.release(candidate.node);
+        }
+        result.map(Some)
     }
     pub(super) fn add_node(
         &mut self,

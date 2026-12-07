@@ -320,4 +320,35 @@ impl Language<'_> {
     pub fn operand_of(&self, rule: u16, owner: Option<u16>) -> bool {
         owner.is_some_and(|owner| self.node_rule(owner) == self.node_rule(rule))
     }
+    /// Whether a node of `rule` with `child_count` children is Nitrogen's
+    /// Ambiguous node: extensible alternatives that tied (same end, same
+    /// precedence), kept as its children in grammar order. An extensible
+    /// category otherwise builds no node of its own, except a childless
+    /// template hole.
+    #[inline]
+    pub fn is_ambiguity(&self, rule: u16, child_count: u32) -> bool {
+        child_count > 0
+            && self
+                .rules
+                .get(rule as usize)
+                .is_some_and(|r| matches!(r.expr, Expr::Pratt { .. }))
+    }
+}
+
+/// The error diagnostic for an Ambiguous node spanning `span`. The parse
+/// still succeeds, as Nitrogen's does (`DiagnosticCode.Ambiguous`).
+pub fn ambiguity_diagnostic(
+    language: &Language<'_>,
+    span: [u32; 2],
+    candidates: impl IntoIterator<Item = u16>,
+) -> crate::Diagnostic {
+    let names: Vec<&str> = candidates
+        .into_iter()
+        .filter_map(|rule| language.rules.get(rule as usize).map(|r| r.name))
+        .collect();
+    crate::Diagnostic::new(
+        "ambiguity",
+        span,
+        format!("ambiguous parse: {}", names.join(" or ")),
+    )
 }

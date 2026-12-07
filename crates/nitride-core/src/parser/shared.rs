@@ -65,7 +65,9 @@ struct Winner {
     end: usize,
     precedence: u32,
     node: Handle,
-    tied: bool,
+    /// Candidates tied with `node` (same end and precedence), in grammar
+    /// order; each is retained like `node`.
+    ties: Vec<Handle>,
 }
 #[derive(Clone, Copy)]
 enum Memo {
@@ -236,6 +238,8 @@ struct Parser<'a, 'g> {
     prior_paths: FastMap<(SubtreeId, u32), PriorPath>,
     prior_paths_bytes: usize,
     reused_ranges: Vec<[u32; 2]>,
+    /// Ambiguous nodes built by this parse.
+    ambiguities: u32,
 }
 #[derive(Clone)]
 struct Input<'a, 'g> {
@@ -357,6 +361,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             prior_paths: FastMap::default(),
             prior_paths_bytes: 0,
             reused_ranges: Vec::new(),
+            ambiguities: 0,
         }
     }
 }

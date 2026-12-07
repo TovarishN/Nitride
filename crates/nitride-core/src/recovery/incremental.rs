@@ -440,6 +440,7 @@ pub(crate) fn recover_snapshot<'g>(
         parsed.diagnostics,
         previous.map(|(old, _)| old.diagnostics.as_ref()),
     ));
+    snapshot.attach_ambiguities();
     snapshot.recovery = tree.recovery().map(|_| {
         Arc::new(BorrowedSnapshotRecovery::from_flat(
             tree,
