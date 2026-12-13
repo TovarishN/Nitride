@@ -71,7 +71,8 @@ fn choice_limits_precede_speculative_trivia_errors() {
             transparent: false,
             alias: false,
             owner: None,
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         };
         let language = Box::leak(Box::new(Language {
@@ -173,7 +174,8 @@ fn choice_lookahead_stays_lazy_before_a_leading_predicate_error() {
         transparent: false,
         alias: false,
         owner: None,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     let language = Box::leak(Box::new(Language {
@@ -265,7 +267,8 @@ fn ordinary_choices_skip_impossible_rule_bodies() {
         right_associative: false,
         transparent: false,
         alias: false,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     let mut rules = vec![make(
@@ -346,7 +349,8 @@ fn predictive_dispatch_keeps_fatal_leading_grammar_checks() {
             right_associative: false,
             transparent: false,
             alias: false,
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         };
         let rules = vec![
@@ -397,7 +401,8 @@ fn predictive_dispatch_keeps_infix_precedence_overflow() {
         right_associative: false,
         transparent: false,
         alias: false,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     let rules = vec![
@@ -451,7 +456,8 @@ fn productive_leading_recursion_keeps_the_flat_limit_diagnostic() {
         right_associative: false,
         transparent: false,
         alias: false,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     let rules = vec![
@@ -515,7 +521,8 @@ fn lexical_results_are_reused_across_repeated_lookahead() {
             transparent: false,
             alias: false,
             owner: None,
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         },
         Rule {
@@ -532,7 +539,8 @@ fn lexical_results_are_reused_across_repeated_lookahead() {
             transparent: false,
             alias: false,
             owner: None,
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         },
     ];
@@ -585,7 +593,8 @@ fn predictive_starts_bound_work_without_changing_selected_tree() {
         transparent: false,
         alias: false,
         owner: None,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     }];
     for index in 0..65 {
@@ -599,7 +608,8 @@ fn predictive_starts_bound_work_without_changing_selected_tree() {
             transparent: false,
             alias: false,
             owner: Some(0),
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         });
     }
@@ -645,7 +655,8 @@ fn prefix_fact_fixture(sensitive: bool) -> &'static Language<'static> {
         right_associative: false,
         transparent: false,
         alias: false,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     let rules = if sensitive {
@@ -748,13 +759,13 @@ fn cache_pressure_preserves_facts_for_history_owned_roots() {
         None,
     );
     probe.parser.cache_budget = 1024;
-    let first = probe.rule(1, 0, 0).unwrap().unwrap();
+    let first = probe.rule(1, 0, 0, 0).unwrap().unwrap();
     let root = probe.handle(first.root).unwrap();
     probe.selected(first.root);
     for at in 1..5000 {
-        assert!(probe.rule(1, at * 2, 0).unwrap().is_some());
+        assert!(probe.rule(1, at * 2, 0, 0).unwrap().is_some());
     }
-    let replay = probe.rule(1, 0, 0).unwrap().unwrap();
+    let replay = probe.rule(1, 0, 0, 0).unwrap().unwrap();
     assert_eq!(
         probe.handle(replay.root).unwrap().node,
         root.node,
@@ -1000,7 +1011,8 @@ fn unselected_recovery_probe_cache_is_bounded() {
         right_associative: false,
         transparent: false,
         alias: false,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     let language = Box::leak(Box::new(Language {
@@ -1041,7 +1053,7 @@ fn unselected_recovery_probe_cache_is_bounded() {
     );
     probe.parser.cache_budget = 1024;
     for at in 0..4000 {
-        assert!(probe.rule(1, at, 0).unwrap().is_some());
+        assert!(probe.rule(1, at, 0, 0).unwrap().is_some());
     }
     assert!(probe.parser.arena.cache_only_bytes() + probe.parser.memo_storage_bound() <= 1024);
     assert!(probe.parser.stats.cache_evictions > 0);
@@ -1058,7 +1070,8 @@ fn recovery_history_roots_are_active_syntax_not_disposable_cache() {
         right_associative: false,
         transparent: false,
         alias: false,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     let language = Box::leak(Box::new(Language {
@@ -1099,7 +1112,7 @@ fn recovery_history_roots_are_active_syntax_not_disposable_cache() {
     );
     probe.parser.cache_budget = 1024;
     for at in 0..4000 {
-        let hit = probe.rule(1, at, 0).unwrap().unwrap();
+        let hit = probe.rule(1, at, 0, 0).unwrap().unwrap();
         probe.selected(hit.root);
     }
     assert_eq!(probe.handles.len(), 4000);
@@ -1123,7 +1136,8 @@ fn cache_pressure_reclaims_failed_alternative_roots() {
         right_associative: false,
         transparent: false,
         alias: false,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     let language = Box::leak(Box::new(Language {
@@ -1194,7 +1208,8 @@ fn wide_snapshot_edit_shares_sequence_blocks() {
         right_associative: false,
         transparent: false,
         alias: false,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     let language = Box::leak(Box::new(Language {
@@ -1278,7 +1293,8 @@ fn backtracking_list() -> &'static Language<'static> {
         right_associative: false,
         transparent: false,
         alias: false,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     const ITEM: Expr = Expr::Label("Items", &Expr::Ref(1));
@@ -1383,6 +1399,7 @@ fn remap_facts_follows_compaction_and_drops_reclaimed_syntax() {
         rule: 1,
         minimum: 0,
         in_token: 0,
+        context: 0,
     };
     let hit = |root| Hit {
         root,
@@ -1495,7 +1512,8 @@ fn memoized_pratt_replays_its_own_depth() {
             right_associative: false,
             transparent: false,
             alias: false,
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         };
         let rules = vec![
@@ -1575,7 +1593,8 @@ mod census {
             right_associative: false,
             transparent: false,
             alias: false,
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         }
     }

@@ -646,7 +646,7 @@ impl<'g> Dispatch<'g> {
         // nullable repetition, predicate or embedded Pratt grammar check.
         for _ in 0..128 {
             match expr {
-                Expr::Label(_, inner) => expr = inner,
+                Expr::Label(_, inner) | Expr::Scope { inner, .. } => expr = inner,
                 Expr::Sequence(parts) => {
                     let Some(first) = parts.first() else {
                         return Start::UNKNOWN;
@@ -703,9 +703,10 @@ fn collect_literals<'g>(expr: &'g Expr<'g>, depth: usize, into: &mut Vec<Termina
     }
     match expr {
         Expr::Literal(text) if !text.is_empty() => into.push(Terminal::Literal(text)),
-        Expr::Label(_, inner) | Expr::Repeat { inner, .. } | Expr::Predicate { inner, .. } => {
-            collect_literals(inner, depth + 1, into)
-        }
+        Expr::Label(_, inner)
+        | Expr::Repeat { inner, .. }
+        | Expr::Predicate { inner, .. }
+        | Expr::Scope { inner, .. } => collect_literals(inner, depth + 1, into),
         Expr::Sequence(parts) | Expr::Choice(parts) => {
             for part in *parts {
                 collect_literals(part, depth + 1, into);
@@ -928,7 +929,7 @@ impl<'g> Analysis<'_, 'g> {
                 Some(Found::token(self.terminal(Terminal::Literal(text))?, false))
             }
             Expr::Ref(id) => self.reference(*id, leads),
-            Expr::Label(_, inner) => self.lead(inner, leads, depth + 1),
+            Expr::Label(_, inner) | Expr::Scope { inner, .. } => self.lead(inner, leads, depth + 1),
             Expr::Sequence(parts) => self.sequence(parts, leads, depth),
             Expr::Choice(parts) => {
                 let mut result = Found::NONE;
@@ -938,7 +939,9 @@ impl<'g> Analysis<'_, 'g> {
                 }
                 Some(result)
             }
-            Expr::Repeat { max: 0, .. } | Expr::Predicate { .. } => Some(Found::EMPTY),
+            Expr::Repeat { max: 0, .. } | Expr::Predicate { .. } | Expr::Context(_) => {
+                Some(Found::EMPTY)
+            }
             Expr::Repeat { inner, min, max } => {
                 let inner = self.lead(inner, leads, depth + 1)?;
                 let mut found = Found {
@@ -967,7 +970,17 @@ impl<'g> Analysis<'_, 'g> {
                 }
                 Some(result.close())
             }
-            Expr::Class(_) | Expr::NotClass(_) | Expr::Any => None,
+            // Lexical blocks match below token level.
+            Expr::Class(_)
+            | Expr::NotClass(_)
+            | Expr::Any
+            | Expr::Lexical(_)
+            | Expr::Capture { .. }
+            | Expr::Run { .. }
+            | Expr::Text { .. }
+            | Expr::Node { .. }
+            | Expr::Spaced(_)
+            | Expr::Bounded { .. } => None,
         }
     }
     fn reference(&self, id: u16, leads: Table<'_>) -> Option<Found> {
@@ -1002,9 +1015,15 @@ fn references(expr: &Expr, depth: usize, into: &mut Vec<u16>) {
     match expr {
         Expr::Ref(id) => into.push(*id),
         Expr::Pratt { prefixes, .. } => into.extend_from_slice(prefixes),
-        Expr::Label(_, inner) | Expr::Repeat { inner, .. } | Expr::Predicate { inner, .. } => {
-            references(inner, depth + 1, into)
-        }
+        Expr::Label(_, inner)
+        | Expr::Repeat { inner, .. }
+        | Expr::Predicate { inner, .. }
+        | Expr::Scope { inner, .. }
+        | Expr::Lexical(inner)
+        | Expr::Text { inner, .. }
+        | Expr::Node { inner, .. }
+        | Expr::Spaced(inner)
+        | Expr::Bounded { inner, .. } => references(inner, depth + 1, into),
         Expr::Sequence(parts) | Expr::Choice(parts) => {
             for part in *parts {
                 references(part, depth + 1, into);
@@ -1020,8 +1039,18 @@ fn checks_inline(expr: &Expr, depth: usize) -> bool {
         return true;
     }
     match expr {
-        Expr::Predicate { .. } => true,
-        Expr::Label(_, inner) | Expr::Repeat { inner, .. } => checks_inline(inner, depth + 1),
+        Expr::Predicate { .. }
+        | Expr::Context(_)
+        | Expr::Lexical(_)
+        | Expr::Capture { .. }
+        | Expr::Run { .. }
+        | Expr::Text { .. }
+        | Expr::Node { .. }
+        | Expr::Spaced(_)
+        | Expr::Bounded { .. } => true,
+        Expr::Label(_, inner) | Expr::Repeat { inner, .. } | Expr::Scope { inner, .. } => {
+            checks_inline(inner, depth + 1)
+        }
         Expr::Sequence(parts) | Expr::Choice(parts) => {
             parts.iter().any(|part| checks_inline(part, depth + 1))
         }
@@ -1090,7 +1119,14 @@ fn leading_calls(
                 leading_calls(part, starts, language, budget, depth + 1, out, owner)?;
             }
         }
-        Expr::Label(_, inner) | Expr::Predicate { inner, .. } => {
+        Expr::Label(_, inner)
+        | Expr::Predicate { inner, .. }
+        | Expr::Scope { inner, .. }
+        | Expr::Lexical(inner)
+        | Expr::Text { inner, .. }
+        | Expr::Node { inner, .. }
+        | Expr::Spaced(inner)
+        | Expr::Bounded { inner, .. } => {
             leading_calls(inner, starts, language, budget, depth + 1, out, owner)?
         }
         Expr::Repeat { inner, max, .. } if *max != 0 => {
@@ -1120,7 +1156,7 @@ fn ordinary_trivia_entry(mut expr: &Expr) -> bool {
             Expr::Literal(_) | Expr::Class(_) | Expr::NotClass(_) | Expr::Any | Expr::Ref(_) => {
                 return true;
             }
-            Expr::Label(_, inner) => expr = inner,
+            Expr::Label(_, inner) | Expr::Scope { inner, .. } => expr = inner,
             _ => return false,
         }
     }
@@ -1189,7 +1225,7 @@ fn first(
             nullable: false,
             ..Start::UNKNOWN
         },
-        Expr::Predicate { .. } => Start {
+        Expr::Predicate { .. } | Expr::Context(_) => Start {
             nullable: true,
             ..Start::default()
         },
@@ -1206,7 +1242,9 @@ fn first(
                 value
             }
         }
-        Expr::Label(_, inner) => first(inner, starts, language, budget, depth + 1)?,
+        Expr::Label(_, inner) | Expr::Scope { inner, .. } => {
+            first(inner, starts, language, budget, depth + 1)?
+        }
         Expr::Sequence(parts) => sequence(parts, starts, language, budget, depth + 1)?,
         Expr::Choice(parts) => {
             let mut result = Start::default();
@@ -1233,6 +1271,21 @@ fn first(
                 result = result.union(first(&Expr::Ref(*id), starts, language, budget, depth + 1)?);
             }
             result
+        }
+        Expr::Capture { character, .. } | Expr::Run { character, .. } => {
+            Start::character(*character)
+        }
+        Expr::Lexical(inner)
+        | Expr::Text { inner, .. }
+        | Expr::Node { inner, .. }
+        | Expr::Bounded { inner, .. } => first(inner, starts, language, budget, depth + 1)?,
+        Expr::Spaced(inner) => {
+            let value = first(inner, starts, language, budget, depth + 1)?;
+            if value == Start::default() {
+                value
+            } else {
+                value.with_trivia(language.trivia)
+            }
         }
     })
 }
@@ -1377,7 +1430,8 @@ mod tests {
                     transparent: false,
                     alias: false,
                     owner: None,
-                    origin: None,
+                    reads: 0,
+                    operand_arms: false,
                     action: Action::None,
                 })
                 .collect::<Vec<_>>()
@@ -1430,7 +1484,8 @@ mod tests {
                     transparent: false,
                     alias: false,
                     owner: None,
-                    origin: None,
+                    reads: 0,
+                    operand_arms: false,
                     action: Action::None,
                 })
                 .collect::<Vec<_>>()

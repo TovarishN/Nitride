@@ -1,0 +1,19 @@
+syntax module CSharp.CollectionExpressionArguments
+{
+ syntax WithArgumentPrefix = CSharp.WithExpressions.WithKeyword "(";
+ syntax CollectionArgumentClause = Keyword:CSharp.WithExpressions.WithKeyword Arguments:CSharp.Expressions.Arguments;
+
+ extend syntax CSharp.CollectionExpressions.ExpressionElementExclusion
+ {
+  | CollectionArgumentDisambiguation = WithArgumentPrefix
+ }
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | CollectionExpressionWithArguments = "[" ArgumentClause:CollectionArgumentClause
+      Tail:CollectionArgumentTail? "]"
+ }
+
+ syntax CollectionArgumentTail = Comma:"," Elements:with(CSharp.Expressions.BeforeSwitchArmArrow = false)
+     with(CSharp.Expressions.InRelationalPatternOperand = false) CSharp.CollectionExpressions.CollectionElements?;
+}

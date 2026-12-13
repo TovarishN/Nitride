@@ -1,0 +1,25 @@
+syntax module CSharp.RefFields
+{
+ syntax RefFieldInitializer = "=" Operand:CSharp.RefReturns.RefOperand;
+ syntax RefFieldDeclarator = Name:CSharp.Lexical.Identifier Initializer:RefFieldInitializer?;
+ syntax RefFieldDeclaration = Ref:CSharp.NamesTypes.ReferenceModifier Type:CSharp.NamesTypes.TypeReference
+   Variables:(RefFieldDeclarator; ",")+ ";";
+
+ extend syntax CSharp.Declarations.MemberDeclarationExtension
+ {
+  | transparent RefFieldMember = Value:RefFieldDeclaration
+ }
+
+ extend syntax CSharp.ObjectInitializers.MemberInitializerValueExtension
+ {
+  | RefMemberInitializerValue = Operand:CSharp.RefReturns.RefOperand
+ }
+
+ syntax RefWithMemberInitializer = Name:CSharp.Lexical.Identifier "=" Operand:CSharp.RefReturns.RefOperand;
+
+ extend syntax CSharp.WithExpressions.WithInitializerExtension
+ {
+  | RefWithMemberList = &((CSharp.WithExpressions.WithMemberInitializer ",")* RefWithMemberInitializer)
+    Items:((RefWithMemberInitializer / CSharp.WithExpressions.WithMemberInitializer); ",")+ Trailing:","? &"}"
+ }
+}

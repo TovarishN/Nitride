@@ -1,0 +1,13 @@
+syntax module CSharp.AlternateVerbatimInterpolation
+{
+ token AlternateVerbatimWhole = "@$\"" CSharp.InterpolatedStrings.VerbatimElement* "\"";
+ token AlternateVerbatimOpen = "@$\"" CSharp.InterpolatedStrings.VerbatimElement* "{";
+ extend syntax CSharp.Expressions.Expression
+ {
+  | AlternateInterpolatedVerbatimText = Value:AlternateVerbatimWhole
+  | AlternateInterpolatedVerbatimString = Open:AlternateVerbatimOpen
+    Holes:with(CSharp.InterpolatedStrings.Verbatim = true)
+      (CSharp.InterpolatedStrings.Interpolation; CSharp.InterpolatedStrings.VerbatimMid)+
+    Close:CSharp.InterpolatedStrings.VerbatimClose
+ }
+}

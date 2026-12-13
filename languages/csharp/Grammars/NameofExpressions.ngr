@@ -3,7 +3,7 @@
 syntax module CSharp.NameofExpressions
 {
  token NameofKeyword = "nameof" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
- syntax NamedEntityTarget = Alias:CSharp.NamesTypes.TypeNamePrefix Name:CSharp.Lexical.Identifier Arguments:CSharp.Generics.TypeArgumentList? / Name:CSharp.Lexical.Identifier Arguments:CSharp.Generics.TypeArgumentList? / "this" / "base" / CSharp.NamesTypes.BuiltinType;
+ syntax NamedEntityTarget = Alias:CSharp.NamesTypes.TypeNamePrefix Name:CSharp.Lexical.Identifier Arguments:CSharp.Generics.TypeArgumentList? / !CSharp.Expressions.PrimaryNameExclusion Name:CSharp.Lexical.Identifier Arguments:CSharp.Generics.TypeArgumentList? / "this" / "base" / CSharp.NamesTypes.BuiltinType;
  syntax NamedEntityPart = "." Name:CSharp.Lexical.Identifier Arguments:CSharp.Generics.TypeArgumentList?;
  syntax NamedEntity = Target:NamedEntityTarget Parts:NamedEntityPart*;
  extend syntax CSharp.Expressions.Expression

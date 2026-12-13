@@ -8,11 +8,22 @@ impl<'g> Probe<'g> for SharedProbe<'_, 'g> {
     fn selected(&mut self, root: u32) {
         self.selected(root)
     }
-    fn rule(&mut self, id: u16, at: usize, power: u32) -> Result<Option<ProbeHit>, Diagnostic> {
-        self.rule(id, at, power)
+    fn rule(
+        &mut self,
+        id: u16,
+        at: usize,
+        power: u32,
+        context: u64,
+    ) -> Result<Option<ProbeHit>, Diagnostic> {
+        self.rule(id, at, power, context)
     }
-    fn predicate(&mut self, expr: &'g Expr<'g>, at: usize) -> Result<bool, Diagnostic> {
-        self.predicate(expr, at)
+    fn predicate(
+        &mut self,
+        expr: &'g Expr<'g>,
+        at: usize,
+        context: u64,
+    ) -> Result<bool, Diagnostic> {
+        self.predicate(expr, at, context)
     }
     fn commit(&mut self, roots: &mut [u32], keep_from: usize) {
         self.commit(roots, keep_from)
@@ -20,8 +31,13 @@ impl<'g> Probe<'g> for SharedProbe<'_, 'g> {
     fn work(&self) -> u64 {
         self.work()
     }
-    fn reusable_rule(&mut self, id: u16, at: usize) -> Result<Option<ProbeHit>, Diagnostic> {
-        self.reusable_rule(id, at)
+    fn reusable_rule(
+        &mut self,
+        id: u16,
+        at: usize,
+        context: u64,
+    ) -> Result<Option<ProbeHit>, Diagnostic> {
+        self.reusable_rule(id, at, context)
     }
     fn may_consume(&self, id: u16, c: char) -> bool {
         self.may_consume(id, c)
@@ -343,7 +359,7 @@ impl<'g> Engine<'g, '_, SharedProbe<'_, 'g>> {
                 Repair::Missing {
                     expected: Expected::Rule(rule),
                     at,
-                } => Some((self.language.node_rule(*rule), *at)),
+                } => Some((*rule, *at)),
                 _ => None,
             })
             .collect();

@@ -1,7 +1,7 @@
 syntax module CSharp.NamedArguments
 {
- syntax NamedIndexArgument = Name:CSharp.Lexical.Identifier ":" !":" Value:CSharp.Expressions.Expression;
- syntax PositionalIndexArgument = Value:CSharp.Expressions.Expression Comma:",";
+ syntax NamedIndexArgument = Name:CSharp.Lexical.Identifier ":" !":" Value:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) CSharp.Expressions.Expression;
+ syntax PositionalIndexArgument = Value:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) CSharp.Expressions.Expression Comma:",";
  syntax NamedIndexArguments = Leading:PositionalIndexArgument* Named:(NamedIndexArgument; ",")+;
  extend syntax CSharp.Expressions.ArgumentName
  {

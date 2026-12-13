@@ -1,26 +1,26 @@
-//! Scoped parse context, specialized away before generation.
+//! Scoped parse context, carried by the parsers at run time.
 //!
 //! A grammar's `context` flags are Boolean and every parse starts with all of
 //! them false. `with(Flag = v) e` parses `e` with one flag replaced and
 //! `context(Flag)` tests it without consuming input. Both contribute no node.
 //!
-//! Instead of carrying the flags in parser state, each syntax rule is
-//! instantiated once per environment it can be reached in, restricted to the
-//! flags it (transitively) reads. The instance under all-false flags keeps the
-//! rule's own index, so start rules, categories, checks and patterns are
-//! unchanged; every other instance is appended as a clone whose `origin` names
-//! the rule its nodes report. Memoization and incremental reuse key on rule
-//! identity, so results computed under one environment can never answer a
-//! lookup under another.
+//! The parsers keep the flags as a bit set. Each rule records the flags it
+//! (transitively) reads before a scope of its own replaces them; memo, facts
+//! and incremental reuse key on the rule and the caller's flags masked by
+//! those, so a result computed under one context never answers a lookup under
+//! another. Earlier versions instantiated each rule per reachable context;
+//! that multiplies with every independent flag and exceeded the rule limit
+//! for CSNitrogen's C# 9 and later profiles.
 use serde_json::{Value, json};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 fn text(v: &Value) -> Result<&str, String> {
     v.as_str().ok_or_else(|| "expected string".into())
 }
 
-/// The prepared data with every `context` and `scope` expression removed.
-/// Data without context flags is returned unchanged.
+/// The prepared data with each flag name resolved to its bit (`bit` on every
+/// `context` and `scope` expression), each rule's `reads` mask and its alias
+/// decision. Data without context flags is returned unchanged.
 pub(crate) fn specialize(data: &Value) -> Result<Option<Value>, String> {
     let Some(flags) = data.get("contexts") else {
         return Ok(None);
@@ -36,7 +36,7 @@ pub(crate) fn specialize(data: &Value) -> Result<Option<Value>, String> {
     }
     let mut bits = HashMap::new();
     for (i, flag) in flags.iter().enumerate() {
-        if bits.insert(*flag, 1u64 << i).is_some() {
+        if bits.insert(*flag, i as u8).is_some() {
             return Err("duplicate context flag".into());
         }
     }
@@ -46,11 +46,12 @@ pub(crate) fn specialize(data: &Value) -> Result<Option<Value>, String> {
         ids.insert(text(&rule["name"])?, i);
     }
     let lookup = |name: &str| ids.get(name).copied().ok_or(format!("unknown rule {name}"));
-    let flag = |e: &Value| -> Result<u64, String> {
+    let bit = |e: &Value| -> Result<u8, String> {
         bits.get(text(&e["name"])?)
             .copied()
             .ok_or_else(|| format!("unknown context flag {}", e["name"]))
     };
+    let flag = |e: &Value| -> Result<u64, String> { Ok(1u64 << bit(e)?) };
 
     // The flags each rule reads before any scope of its own replaces them.
     fn reads(
@@ -91,8 +92,9 @@ pub(crate) fn specialize(data: &Value) -> Result<Option<Value>, String> {
         let mut changed = false;
         for (i, rule) in rules.iter().enumerate() {
             let mut found = reads(&rule["expr"], &deps, &lookup, &flag)?;
-            // An alternative is instantiated with its point, so its operand
-            // references and its owner always agree.
+            // An alternative shares its point's dependencies, and a point's
+            // (`pratt` above) are its alternatives': a point's memoized
+            // result is the winner among them.
             if let Some(owner) = rule["owner"].as_str() {
                 found |= deps[lookup(owner)?];
             }
@@ -112,68 +114,18 @@ pub(crate) fn specialize(data: &Value) -> Result<Option<Value>, String> {
     {
         return Err(format!("token {} cannot use parse context", rule.0["name"]));
     }
-
-    let mut instances = Instances {
-        rules,
-        deps: &deps,
-        flags: &flags,
-        ids: &ids,
-        names: HashMap::new(),
-        pending: (0..rules.len()).map(|i| (i, 0)).collect(),
-    };
-    let mut output: Vec<Value> = rules.to_vec();
-    // Alias rules build no node. As in Nitrogen, a scope is seen through but a
-    // context test is not a reference or literal, so this is decided before
-    // folding and every instance keeps its rule's decision.
-    let aliases: Vec<bool> = rules
-        .iter()
-        .map(|r| {
-            let mut unscoped = r.clone();
-            unscoped["expr"] = without_scopes(&r["expr"]);
-            crate::alias_rule(&unscoped)
-        })
-        .collect();
-    while let Some((rule, env)) = instances.pending.pop_front() {
-        let source = &rules[rule];
-        let mut out = source.clone();
-        out["alias"] = json!(aliases[rule]);
-        if source["expr"]["kind"] == "pratt" {
-            for key in ["prefixes", "infixes"] {
-                let mut kept = Vec::new();
-                for name in source["expr"][key].as_array().ok_or("invalid pratt")? {
-                    let alternative = &rules[lookup(text(name)?)?]["expr"];
-                    // An alternative whose context test cannot hold is not offered.
-                    if !matches!(
-                        rewrite(alternative, env, &bits, &mut |n, _| Ok(n.into()))?,
-                        Folded::Fail
-                    ) {
-                        kept.push(json!(instances.get(text(name)?, env)?));
-                    }
-                }
-                out["expr"][key] = json!(kept);
-            }
-        } else {
-            out["expr"] =
-                rewrite(&source["expr"], env, &bits, &mut |n, e| instances.get(n, e))?.into_value();
-        }
-        if let Some(owner) = source["owner"].as_str() {
-            out["owner"] = json!(instances.get(owner, env)?);
-        }
-        if env == 0 {
-            output[rule] = out;
-            continue;
-        }
-        out["origin"] = source["name"].clone();
-        out["name"] = json!(instances.names[&(rule, env)]);
-        // Semantics and checks belong to the rule the nodes report.
-        out["clauses"] = json!([]);
-        if let Some(map) = out.as_object_mut() {
-            map.remove("checks");
-        }
+    let mut output = Vec::with_capacity(rules.len());
+    for (rule, reads) in rules.iter().zip(&deps) {
+        let mut out = rule.clone();
+        // Alias rules build no node. As in Nitrogen, a scope is seen through
+        // but a context test is not a reference or literal.
+        let mut unscoped = rule.clone();
+        unscoped["expr"] = without_scopes(&rule["expr"]);
+        out["alias"] = json!(crate::alias_rule(&unscoped));
+        out["reads"] = json!(reads);
+        out["operand_arms"] = json!(!rule["owner"].is_null() && shared_choice(&rule["expr"]));
+        out["expr"] = resolve(&rule["expr"], &bit)?;
         output.push(out);
-    }
-    if output.len() > u16::MAX as usize {
-        return Err("context instances exceed the rule limit".into());
     }
     let mut data = data.clone();
     data.as_object_mut().unwrap().remove("contexts");
@@ -181,166 +133,74 @@ pub(crate) fn specialize(data: &Value) -> Result<Option<Value>, String> {
     Ok(Some(data))
 }
 
-/// Rule instances by environment; the all-false instance is the rule itself.
-struct Instances<'a> {
-    rules: &'a [Value],
-    deps: &'a [u64],
-    flags: &'a [&'a str],
-    ids: &'a HashMap<&'a str, usize>,
-    names: HashMap<(usize, u64), String>,
-    pending: VecDeque<(usize, u64)>,
-}
-
-impl Instances<'_> {
-    /// The name of `name`'s instance under `env`, queued when new.
-    fn get(&mut self, name: &str, env: u64) -> Result<String, String> {
-        let rule = *self.ids.get(name).ok_or(format!("unknown rule {name}"))?;
-        let env = env & self.deps[rule];
-        if env == 0 {
-            return Ok(name.into());
-        }
-        if let Some(found) = self.names.get(&(rule, env)) {
-            return Ok(found.clone());
-        }
-        let set: Vec<_> = (self.flags.iter().enumerate())
-            .filter(|(i, _)| env & (1 << i) != 0)
-            .map(|(_, f)| *f)
-            .collect();
-        let clone = format!("{}@{}", text(&self.rules[rule]["name"])?, set.join("+"));
-        self.names.insert((rule, env), clone.clone());
-        self.pending.push_back((rule, env));
-        Ok(clone)
+/// The expression with each `context` and `scope` given its flag's `bit`.
+fn resolve(e: &Value, bit: &impl Fn(&Value) -> Result<u8, String>) -> Result<Value, String> {
+    let mut out = e.clone();
+    if matches!(e["kind"].as_str(), Some("context" | "scope")) {
+        out["bit"] = json!(bit(e)?);
     }
-}
-
-/// An expression after its context tests were decided.
-enum Folded {
-    /// Matches the empty string and builds nothing.
-    Empty,
-    /// Never matches.
-    Fail,
-    Expr(Value),
-}
-
-impl Folded {
-    fn into_value(self) -> Value {
-        match self {
-            Folded::Empty => json!({"kind":"sequence","items":[]}),
-            Folded::Fail => {
-                json!({"kind":"predicate","positive":false,"inner":{"kind":"sequence","items":[]}})
-            }
-            Folded::Expr(v) => v,
-        }
+    if let Some(items) = e["items"].as_array() {
+        out["items"] = json!(
+            items
+                .iter()
+                .map(|i| resolve(i, bit))
+                .collect::<Result<Vec<_>, _>>()?
+        );
     }
+    if let Some(inner) = e.get("inner") {
+        out["inner"] = resolve(inner, bit)?;
+    }
+    Ok(out)
 }
 
-fn rewrite(
-    e: &Value,
-    env: u64,
-    bits: &HashMap<&str, u64>,
-    reference: &mut dyn FnMut(&str, u64) -> Result<String, String>,
-) -> Result<Folded, String> {
-    let bit = |e: &Value| -> Result<u64, String> {
-        bits.get(text(&e["name"])?)
-            .copied()
-            .ok_or_else(|| format!("unknown context flag {}", e["name"]))
+/// Nitrogen's shared context choice (`GrammarContextSyntax.SharedChoice`):
+/// through scopes, a choice of two or more arms that contains context and
+/// whose arms are alike once scopes and node-less elements (context tests,
+/// predicates) are removed. Each arm's final element is then the operand.
+fn shared_choice(mut e: &Value) -> bool {
+    while e["kind"] == "scope" {
+        e = &e["inner"];
+    }
+    let Some(arms) = e["items"]
+        .as_array()
+        .filter(|a| e["kind"] == "choice" && a.len() >= 2)
+    else {
+        return false;
     };
-    Ok(match e["kind"].as_str() {
-        Some("context") => {
-            if env & bit(e)? != 0 {
-                Folded::Empty
-            } else {
-                Folded::Fail
-            }
+    fn contains_context(e: &Value) -> bool {
+        matches!(e["kind"].as_str(), Some("context" | "scope"))
+            || (e["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .chain(e.get("inner")))
+            .any(contains_context)
+    }
+    fn no_node(e: &Value) -> bool {
+        match e["kind"].as_str() {
+            Some("label" | "scope") => no_node(&e["inner"]),
+            Some("predicate" | "context") => true,
+            _ => false,
         }
-        Some("scope") => {
-            let flag = bit(e)?;
-            let inner = if e["value"] == true {
-                env | flag
-            } else {
-                env & !flag
-            };
-            rewrite(&e["inner"], inner, bits, reference)?
-        }
-        Some("ref") => {
-            let mut out = e.clone();
-            out["name"] = json!(reference(text(&e["name"])?, env)?);
-            Folded::Expr(out)
-        }
-        Some("sequence") => {
-            let mut items = Vec::new();
-            let mut dropped = false;
-            for item in e["items"].as_array().unwrap() {
-                match rewrite(item, env, bits, reference)? {
-                    Folded::Fail => return Ok(Folded::Fail),
-                    // A decided test leaves nothing; an authored `()` stays.
-                    Folded::Empty if !authored_empty(item) => dropped = true,
-                    folded => items.push(folded.into_value()),
-                }
-            }
-            match items.len() {
-                0 if dropped => Folded::Empty,
-                1 if dropped => Folded::Expr(items.pop().unwrap()),
-                _ => {
-                    let mut out = e.clone();
-                    out["items"] = json!(items);
-                    Folded::Expr(out)
-                }
-            }
-        }
-        Some("choice") => {
-            let mut items = Vec::new();
-            for item in e["items"].as_array().unwrap() {
-                match rewrite(item, env, bits, reference)? {
-                    Folded::Fail => {}
-                    folded => items.push(folded.into_value()),
-                }
-            }
-            match items.len() {
-                0 => Folded::Fail,
-                1 => Folded::Expr(items.pop().unwrap()),
-                _ => {
-                    let mut out = e.clone();
-                    out["items"] = json!(items);
-                    Folded::Expr(out)
-                }
-            }
-        }
-        Some("predicate") => match rewrite(&e["inner"], env, bits, reference)? {
-            Folded::Empty if e["positive"] == true => Folded::Empty,
-            Folded::Empty => Folded::Fail,
-            Folded::Fail if e["positive"] == true => Folded::Fail,
-            Folded::Fail => Folded::Empty,
-            Folded::Expr(inner) => {
+    }
+    fn material(e: &Value) -> Value {
+        match e["kind"].as_str() {
+            Some("scope") => material(&e["inner"]),
+            Some("sequence") => json!({"kind":"sequence","items":
+                e["items"].as_array().into_iter().flatten()
+                    .filter(|i| !no_node(i)).map(material).collect::<Vec<_>>()}),
+            Some("choice") => json!({"kind":"choice","items":
+                e["items"].as_array().into_iter().flatten().map(material).collect::<Vec<_>>()}),
+            Some("label" | "repeat") => {
                 let mut out = e.clone();
-                out["inner"] = inner;
-                Folded::Expr(out)
+                out["inner"] = material(&e["inner"]);
+                out
             }
-        },
-        Some("label") => match rewrite(&e["inner"], env, bits, reference)? {
-            Folded::Fail => Folded::Fail,
-            folded => {
-                let mut out = e.clone();
-                out["inner"] = folded.into_value();
-                Folded::Expr(out)
-            }
-        },
-        Some("repeat") => match rewrite(&e["inner"], env, bits, reference)? {
-            Folded::Fail if e["min"] == 0 => Folded::Empty,
-            Folded::Fail => Folded::Fail,
-            folded => {
-                let mut out = e.clone();
-                out["inner"] = folded.into_value();
-                Folded::Expr(out)
-            }
-        },
-        _ => Folded::Expr(e.clone()),
-    })
-}
-
-/// An authored `()`, kept as written.
-fn authored_empty(e: &Value) -> bool {
-    e["kind"] == "sequence" && e["items"].as_array().is_some_and(Vec::is_empty)
+            _ => e.clone(),
+        }
+    }
+    let shape = material(&arms[0]);
+    contains_context(e) && arms[1..].iter().all(|a| material(a) == shape)
 }
 
 /// The expression with every scope replaced by its body.

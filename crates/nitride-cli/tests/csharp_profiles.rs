@@ -2,11 +2,12 @@
 //! parses C#, and each admits the syntax of its version and not the next.
 use std::path::{Path, PathBuf};
 
-const PROFILES: [&str; 18] = [
+const PROFILES: [&str; 20] = [
     "CSharp1",
     "CSharp1Safe",
     "CSharp2",
     "CSharp3",
+    "CSharp3NoQueries",
     "CSharp4",
     "CSharp5",
     "CSharp6",
@@ -21,6 +22,7 @@ const PROFILES: [&str; 18] = [
     "CSharp12",
     "CSharp13",
     "CSharp14",
+    "CSharp15",
 ];
 
 fn project(profile: &str) -> PathBuf {
@@ -59,6 +61,14 @@ const GENERIC: &str = "class C<T> { T F(T x) { return x; } }\n";
 const ASYNC: &str = "class C { async System.Threading.Tasks.Task F() { await F(); } }\n";
 const INTERPOLATED: &str =
     "class C { string F(int a, int b) { return $\"{a}-{b,3:x}\" + $@\"{a}\"; } }\n";
+const QUERY: &str = "class C { object F(int[] a) { return from x in a select x; } }\n";
+const SWITCH_EXPRESSION: &str = "class C { int F(object o) { int? q = null; q ??= 1; return o switch { int i when i > 1 => i, _ => 0 }; } }\n";
+const PATTERNS_AND_RECORDS: &str = "record R(int A);\nclass C { int F(object o) { R r = new(1); return o is int n and > 0 ? n : 0; } }\n";
+const RAW_STRINGS: &str = "class C { string F(int x) => $$\"\"\"\n    {\"x\": {{x}}, \"y\": {{$\"\"\"{x:X}\"\"\"}}}\n    \"\"\" + \"\"\"a \"\" b\"\"\"; }\n";
+const LIST_PATTERNS: &str = "class C { bool F(int[] a) => a is [1, .., > 2]; }\n";
+const LABELED_BREAK: &str =
+    "class C { void F(bool b) { outer: while (b) { while (b) break outer; } } }\n";
+const UNION: &str = "union U(int, string);\n";
 
 #[test]
 fn every_profile_parses_csharp() {
@@ -71,15 +81,29 @@ fn every_profile_parses_csharp() {
 fn profiles_admit_their_version_and_not_the_next() {
     assert_eq!(accepts("CSharp1", &[GENERIC]), [false]);
     assert_eq!(accepts("CSharp2", &[GENERIC]), [true]);
+    assert_eq!(accepts("CSharp3", &[QUERY]), [true]);
+    assert_eq!(accepts("CSharp3NoQueries", &[QUERY]), [false]);
     assert_eq!(accepts("CSharp4", &[ASYNC]), [false]);
     assert_eq!(accepts("CSharp5", &[ASYNC, INTERPOLATED]), [true, false]);
-    for profile in ["CSharp6", "CSharp7", "CSharp10", "CSharp14"] {
+    for profile in ["CSharp6", "CSharp7", "CSharp9", "CSharp10"] {
         assert_eq!(
             accepts(profile, &[ASYNC, INTERPOLATED]),
             [true, true],
             "{profile}"
         );
     }
+    let modern = [SWITCH_EXPRESSION, PATTERNS_AND_RECORDS];
+    assert_eq!(accepts("CSharp7_3", &modern), [false, false]);
+    assert_eq!(accepts("CSharp8", &modern), [true, false]);
+    assert_eq!(accepts("CSharp9", &modern), [true, true]);
+    assert_eq!(accepts("CSharp10", &modern), [true, true]);
+    let eleven = [RAW_STRINGS, LIST_PATTERNS];
+    assert_eq!(accepts("CSharp10", &eleven), [false, false]);
+    for profile in ["CSharp11", "CSharp12", "CSharp13", "CSharp14", "CSharp15"] {
+        assert_eq!(accepts(profile, &eleven), [true, true], "{profile}");
+    }
+    assert_eq!(accepts("CSharp14", &[LABELED_BREAK, UNION]), [false, false]);
+    assert_eq!(accepts("CSharp15", &[LABELED_BREAK, UNION]), [true, true]);
 }
 
 /// A fresh temporary directory holding `files`.

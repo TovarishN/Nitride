@@ -1,0 +1,8 @@
+syntax module CSharp.NullCoalescingAssignment
+{
+ extend syntax CSharp.Expressions.Expression
+ {
+  | NullCoalescingAssignmentExpression = Target:CSharp.Expressions.Expression !context(CSharp.Expressions.InRelationalPatternOperand) Operator:"??="
+    Value:CSharp.Expressions.Expression precedence 50 right
+ }
+}

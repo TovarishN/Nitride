@@ -1,0 +1,11 @@
+syntax module CSharp.PartialEventsAndConstructors
+{
+ // An escaped identifier keeps its ordinary type-name interpretation.
+ token PartialMemberKeyword = "partial" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ extend syntax CSharp.Declarations.Modifier
+ {
+  | PartialEventModifier = PartialMemberKeyword &(!CSharp.Lexical.Identifier "event")
+  | PartialConstructorModifier = PartialMemberKeyword &(CSharp.Lexical.Identifier "(")
+ }
+}

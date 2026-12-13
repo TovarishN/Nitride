@@ -1,0 +1,16 @@
+syntax module CSharp.RefReadonlyParameters
+{
+ token RefKeyword = "ref" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token ReadonlyKeyword = "readonly" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token ThisKeyword = "this" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ syntax RefReadonlyParameter = Ref:RefKeyword Readonly:ReadonlyKeyword;
+
+ extend syntax CSharp.Attributes.InputParameterMode
+ {
+  | transparent RefReadonlyParameterMode = Value:RefReadonlyParameter
+ }
+ extend syntax CSharp.Attributes.PostModeReceiver
+ {
+  | RefReadonlyThisParameter = Mode:RefReadonlyParameter Receiver:ThisKeyword
+ }
+}

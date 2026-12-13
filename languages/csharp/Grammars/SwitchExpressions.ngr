@@ -1,0 +1,22 @@
+syntax module CSharp.SwitchExpressions
+{
+ syntax ArmDesignation = !CSharp.PatternMatching.WhenKeyword CSharp.PatternMatching.PatternDesignation;
+ syntax ArmBindingStart = (CSharp.PatternMatching.VarKeyword ArmDesignation) /
+   (CSharp.NamesTypes.TypeReference ArmDesignation);
+ syntax ArmPattern = with(CSharp.RecursivePatterns.InCasePattern = true) CSharp.PatternMatching.LogicalPatternStart /
+   CSharp.RecursivePatterns.DiscardSubpattern /
+   with(CSharp.RecursivePatterns.InCasePattern = true) CSharp.RecursivePatterns.DesignationFreePatternStart /
+   with(CSharp.RecursivePatterns.InCasePattern = true) CSharp.PatternMatching.RecursivePatternStart /
+   (&ArmBindingStart CSharp.PatternMatching.BindingPattern) /
+   CSharp.RecursivePatterns.ConstantSubpattern;
+ syntax SwitchExpressionArm = Pattern:with(CSharp.Expressions.BeforeSwitchArmArrow = true) ArmPattern
+   Guard:(with(CSharp.Expressions.BeforeSwitchArmArrow = true) CSharp.PatternMatching.WhenClause)?
+   Arrow:"=>" Value:with(CSharp.Expressions.BeforeSwitchArmArrow = false) CSharp.Expressions.Expression;
+ syntax SwitchExpressionArms = Items:(SwitchExpressionArm; ",")+ ","?;
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | SwitchExpression = Governing:CSharp.Expressions.Expression "switch" "{" Arms:(with(CSharp.Expressions.InRelationalPatternOperand = false) SwitchExpressionArms)? "}"
+    precedence 163 left
+ }
+}

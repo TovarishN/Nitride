@@ -1,0 +1,13 @@
+syntax module CSharp.RefReassignment
+{
+ extend syntax CSharp.Expressions.Expression
+ {
+  | RefAssignmentExpression = Target:CSharp.Expressions.Expression !context(CSharp.Expressions.InRelationalPatternOperand) "="
+    Operand:CSharp.RefReturns.RefOperand precedence 50 right
+ }
+ extend syntax CSharp.Statements.ForInitializerExtension
+ {
+  | RefForInitializer = Ref:CSharp.NamesTypes.ReferenceModifier Type:CSharp.NamesTypes.TypeReference
+    Locals:(CSharp.RefReturns.RefLocalDeclarator; ",")+
+ }
+}

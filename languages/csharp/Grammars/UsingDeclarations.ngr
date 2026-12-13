@@ -1,0 +1,11 @@
+syntax module CSharp.UsingDeclarations
+{
+ syntax UsingDeclarator = Name:CSharp.Lexical.Identifier "=" Value:CSharp.Expressions.Expression;
+ syntax UsingResourceDeclaration = Scope:CSharp.Attributes.ScopedAnnotation? Type:CSharp.NamesTypes.TypeReference Variables:(UsingDeclarator; ",")+;
+ syntax UsingDeclaration = Keyword:"using" Resource:UsingResourceDeclaration ";";
+
+ extend syntax CSharp.Statements.Statement
+ {
+  | transparent LocalUsingDeclarationStatement = Value:UsingDeclaration
+ }
+}

@@ -5,6 +5,6 @@ syntax module CSharp.NullConditional
  extend syntax CSharp.Expressions.Expression
  {
   | NullConditionalAccess = Target:CSharp.Expressions.Expression "?" "." Name:CSharp.Lexical.Identifier Arguments:CSharp.NamesTypes.ExpressionTypeArguments? precedence 180 left
-  | NullConditionalElementAccess = Target:CSharp.Expressions.Expression "?" "[" Arguments:(CSharp.Expressions.Argument; ",")+ "]" precedence 180 left
+  | NullConditionalElementAccess = Target:CSharp.Expressions.Expression !CSharp.Expressions.ConditionalElementAccessConflict "?" "[" Arguments:(CSharp.Expressions.Argument; ",")+ "]" precedence 180 left
  }
 }

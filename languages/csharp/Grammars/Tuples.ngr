@@ -1,0 +1,27 @@
+syntax module CSharp.Tuples
+{
+ syntax TupleTypeElement = Type:CSharp.NamesTypes.TypeReference Name:CSharp.Lexical.Identifier?;
+ syntax TupleType = "(" &(TupleTypeElement ",") Items:(TupleTypeElement; ",")+ ")";
+ syntax TupleElementName = Name:CSharp.Lexical.Identifier ":" !":";
+ syntax TupleElement = Name:TupleElementName? Value:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) CSharp.Expressions.Expression;
+
+ extend syntax CSharp.NamesTypes.TypeBase
+ {
+  | TupleTypeName = Value:TupleType
+ }
+ // A single question mark can begin a nullable tuple type. A coalescing operator cannot.
+ token TupleCreationNullableMark = "?" !"?";
+ extend syntax CSharp.Expressions.ExplicitTupleCreationPrefix
+ {
+  | TupleCreationPrefix = TupleType (TupleCreationNullableMark / "[" / "(")
+ }
+ extend syntax CSharp.Expressions.CastHead
+ {
+  | TupleArrayCast = "(" Type:TupleType Ranks:CSharp.NamesTypes.ArrayRank+ ")"
+  | TupleCast = "(" Type:TupleType ")" &(CSharp.Expressions.AfterNamedCast / "$\"" / "$@\"")
+ }
+ extend syntax CSharp.Expressions.Expression
+ {
+  | TupleExpression = "(" &(TupleElement ",") Items:(TupleElement; ",")+ ")" !(!context(CSharp.Expressions.BeforeSwitchArmArrow) "=>")
+ }
+}

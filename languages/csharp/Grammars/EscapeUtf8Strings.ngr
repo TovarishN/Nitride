@@ -1,0 +1,9 @@
+syntax module CSharp.EscapeUtf8Strings
+{
+ token Utf8RegularString = CSharp.EscapeSequence.RegularString CSharp.Utf8StringLiterals.Suffix;
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | EscapeUtf8StringExpression = Value:Utf8RegularString
+ }
+}

@@ -9,6 +9,7 @@ pub mod authoring;
 mod binding;
 mod catalog;
 mod functions;
+mod lexical;
 mod libraries;
 mod literal;
 mod normalize;

@@ -1,0 +1,17 @@
+syntax module CSharp.NullForgiving
+{
+ token NullForgivingOperator = "!" !"=";
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | NullForgivingExpression = Value:CSharp.Expressions.Expression Operator:NullForgivingOperator precedence 180 left
+ }
+ extend syntax CSharp.Expressions.AdditionalPatternConstantContinuation
+ {
+  | NullForgivingPatternContinuation = NullForgivingOperator
+ }
+ extend syntax CSharp.Generics.AdditionalGenericFollower
+ {
+  | NullForgivingGenericFollower = NullForgivingOperator
+ }
+}

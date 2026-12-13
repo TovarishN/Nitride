@@ -16,9 +16,9 @@ syntax module CSharp.InterpolatedStrings
  token VerbatimMid = "}" VerbatimElement* "{";
  token VerbatimClose = "}" VerbatimElement* "\"";
  token VerbatimFormatText = ":" VerbatimElement+;
- syntax InterpolationWidth = "," Value:CSharp.Expressions.Expression;
+ syntax InterpolationWidth = "," Value:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) with(CSharp.Expressions.ForceConditionalElementAccess = false) CSharp.Expressions.Expression;
  syntax InterpolationFormat = (context(Verbatim) Value:VerbatimFormatText) / (!context(Verbatim) Value:RegularFormatText);
- syntax Interpolation = Expression:CSharp.Expressions.Expression Width:InterpolationWidth? Format:InterpolationFormat?;
+ syntax Interpolation = Expression:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) with(CSharp.Expressions.ForceConditionalElementAccess = false) CSharp.Expressions.Expression Width:InterpolationWidth? Format:InterpolationFormat?;
  extend syntax CSharp.Expressions.Expression
  {
   | InterpolatedRegularText = Value:RegularWhole

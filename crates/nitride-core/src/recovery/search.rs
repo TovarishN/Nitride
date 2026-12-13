@@ -9,13 +9,31 @@ pub(super) mod shared;
 mod source;
 use source::Source;
 
+/// Probes run under a parse context: the flags in effect where the search
+/// state stands. Tokens never read context, so lexical probes pass none.
 trait Probe<'g> {
-    fn rule(&mut self, id: u16, at: usize, power: u32) -> Result<Option<ProbeHit>, Diagnostic>;
-    fn predicate(&mut self, expr: &'g Expr<'g>, at: usize) -> Result<bool, Diagnostic>;
+    fn rule(
+        &mut self,
+        id: u16,
+        at: usize,
+        power: u32,
+        context: u64,
+    ) -> Result<Option<ProbeHit>, Diagnostic>;
+    fn predicate(
+        &mut self,
+        expr: &'g Expr<'g>,
+        at: usize,
+        context: u64,
+    ) -> Result<bool, Diagnostic>;
     fn commit(&mut self, roots: &mut [u32], keep_from: usize);
     fn work(&self) -> u64;
     fn selected(&mut self, _root: u32) {}
-    fn reusable_rule(&mut self, _id: u16, _at: usize) -> Result<Option<ProbeHit>, Diagnostic> {
+    fn reusable_rule(
+        &mut self,
+        _id: u16,
+        _at: usize,
+        _context: u64,
+    ) -> Result<Option<ProbeHit>, Diagnostic> {
         Ok(None)
     }
     /// Whether a non-empty match of lexical rule `id` may begin with `c`.
@@ -24,15 +42,26 @@ trait Probe<'g> {
     }
     /// The end of lexical rule `id`'s match at `at`, if it matches.
     fn token_end(&mut self, id: u16, at: usize) -> Result<Option<usize>, Diagnostic> {
-        Ok(self.rule(id, at, 0)?.map(|hit| hit.end))
+        Ok(self.rule(id, at, 0, 0)?.map(|hit| hit.end))
     }
 }
 impl<'g> Probe<'g> for StrictProbe<'g, '_> {
-    fn rule(&mut self, id: u16, at: usize, power: u32) -> Result<Option<ProbeHit>, Diagnostic> {
-        self.rule(id, at, power)
+    fn rule(
+        &mut self,
+        id: u16,
+        at: usize,
+        power: u32,
+        context: u64,
+    ) -> Result<Option<ProbeHit>, Diagnostic> {
+        self.rule(id, at, power, context)
     }
-    fn predicate(&mut self, expr: &'g Expr<'g>, at: usize) -> Result<bool, Diagnostic> {
-        self.predicate(expr, at)
+    fn predicate(
+        &mut self,
+        expr: &'g Expr<'g>,
+        at: usize,
+        context: u64,
+    ) -> Result<bool, Diagnostic> {
+        self.predicate(expr, at, context)
     }
     fn commit(&mut self, roots: &mut [u32], keep_from: usize) {
         self.commit(roots, keep_from)
@@ -57,6 +86,9 @@ enum Task<'g> {
         owner: Option<u16>,
         power: u32,
         label: &'g str,
+        /// Inside a shared context choice's body (`Rule::operand_arms`): the
+        /// operand passes through choices and final sequence items.
+        arms: bool,
     },
     Close {
         id: u16,
@@ -84,6 +116,10 @@ enum Task<'g> {
         power: u32,
         label: &'g str,
         start: usize,
+    },
+    /// Leaves a `with` scope: the parse context reverts to `value`.
+    Context {
+        value: u64,
     },
     End,
 }
@@ -135,6 +171,8 @@ struct State {
     origin: usize,
     prefix: Option<usize>,
     reopen_through: Option<usize>,
+    /// The parse context flags in effect.
+    context: u64,
 }
 
 struct Prefix<'g> {
@@ -176,7 +214,7 @@ type Rank = (
     usize,
     std::cmp::Reverse<u64>,
 );
-type StateKey = (u32, usize, usize, Option<usize>);
+type StateKey = (u32, usize, usize, Option<usize>, u64);
 type RepairRank = (u32, usize, u32);
 struct Engine<'g, 'a, P> {
     language: &'g Language<'g>,
@@ -257,7 +295,9 @@ impl<'g> Tables<'g> {
                     }
                     Expr::Class(_) | Expr::NotClass(_) | Expr::Any => character_tokens.push(expr),
                     Expr::Sequence(parts) | Expr::Choice(parts) => pending.extend(parts.iter()),
-                    Expr::Label(_, inner) | Expr::Repeat { inner, .. } => pending.push(inner),
+                    Expr::Label(_, inner)
+                    | Expr::Repeat { inner, .. }
+                    | Expr::Scope { inner, .. } => pending.push(inner),
                     _ => {}
                 }
             }
@@ -332,6 +372,7 @@ fn engine<'g, 'a, P: Probe<'g>>(
         origin: 0,
         prefix: None,
         reopen_through: None,
+        context: 0,
     });
     engine
 }
@@ -349,6 +390,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
             state.position,
             state.origin,
             state.reopen_through,
+            state.context,
         );
         let rank = (
             state.cost,
@@ -390,6 +432,17 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
         power: u32,
         label: &'g str,
     ) {
+        self.expr_arms(state, code, owner, power, label, false);
+    }
+    fn expr_arms(
+        &mut self,
+        state: &mut State,
+        code: Code,
+        owner: Option<u16>,
+        power: u32,
+        label: &'g str,
+        arms: bool,
+    ) {
         self.push(
             state,
             Task::Expr {
@@ -397,6 +450,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                 owner,
                 power,
                 label,
+                arms,
             },
         );
     }
@@ -471,14 +525,14 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                     }
                 }
                 Instruction::Terminal(_, expr) => {
-                    if self.probe.predicate(expr, at)? {
+                    if self.probe.predicate(expr, at, 0)? {
                         return Ok(true);
                     }
                 }
-                Instruction::Predicate(_) => {}
+                Instruction::Predicate(_) | Instruction::Context(_) => {}
                 Instruction::Ref(id) => {
                     if self.language.rules[*id as usize].lexical {
-                        if self.probe.rule(*id, at, 0)?.is_some() {
+                        if self.probe.rule(*id, at, 0, 0)?.is_some() {
                             return Ok(true);
                         }
                     } else {
@@ -494,9 +548,9 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                     }
                 }
                 Instruction::Choice(parts) => pending.extend(parts.iter().copied()),
-                Instruction::Label(_, inner) | Instruction::Repeat { inner, .. } => {
-                    pending.push(*inner)
-                }
+                Instruction::Label(_, inner)
+                | Instruction::Repeat { inner, .. }
+                | Instruction::Scope { inner, .. } => pending.push(*inner),
                 Instruction::Pratt { prefixes, .. } => pending.extend(
                     prefixes
                         .iter()
@@ -529,7 +583,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
             }
         }
         for expr in &self.tables.character_tokens {
-            if self.probe.predicate(expr, at)? {
+            if self.probe.predicate(expr, at, 0)? {
                 end = end.max(at + self.source.character(at).map_or(0, char::len_utf8));
             }
         }
@@ -673,6 +727,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                     self.delete(state, task)?;
                     continue;
                 }
+                Task::Context { value } => state.context = value,
                 Task::Rule {
                     id,
                     power,
@@ -681,9 +736,13 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                 } => {
                     self.trivia(&mut state);
                     let rule = &self.language.rules[id as usize];
+                    // A lexical block is matched strictly, as a token is.
+                    let opaque = rule.lexical || matches!(rule.expr, Expr::Lexical(_));
                     if !expand {
-                        if let Some(hit) = self.probe.rule(id, state.position, power)? {
-                            if !rule.lexical
+                        if let Some(hit) =
+                            self.probe.rule(id, state.position, power, state.context)?
+                        {
+                            if !opaque
                                 && state.reopen_through.is_some_and(|target| {
                                     hit.end < target && hit.furthest >= target
                                 })
@@ -691,7 +750,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                                 expand = true;
                             }
                             if !expand {
-                                if !rule.lexical && hit.furthest > hit.end {
+                                if !opaque && hit.furthest > hit.end {
                                     let checkpoint = Prefix {
                                         state: state.clone(),
                                         id,
@@ -716,7 +775,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                             }
                         }
                     }
-                    if rule.lexical {
+                    if opaque {
                         self.terminal_failure(state, task, Expected::Rule(id))?;
                         continue;
                     }
@@ -754,8 +813,13 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                     }
                     self.event(&mut state, Event::Open { id, start, label });
                     self.push(&mut state, Task::Close { id, start, label });
-                    // Only the direct final part inherits the Pratt operand power.
-                    if let Instruction::Sequence(parts) = &self.tables.graph.code[code as usize] {
+                    // Only the direct final part inherits the Pratt operand power,
+                    // or in a shared context choice each arm's final element.
+                    if rule.operand_arms {
+                        self.expr_arms(&mut state, code, rule.owner, power, "", true);
+                    } else if let Instruction::Sequence(parts) =
+                        &self.tables.graph.code[code as usize]
+                    {
                         let parts = parts.clone();
                         for (i, part) in parts.iter().enumerate().rev() {
                             self.expr(
@@ -784,7 +848,11 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                     owner,
                     power,
                     label,
+                    arms,
                 } => {
+                    // Outside a shared context choice, only a direct
+                    // reference (through labels and scopes) is an operand.
+                    let (arm_owner, arm_power) = if arms { (owner, power) } else { (None, 0) };
                     match &self.tables.graph.code[code as usize] {
                         Instruction::Ref(id) => self.push(
                             &mut state,
@@ -801,18 +869,25 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                         ),
                         Instruction::Label(name, inner) => {
                             let (name, inner) = (*name, *inner);
-                            self.expr(
+                            self.expr_arms(
                                 &mut state,
                                 inner,
                                 owner,
                                 power,
                                 if label.is_empty() { name } else { label },
+                                arms,
                             );
                         }
                         Instruction::Sequence(parts) => {
                             let parts = parts.clone();
-                            for part in parts.iter().rev() {
-                                self.expr(&mut state, *part, None, 0, label);
+                            for (i, part) in parts.iter().enumerate().rev() {
+                                if i + 1 == parts.len() {
+                                    self.expr_arms(
+                                        &mut state, *part, arm_owner, arm_power, label, arms,
+                                    );
+                                } else {
+                                    self.expr(&mut state, *part, None, 0, label);
+                                }
                             }
                         }
                         Instruction::Choice(parts) => {
@@ -820,17 +895,27 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                             // Strict PEG choice commits to the first matching arm.
                             let mut selected = None;
                             for part in &parts {
-                                if self.strict_expr(*part, state.position)?.is_some() {
+                                if self
+                                    .strict_expr(*part, state.position, state.context)?
+                                    .is_some()
+                                {
                                     selected = Some(*part);
                                     break;
                                 }
                             }
                             if let Some(part) = selected {
-                                self.expr(&mut state, part, None, 0, label);
+                                self.expr_arms(&mut state, part, arm_owner, arm_power, label, arms);
                             } else {
                                 for part in parts {
                                     let mut branch = state.clone();
-                                    self.expr(&mut branch, part, None, 0, label);
+                                    self.expr_arms(
+                                        &mut branch,
+                                        part,
+                                        arm_owner,
+                                        arm_power,
+                                        label,
+                                        arms,
+                                    );
                                     self.enqueue(branch);
                                 }
                                 continue;
@@ -848,9 +933,30 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                         ),
                         Instruction::Predicate(expr) => {
                             let expr = *expr;
-                            if !self.probe.predicate(expr, state.position)? {
+                            if !self.probe.predicate(expr, state.position, state.context)? {
                                 continue;
                             }
+                        }
+                        Instruction::Context(flag) => {
+                            if state.context & (1 << flag) == 0 {
+                                continue;
+                            }
+                        }
+                        Instruction::Scope { flag, value, inner } => {
+                            let (flag, value, inner) = (*flag, *value, *inner);
+                            let value_before = state.context;
+                            self.push(
+                                &mut state,
+                                Task::Context {
+                                    value: value_before,
+                                },
+                            );
+                            if value {
+                                state.context |= 1 << flag;
+                            } else {
+                                state.context &= !(1 << flag);
+                            }
+                            self.expr_arms(&mut state, inner, owner, power, label, arms);
                         }
                         Instruction::Pratt { .. } => {
                             return Err(Diagnostic::new(
@@ -865,7 +971,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                             let at = state.position;
                             let end = match expected {
                                 Expected::Literal(text) => self.literal_end(text, at),
-                                _ => self.probe.predicate(expr, at)?.then(|| {
+                                _ => self.probe.predicate(expr, at, 0)?.then(|| {
                                     at + self.source.character(at).map_or(0, char::len_utf8)
                                 }),
                             };
@@ -907,7 +1013,9 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                             while accepted < 128 && count + accepted < max {
                                 let before = state.position;
                                 self.trivia(&mut state);
-                                let Some(hit) = self.probe.reusable_rule(id, state.position)?
+                                let Some(hit) =
+                                    self.probe
+                                        .reusable_rule(id, state.position, state.context)?
                                 else {
                                     state.position = before;
                                     break;
@@ -996,7 +1104,11 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                         self.enqueue(state);
                         continue;
                     }
-                    if count >= min && self.strict_expr(code, state.position)?.is_none() {
+                    if count >= min
+                        && self
+                            .strict_expr(code, state.position, state.context)?
+                            .is_none()
+                    {
                         let mut stop = state.clone();
                         stop.position = before_trivia;
                         self.enqueue(stop);
@@ -1215,13 +1327,21 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
         }
         self.best = Some(state.clone());
     }
-    fn continuation_starts(&mut self, mut stack: u32, at: usize) -> Result<bool, Diagnostic> {
+    /// Whether the tasks of `stack`, entered under parse context `context`,
+    /// may continue at `at`.
+    fn continuation_starts(
+        &mut self,
+        mut stack: u32,
+        at: usize,
+        mut context: u64,
+    ) -> Result<bool, Diagnostic> {
         while stack != 0 {
             let (task, next) = self.tasks.nodes[stack as usize];
             match task {
                 Task::End => return Ok(at == self.source.len()),
+                Task::Context { value } => context = value,
                 Task::Expr { code, .. } => {
-                    if self.starts(code, at)? && self.strict_expr(code, at)?.is_some() {
+                    if self.starts(code, at)? && self.strict_expr(code, at, context)?.is_some() {
                         return Ok(true);
                     }
                     if !self.nullable(code) {
@@ -1229,12 +1349,12 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                     }
                 }
                 Task::Rule { id, power, .. } => {
-                    return Ok(self.probe.rule(id, at, power)?.is_some());
+                    return Ok(self.probe.rule(id, at, power, context)?.is_some());
                 }
                 Task::Repeat {
                     code, min, count, ..
                 } => {
-                    if self.starts(code, at)? && self.strict_expr(code, at)?.is_some() {
+                    if self.starts(code, at)? && self.strict_expr(code, at, context)?.is_some() {
                         return Ok(true);
                     }
                     if count < min {
@@ -1255,8 +1375,13 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
             return Ok(false);
         };
         let mut stack = best.stack;
+        // The parse context the task at `stack` runs under.
+        let mut context = best.context;
         while stack != 0 {
             let (task, next) = self.tasks.nodes[stack as usize];
+            if let Task::Context { value } = task {
+                context = value;
+            }
             if let Task::AfterRepeat {
                 code,
                 count,
@@ -1293,9 +1418,10 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                                 "recovery work limit exceeded during resynchronization",
                             ));
                         }
-                        let element =
-                            self.starts(code, at)? && self.strict_expr(code, at)?.is_some();
-                        let continuation = count >= min && self.continuation_starts(next, at)?;
+                        let element = self.starts(code, at)?
+                            && self.strict_expr(code, at, context)?.is_some();
+                        let continuation =
+                            count >= min && self.continuation_starts(next, at, context)?;
                         if at > start && at < self.source.len() && (element || continuation) {
                             let mut resumed = best.clone();
                             resumed.history = history;
@@ -1307,6 +1433,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                             resumed.missing = 0;
                             resumed.clean = 0;
                             resumed.origin = at;
+                            resumed.context = context;
                             self.event(&mut resumed, Event::Skip { start, end: at });
                             self.event(&mut resumed, Event::Exhausted { at: start });
                             self.push(
@@ -1342,12 +1469,17 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
         }
         Ok(false)
     }
-    fn strict_expr(&mut self, code: Code, at: usize) -> Result<Option<()>, Diagnostic> {
+    fn strict_expr(
+        &mut self,
+        code: Code,
+        at: usize,
+        context: u64,
+    ) -> Result<Option<()>, Diagnostic> {
         // Used to preserve ordered choice at a failure expansion. Reconstructing
         // a full expression here is unnecessary: its original static Expr is
         // retained in Grammar for strict recognition.
         self.probe
-            .predicate(self.tables.graph.expressions[code as usize], at)
+            .predicate(self.tables.graph.expressions[code as usize], at, context)
             .map(|yes| yes.then_some(()))
     }
 }
@@ -1505,7 +1637,7 @@ impl<'g> Engine<'g, '_, StrictProbe<'g, '_>> {
                 at,
             } = repair
             {
-                missing.insert((self.language.node_rule(*rule), *at));
+                missing.insert((*rule, *at));
             }
         }
         let mut damaged_nodes = Vec::new();
@@ -1615,7 +1747,7 @@ impl<'g> Builder<'g> {
         } else {
             let node = self.nodes.len() as u32;
             self.nodes.push(Node {
-                rule: self.language.node_rule(frame.id),
+                rule: frame.id,
                 span: [frame.start as u32, end as u32],
                 first_child: self.edges.len() as u32,
                 child_count: frame.children.len() as u32,
@@ -1802,7 +1934,8 @@ mod cancellation_finish_tests {
             transparent: false,
             alias: false,
             owner: None,
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         }];
         let language = Language {

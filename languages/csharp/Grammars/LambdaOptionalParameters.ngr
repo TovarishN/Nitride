@@ -1,0 +1,24 @@
+syntax module CSharp.LambdaOptionalParameters
+{
+ token ParamsKeyword = "params" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ syntax OptionalLambdaParameter = Parameter:CSharp.ExtendedLambdaHeaders.AttributedExplicitParameter
+   Default:CSharp.Attributes.ParameterDefault;
+ syntax LambdaParameterArray = Attributes:CSharp.Attributes.AttributeSection* Keyword:ParamsKeyword
+   !CSharp.Lambdas.ExplicitLambdaParameterExclusion Type:CSharp.NamesTypes.TypeReference Name:CSharp.Lexical.Identifier &")";
+
+ extensible syntax AdditionalLambdaParams { }
+ extensible syntax LambdaExtendedParameter
+ {
+  | transparent OptionalParameter = Value:OptionalLambdaParameter
+  | transparent LastParameterArray = Value:LambdaParameterArray
+  | transparent AdditionalLastParameter = Value:AdditionalLambdaParams
+  | transparent RequiredParameter = Value:CSharp.ExtendedLambdaHeaders.AttributedExplicitParameter
+ }
+ extend syntax CSharp.Lambdas.AttributedLambdaSignature
+ {
+  // A default or params parameter selects this signature, even without attributes.
+  | OptionalLambdaSignature = "(" &((CSharp.ExtendedLambdaHeaders.AttributedExplicitParameter ",")*
+       (OptionalLambdaParameter / LambdaParameterArray / AdditionalLambdaParams)) Items:(LambdaExtendedParameter; ",")+ ")"
+ }
+}

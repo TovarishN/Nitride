@@ -1,0 +1,46 @@
+syntax module CSharp.ExtendedLambdaHeaders
+{
+ token VarKeyword = "var" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ syntax AttributeLambdaHeadFollower =
+   (CSharp.AnonymousMethods.AnonymousAsyncKeyword CSharp.StaticAnonymousFunctions.StaticKeyword? /
+    CSharp.StaticAnonymousFunctions.StaticKeyword CSharp.AnonymousMethods.AnonymousAsyncKeyword?)?
+   CSharp.Lambdas.LambdaReturnType? "(";
+
+ syntax AttributedExplicitParameter = Attributes:CSharp.Attributes.AttributeSection*
+   !CSharp.Lambdas.ExplicitLambdaParameterExclusion Parameter:CSharp.AnonymousMethods.AnonymousParameter;
+ syntax AttributedImplicitParameter = Attributes:CSharp.Attributes.AttributeSection* Name:CSharp.Lexical.Identifier;
+
+ extend syntax CSharp.Lambdas.LambdaAttributes
+ {
+  | LambdaAttributeList = Items:CSharp.Attributes.AttributeSection+ &AttributeLambdaHeadFollower
+ }
+ extend syntax CSharp.Lambdas.LambdaReturnType
+ {
+  | ExplicitLambdaReturnType = !(CSharp.AnonymousMethods.AnonymousAsyncKeyword "(")
+    Ref:CSharp.NamesTypes.ReferenceModifier? !(VarKeyword "(")
+    Type:CSharp.NamesTypes.ReturnType &"("
+ }
+ // Leading ref belongs to a complete lambda head, not its enclosing expression.
+ extend syntax CSharp.RefReturns.RefLambdaHead
+ {
+  | RefTypedLambdaHead = &CSharp.RefReturns.RefKeyword CSharp.Lambdas.LambdaReturnType
+    CSharp.Lambdas.LambdaSignature "=>"
+ }
+ extend syntax CSharp.Expressions.ArgumentModeExclusion
+ {
+  | RefLambdaArgumentHead = CSharp.RefReturns.RefLambdaHead
+ }
+ // Brackets at the start of an object initializer element introduce indexed members.
+ extend syntax CSharp.ObjectInitializers.ScalarElementExclusion
+ {
+  | AttributedLambdaInitializerHead = CSharp.Lambdas.LambdaAttributes
+ }
+ extend syntax CSharp.Lambdas.AttributedLambdaSignature
+ {
+  | AttributedExplicitSignature = "(" &((CSharp.AnonymousMethods.AnonymousParameter ",")* CSharp.Attributes.AttributeSection)
+    Items:(AttributedExplicitParameter; ",")+ ")"
+  | AttributedImplicitSignature = "(" &((CSharp.Lexical.Identifier ",")* CSharp.Attributes.AttributeSection)
+    Items:(AttributedImplicitParameter; ",")+ ")"
+ }
+}

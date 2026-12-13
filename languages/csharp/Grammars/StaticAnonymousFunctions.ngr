@@ -1,0 +1,33 @@
+syntax module CSharp.StaticAnonymousFunctions
+{
+ token StaticKeyword = "static" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ syntax LeadingAsync = CSharp.AnonymousMethods.AnonymousAsyncKeyword &StaticKeyword;
+ // A trailing async can be a single lambda parameter when the arrow immediately follows.
+ syntax TrailingAsync = CSharp.AnonymousMethods.AnonymousAsyncKeyword &("delegate" / (CSharp.Lambdas.LambdaReturnType? CSharp.Lambdas.LambdaSignature "=>"));
+ syntax StaticAnonymousModifiers = !(LeadingAsync StaticKeyword TrailingAsync)
+   Leading:LeadingAsync? Static:StaticKeyword Trailing:TrailingAsync?;
+ syntax StaticAsyncPrefix = LeadingAsync / (StaticKeyword TrailingAsync);
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | StaticLambdaExpression =
+    (!context(CSharp.Expressions.InRelationalPatternOperand) !context(CSharp.Expressions.BeforeSwitchArmArrow) Attributes:CSharp.Lambdas.LambdaAttributes? &StaticAsyncPrefix with(CSharp.Core.Await = true)
+      (Modifiers:StaticAnonymousModifiers Return:CSharp.Lambdas.LambdaReturnType? Parameters:CSharp.Lambdas.LambdaSignature "=>" Body:CSharp.Lambdas.LambdaBody)) /
+    (!context(CSharp.Expressions.InRelationalPatternOperand) !context(CSharp.Expressions.BeforeSwitchArmArrow) Attributes:CSharp.Lambdas.LambdaAttributes? !StaticAsyncPrefix
+      (Modifiers:StaticAnonymousModifiers Return:CSharp.Lambdas.LambdaReturnType? Parameters:CSharp.Lambdas.LambdaSignature "=>" Body:CSharp.Lambdas.LambdaBody))
+    precedence 10 right
+
+  | StaticAnonymousMethodExpression =
+    (&StaticAsyncPrefix with(CSharp.Core.Await = true)
+      (Modifiers:StaticAnonymousModifiers "delegate" Parameters:CSharp.AnonymousMethods.AnonymousParameters?
+       Body:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) with(CSharp.Expressions.ForceConditionalElementAccess = false) CSharp.Statements.Block)) /
+    (!StaticAsyncPrefix
+      (Modifiers:StaticAnonymousModifiers "delegate" Parameters:CSharp.AnonymousMethods.AnonymousParameters?
+       Body:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) with(CSharp.Expressions.ForceConditionalElementAccess = false) CSharp.Statements.Block))
+ }
+
+ extend syntax CSharp.Expressions.AdditionalCastFollower
+ {
+  | StaticAnonymousMethodCastFollower = StaticAnonymousModifiers &"delegate"
+ }
+}

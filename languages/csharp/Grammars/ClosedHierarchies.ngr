@@ -1,0 +1,13 @@
+syntax module CSharp.ClosedHierarchies
+{
+ token ClosedKeyword = "closed" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ syntax ClosedTypeIntroducer =
+    !CSharp.Lexical.Identifier ("class" / "struct" / "interface" / "enum" / "delegate") /
+    CSharp.RecordDeclarations.RecordKeyword CSharp.RecordDeclarations.ExplicitRecordKind? CSharp.Lexical.Identifier;
+
+ extend syntax CSharp.Declarations.Modifier
+ {
+  | ClosedModifier = Keyword:ClosedKeyword &(CSharp.Declarations.Modifier* ClosedTypeIntroducer)
+ }
+}

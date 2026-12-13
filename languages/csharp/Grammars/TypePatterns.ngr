@@ -1,0 +1,23 @@
+syntax module CSharp.TypePatterns
+{
+ context IncludeLogicalPatternEnd;
+ token CaseColon = ":" !":";
+ extensible syntax AdditionalPatternEnd { }
+ syntax PatternEnd = ")" / "," / "}" / CaseColon / "=>" / AdditionalPatternEnd /
+   (context(CSharp.RecursivePatterns.InCasePattern) CSharp.PatternMatching.WhenKeyword);
+ // An ordinary terminal name can denote a constant, including after a generic qualifier.
+ syntax AmbiguousName = (CSharp.NamesTypes.TypeNamePrefix?
+   (CSharp.Lexical.Identifier CSharp.Generics.TypeArgumentList? ".")+)? CSharp.Lexical.Identifier;
+ syntax DesignationFreeTypePattern = !(with(IncludeLogicalPatternEnd = false) (AmbiguousName / CSharp.Tuples.TupleType) PatternEnd)
+   Type:with(IncludeLogicalPatternEnd = false) CSharp.NamesTypes.TypeReference &PatternEnd;
+
+ extend syntax CSharp.RecursivePatterns.DesignationFreePatternStart
+ {
+  | transparent TypePatternCandidate = Value:DesignationFreeTypePattern
+ }
+ extend syntax CSharp.Statements.SwitchLabelExtension
+ {
+  | TypePatternSwitchLabel = "case" Pattern:with(CSharp.RecursivePatterns.InCasePattern = true) DesignationFreeTypePattern
+    Guard:CSharp.PatternMatching.WhenClause? ":"
+ }
+}

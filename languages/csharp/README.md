@@ -1,12 +1,18 @@
 # C# profiles
 
 Every named C# profile of [CSNitrogen](https://github.com/TovarishN/CSNitrogen),
-vendored as Nitride projects: `CSharp1` through `CSharp14`, `CSharp7_1` through
-`CSharp7_3`, and `CSharp1Safe` (CSharp1 without `unsafe`). Each folder holds one
+vendored as Nitride projects: `CSharp1` through `CSharp15`, `CSharp7_1` through
+`CSharp7_3`, `CSharp1Safe` (CSharp1 without `unsafe`) and `CSharp3NoQueries`
+(CSharp3 without query expressions). Each folder holds one
 `.nproj` over the shared modules in [Grammars](Grammars), in CSNitrogen's order,
 from `CSharp.CompilationUnits.CompilationUnit`. The extension is the profile name
-in lower case (`.csharp1` … `.csharp14`, `.csharp7_1`, `.csharp1safe`), so
-ordinary `.cs` files are not claimed.
+in lower case (`.csharp1` … `.csharp15`, `.csharp7_1`, `.csharp1safe`,
+`.csharp3noqueries`), so ordinary `.cs` files are not claimed.
+
+`CSharp11` and later parse raw string literals with
+[lexical blocks](../../docs/guides/lexical-blocks.md). Their `boundary` names
+CSNitrogen's `InterpolatedStringBoundary.FindHoleEnd`; Nitride carries a Rust port
+of that finder, so the vendored grammars load unchanged.
 
 ```sh
 ./target/release/nitride parse languages/csharp/CSharp6/CSharp6.nproj file.cs

@@ -537,7 +537,8 @@ mod tests {
                     right_associative: false,
                     transparent: false,
                     alias: false,
-                    origin: None,
+                    reads: 0,
+                    operand_arms: false,
                     action: Action::None,
                 }]
                 .into_boxed_slice(),

@@ -390,6 +390,8 @@ pub fn prepare(
         }
     };
     let mut rules = Vec::new();
+    // Node kinds a lexical block introduces, normalized like its owner.
+    let mut synthetic = Vec::new();
     let mut omitted = Vec::new();
     let mut declarations = Vec::new();
     let mut references = Vec::new();
@@ -462,23 +464,27 @@ pub fn prepare(
             }
         }
         let mut expr = rule.body.clone();
-        normalize_expr(
-            &mut expr,
-            &mut |name, span| {
-                let resolved = resolve(name, module, implicit, span)?;
-                let (mi, ri) = symbols[&resolved];
-                if rule.lexical && !modules[mi].rules[ri].lexical {
-                    return Err(source.error(span, "token cannot reference a syntax rule"));
-                }
-                Ok(resolved)
-            },
-            &mut |name, span| {
-                if rule.lexical {
-                    return Err(source.error(span, "a token cannot use parse context"));
-                }
-                resolve_context(name, module, span)
-            },
-        )?;
+        let mut kinds = Vec::new();
+        crate::lexical::lower(&mut expr, &name, rule, module, source, &mut kinds)?;
+        let mut resolve_ref = |name: &str, span| {
+            let resolved = resolve(name, module, implicit, span)?;
+            let (mi, ri) = symbols[&resolved];
+            if rule.lexical && !modules[mi].rules[ri].lexical {
+                return Err(source.error(span, "token cannot reference a syntax rule"));
+            }
+            Ok(resolved)
+        };
+        let mut resolve_flag = |name: &str, span| {
+            if rule.lexical {
+                return Err(source.error(span, "a token cannot use parse context"));
+            }
+            resolve_context(name, module, span)
+        };
+        normalize_expr(&mut expr, &mut resolve_ref, &mut resolve_flag)?;
+        for mut kind in kinds {
+            normalize_expr(&mut kind["expr"], &mut resolve_ref, &mut resolve_flag)?;
+            synthetic.push(kind);
+        }
         let mut checks = Vec::new();
         for check in &rule.checks {
             let span = |v: &Value| -> [usize; 2] {
@@ -654,6 +660,7 @@ pub fn prepare(
             }
         }
     }
+    rules.extend(synthetic);
     barrier!();
     let Some((mi, ri)) = symbols.get(start) else {
         return Err(vec![

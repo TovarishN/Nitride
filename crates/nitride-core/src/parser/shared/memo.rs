@@ -3,6 +3,8 @@ use std::hash::{Hash, Hasher};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct MemoKey {
+    /// Parse context flags masked by the rule's `reads`.
+    flags: u64,
     position: u32,
     minimum: u32,
     rule: u16,
@@ -12,11 +14,17 @@ impl MemoKey {
     #[inline]
     pub(super) fn new(rule: u16, position: u32, minimum: u32, context: u8) -> Self {
         Self {
+            flags: 0,
             position,
             minimum,
             rule,
             context,
         }
+    }
+    /// The key for a call under parse context `flags`, already masked.
+    #[inline]
+    pub(super) fn with_flags(self, flags: u64) -> Self {
+        Self { flags, ..self }
     }
 }
 impl Hash for MemoKey {
@@ -26,7 +34,16 @@ impl Hash for MemoKey {
         let position = self.position.to_le_bytes();
         let minimum = self.minimum.to_le_bytes();
         let rule = self.rule.to_le_bytes();
+        let f = self.flags.to_le_bytes();
         state.write(&[
+            f[0],
+            f[1],
+            f[2],
+            f[3],
+            f[4],
+            f[5],
+            f[6],
+            f[7],
             position[0],
             position[1],
             position[2],
@@ -88,14 +105,14 @@ mod tests {
     }
 
     #[test]
-    fn memo_key_keeps_existing_cache_entry_size() {
+    fn memo_key_has_no_padding_beyond_its_fields() {
         assert_eq!(
             std::mem::size_of::<MemoKey>(),
-            std::mem::size_of::<(u16, u32, u32, u8)>()
+            std::mem::size_of::<(u16, u32, u32, u8, u64)>()
         );
         assert_eq!(
             std::mem::size_of::<(MemoKey, super::super::Memo)>(),
-            std::mem::size_of::<((u16, u32, u32, u8), super::super::Memo)>()
+            std::mem::size_of::<((u16, u32, u32, u8, u64), super::super::Memo)>()
         );
     }
 }

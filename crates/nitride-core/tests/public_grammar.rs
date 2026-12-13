@@ -24,7 +24,8 @@ fn invalid_pratt_rule_ids_return_diagnostics() {
             transparent: false,
             alias: false,
             owner: None,
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         };
         let language = Box::leak(Box::new(Language {

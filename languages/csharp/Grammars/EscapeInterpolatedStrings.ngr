@@ -1,0 +1,37 @@
+syntax module CSharp.EscapeInterpolatedStrings
+{
+ token OrdinaryElement = !EscapedBrace CSharp.InterpolatedStrings.RegularElement;
+ token Element = OrdinaryElement / CSharp.EscapeSequence.Escape;
+ token Whole = "$\"" OrdinaryElement* CSharp.EscapeSequence.Escape Element* "\"";
+ token Open = "$\"" Element* "{";
+ token Middle = "}" Element* "{";
+ token Close = "}" Element* "\"";
+ // Escapes that decode to a brace are invalid in regular interpolated text.
+ token EscapedBrace = "\\" ("u007" ['b' 'B' 'd' 'D'] / "U0000007" ['b' 'B' 'd' 'D']
+   / "x007" ['b' 'B' 'd' 'D'] / ("x07" / "x7") ['b' 'B' 'd' 'D'] !CSharp.Lexical.Hex);
+ // A format segment must end at the first closing brace.
+ token FormatElement = !['{' '}'] Element;
+ token FormatText = ":" FormatElement+ &"}";
+
+ syntax EscapeInterpolation = Expression:with(CSharp.Expressions.BeforeSwitchArmArrow = false)
+   with(CSharp.Expressions.InRelationalPatternOperand = false)
+   with(CSharp.Expressions.ForceConditionalElementAccess = false) CSharp.Expressions.Expression
+   Width:CSharp.InterpolatedStrings.InterpolationWidth? Format:FormatText?;
+ // An escape inside a hole expression leaves the surrounding literal in its ordinary view.
+ syntax OrdinaryInterpolation = CSharp.InterpolatedStrings.RegularOpen
+   with(CSharp.InterpolatedStrings.Verbatim = false)
+   (CSharp.InterpolatedStrings.Interpolation; CSharp.InterpolatedStrings.RegularMid)+
+   CSharp.InterpolatedStrings.RegularClose;
+
+ extend syntax CSharp.Expressions.AdditionalCastFollower
+ {
+  | EscapeInterpolatedCastFollower = !OrdinaryInterpolation (Whole / Open)
+ }
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | EscapeInterpolatedText = Value:Whole
+  | EscapeInterpolatedString = !OrdinaryInterpolation Open:Open
+    Holes:with(CSharp.InterpolatedStrings.Verbatim = false) (EscapeInterpolation; Middle)+ Close:Close
+ }
+}

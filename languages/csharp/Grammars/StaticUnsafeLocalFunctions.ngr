@@ -1,0 +1,17 @@
+syntax module CSharp.StaticUnsafeLocalFunctions
+{
+ token UnsafeLocalKeyword = "unsafe" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ extend syntax CSharp.LocalFunctions.LocalFunctionModifier
+ {
+  | StaticThenUnsafeLocalFunctionModifier = Static:CSharp.StaticLocalFunctions.StaticLocalKeyword Unsafe:UnsafeLocalKeyword
+  | UnsafeThenStaticLocalFunctionModifier = Unsafe:UnsafeLocalKeyword Static:CSharp.StaticLocalFunctions.StaticLocalKeyword
+ }
+ extend syntax CSharp.LocalFunctions.SplitLocalFunctionModifiers
+ {
+  // The actual async declaration consumes and checks its contextual keyword.
+  | SplitStaticUnsafeLocalFunctionModifiers =
+    (CSharp.StaticLocalFunctions.StaticLocalKeyword "async" UnsafeLocalKeyword /
+     UnsafeLocalKeyword "async" CSharp.StaticLocalFunctions.StaticLocalKeyword)
+    !CSharp.LocalFunctions.LocalFunctionModifier
+ }
+}

@@ -1,0 +1,36 @@
+syntax module CSharp.Deconstruction
+{
+ context AllowMixedDeclarationTarget;
+ token VarKeyword = "var" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token DiscardDesignation = "_" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ syntax DesignationName = DiscardDesignation / CSharp.Lexical.Identifier;
+ syntax InferredDesignation = DesignationTuple / DesignationName;
+ syntax DesignationTuple = "(" &(InferredDesignation ",") Items:(InferredDesignation; ",")+ ")";
+ syntax ImplicitDeconstruction = Keyword:VarKeyword Designation:DesignationTuple;
+
+ syntax DiscardElement = DiscardTuple / DiscardDesignation;
+ syntax DiscardTuple = "(" &(DiscardElement ",") Items:(DiscardElement; ",")+ ")";
+ syntax DeconstructionVariable = Scope:CSharp.Attributes.ScopedAnnotation? Type:CSharp.NamesTypes.TypeReference Name:DesignationName;
+ syntax DeclaredElement = DeconstructionVariable / ImplicitDeconstruction / TypedDeconstruction;
+ syntax TypedElement = DeclaredElement / DiscardElement;
+ // At least one declaration distinguishes this form from assignment to ordinary tuple operands.
+ syntax TypedDeconstruction = "(" &((DiscardElement ",")* DeclaredElement) &(TypedElement ",") Items:(TypedElement; ",")+ ")";
+ syntax DeconstructionTarget = ImplicitDeconstruction / TypedDeconstruction / DeclarationTargetExtension;
+ syntax ForeachDeconstructionTarget = DeconstructionTarget / DiscardTuple;
+ syntax DeconstructionDeclaration = Target:with(AllowMixedDeclarationTarget = true) DeconstructionTarget "=" !"=" Value:CSharp.Expressions.Expression;
+ syntax DeconstructionInitializerItem = DeconstructionDeclaration / CSharp.Statements.StatementExpression;
+
+ extend syntax CSharp.Statements.EmbeddedStatementExtension
+ {
+  | DeconstructionDeclarationStatement = Declaration:DeconstructionDeclaration ";"
+  | DeconstructingForeachStatement = "foreach" "(" Target:ForeachDeconstructionTarget "in"
+    Source:CSharp.Expressions.Expression ")" Body:CSharp.Statements.EmbeddedStatement
+ }
+ extend syntax CSharp.Statements.ForInitializerExtension
+ {
+  | DeconstructionForInitializer = &((!DeconstructionDeclaration CSharp.Statements.StatementExpression ",")* DeconstructionDeclaration)
+    Items:(DeconstructionInitializerItem; ",")+
+ }
+ extensible syntax DeclarationTargetExtension { }
+}

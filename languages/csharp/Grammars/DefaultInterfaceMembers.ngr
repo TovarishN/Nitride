@@ -1,0 +1,8 @@
+syntax module CSharp.DefaultInterfaceMembers
+{
+ extend syntax CSharp.Declarations.InterfaceMemberExtension
+ {
+  | ExtendedInterfaceMember = Value:CSharp.Declarations.MemberDeclaration
+  | InterfaceNestedType = Value:CSharp.Declarations.TypeDeclaration
+ }
+}

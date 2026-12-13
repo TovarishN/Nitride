@@ -18,6 +18,14 @@ pub(super) enum Instruction<'g> {
         prefixes: &'g [u16],
         infixes: &'g [u16],
     },
+    /// `context(Flag)`: a zero-width test of the state's parse context.
+    Context(u8),
+    /// `with(Flag = value) inner`.
+    Scope {
+        flag: u8,
+        value: bool,
+        inner: Code,
+    },
 }
 
 pub(super) struct Grammar<'g> {
@@ -50,9 +58,9 @@ impl<'g> Grammar<'g> {
                         Expr::Sequence(parts) | Expr::Choice(parts) => {
                             stack.extend(parts.iter().rev().map(|p| (p, false)))
                         }
-                        Expr::Label(_, inner) | Expr::Repeat { inner, .. } => {
-                            stack.push((inner, false))
-                        }
+                        Expr::Label(_, inner)
+                        | Expr::Repeat { inner, .. }
+                        | Expr::Scope { inner, .. } => stack.push((inner, false)),
                         _ => {}
                     }
                     continue;
@@ -72,6 +80,12 @@ impl<'g> Grammar<'g> {
                         prefixes, infixes, ..
                     } => Instruction::Pratt { prefixes, infixes },
                     Expr::Predicate { .. } => Instruction::Predicate(expr),
+                    Expr::Context(flag) => Instruction::Context(*flag),
+                    Expr::Scope { flag, value, inner } => Instruction::Scope {
+                        flag: *flag,
+                        value: *value,
+                        inner: get(inner),
+                    },
                     Expr::Literal(text) => Instruction::Terminal(Expected::Literal(text), expr),
                     _ => Instruction::Terminal(Expected::Character, expr),
                 };
@@ -88,10 +102,12 @@ impl<'g> Grammar<'g> {
             let mut changed = false;
             for (id, instruction) in graph.code.iter().enumerate() {
                 let yes = match instruction {
-                    Instruction::Terminal(Expected::Literal(""), _) | Instruction::Predicate(_) => {
-                        true
+                    Instruction::Terminal(Expected::Literal(""), _)
+                    | Instruction::Predicate(_)
+                    | Instruction::Context(_) => true,
+                    Instruction::Label(_, inner) | Instruction::Scope { inner, .. } => {
+                        graph.nullable[*inner as usize]
                     }
-                    Instruction::Label(_, inner) => graph.nullable[*inner as usize],
                     Instruction::Ref(rule) => graph.nullable[graph.rules[*rule as usize] as usize],
                     Instruction::Sequence(parts) => {
                         parts.iter().all(|p| graph.nullable[*p as usize])

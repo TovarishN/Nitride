@@ -7,6 +7,8 @@ pub(crate) struct Key {
     pub rule: u16,
     pub minimum: u32,
     pub in_token: u8,
+    /// The caller's parse context masked by the rule's `reads`.
+    pub context: u64,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Hit {
@@ -616,6 +618,7 @@ mod tests {
             rule: 1,
             minimum: 0,
             in_token: 0,
+            context: 0,
         }
     }
     fn hit(observed: u32) -> Hit {
@@ -714,6 +717,7 @@ mod tests {
                     rule,
                     minimum: next(2),
                     in_token: 0,
+                    context: 0,
                 };
                 if !entries.iter().any(|&(a, k, _)| a == at && k == key) {
                     entries.push((at, key, hit(at + 2 + next(20))));
@@ -735,6 +739,7 @@ mod tests {
                 rule,
                 minimum: 0,
                 in_token: 0,
+                context: 0,
             };
             assert!(deferred.get(at, key) == eager.get(at, key), "{at}");
         }

@@ -6,7 +6,7 @@ use super::*;
 fn most_children(e: &Value) -> u8 {
     match e["kind"].as_str().unwrap_or("") {
         "ref" => 1,
-        "label" => most_children(&e["inner"]),
+        "label" | "scope" => most_children(&e["inner"]),
         "sequence" => e["items"].as_array().map_or(2, |items| {
             items
                 .iter()
@@ -22,7 +22,7 @@ fn most_children(e: &Value) -> u8 {
             (Some(1), inner) => inner,
             _ => 2,
         },
-        "predicate" | "literal" | "class" | "any" => 0,
+        "predicate" | "context" | "literal" | "class" | "any" => 0,
         _ => 2,
     }
 }
@@ -42,7 +42,9 @@ pub(super) fn generate(
             "sequence" | "choice" => e["items"]
                 .as_array()
                 .is_some_and(|a| a.iter().all(|e| bounded(e, depth + 1, remaining, global))),
-            "label" | "repeat" | "predicate" => bounded(&e["inner"], depth + 1, remaining, global),
+            "label" | "repeat" | "predicate" | "scope" => {
+                bounded(&e["inner"], depth + 1, remaining, global)
+            }
             _ => true,
         }
     }
@@ -52,16 +54,8 @@ pub(super) fn generate(
             infixes.insert(lookup(ids, name)? as usize);
         }
     }
-    // Each rule's point identity: any context instance of the owner's point
-    // is its direct operand.
-    let points = rules
-        .iter()
-        .enumerate()
-        .map(|(id, r)| {
-            r.get("origin")
-                .map_or(Ok(id as u16), |o| lookup(ids, text(o)?))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    // Each rule's point identity.
+    let points: Vec<u16> = (0..rules.len() as u16).collect();
     // Pass-through rules whose one child, if any, always stands in for them:
     // references to them may run their bodies in place.
     let inline: Vec<bool> = rules
@@ -82,7 +76,9 @@ pub(super) fn generate(
     let mut output = String::new();
     let mut global = 1_000_000;
     for (id, r) in rules.iter().enumerate() {
-        if r["lexical"] == true || r["expr"]["kind"] == "pratt" {
+        // A shared context choice passes its operand through its arms; the
+        // interpreter runs it.
+        if r["lexical"] == true || r["expr"]["kind"] == "pratt" || r["operand_arms"] == true {
             continue;
         }
         let e = pair_surrogates(&r["expr"]);
@@ -234,6 +230,16 @@ fn emit(
                 "c.choice(&{},{d},|c,i|->Result<bool,nitride_core::Diagnostic>{{match i{{{},_=>Ok(false)}}}})?",
                 emit_expr(e, ids)?,
                 arms.join(",")
+            )
+        }
+        "context" => format!("c.context({})", flag_bit(e)?),
+        "scope" => {
+            let inner = emit(&e["inner"], ids, points, owner, next, serial)?;
+            format!(
+                "{{let saved=c.enter_scope({},{});let result=(||->Result<bool,nitride_core::Diagnostic>{{{}}})();c.leave_scope(saved);result?}}",
+                flag_bit(e)?,
+                e["value"].as_bool().ok_or("invalid scope value")?,
+                as_result(&inner)
             )
         }
         "label" => format!(

@@ -14,6 +14,7 @@ fn main() {
         ("rewrites", "rewrites"),
         ("csharp4", "csharp4"),
         ("context", "context"),
+        ("lexical", "lexical"),
         ("grammar", "grammar"),
         ("json", "json"),
     ] {

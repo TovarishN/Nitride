@@ -179,7 +179,7 @@ Unsupported constructs and incompatible catalogs fail preparation.
   exact nominal overloads, built-in calls and values, template bodies, checked
   dates, and quote rewrites. See the examples under [languages](languages).
 - Scoped parse context: `context` flags, `with(Flag = v)` scopes and
-  `context(Flag)` tests, specialized into per-environment rule instances; see
+  `context(Flag)` tests, carried by the parsers with context-keyed memoization; see
   [scoped parse context](docs/guides/scoped-parse-context.md).
 - Rule checks and structural `match` diagnostics with Nitrogen's named patterns,
   descendant search and `inside`/`parent` context; see
@@ -187,8 +187,10 @@ Unsupported constructs and incompatible catalogs fail preparation.
 - Immutable syntax snapshots with shared subtrees and bounded recovery. Older
   snapshots remain readable. Export and semantic recomputation have separate
   costs; incremental syntax does not imply incremental binding.
-- Every CSNitrogen C# profile, `CSharp1` through `CSharp14`, as a syntax-only
-  workspace language with recorded provenance; see [languages/csharp](languages/csharp).
+- Every CSNitrogen C# profile, `CSharp1` through `CSharp15`, as a syntax-only
+  workspace language with recorded provenance, including C# 11 raw string
+  literals through [lexical blocks](docs/guides/lexical-blocks.md). See
+  [languages/csharp](languages/csharp).
 - A native grammar frontend bootstrapped from a checked-in Rust seed, with a
   [regeneration fixed-point check](docs/archive/stages/stage9-evidence.md).
 

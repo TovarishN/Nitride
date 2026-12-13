@@ -52,7 +52,7 @@ mod enabled {
         /// Sorted by rule, kind and ordinal.
         pub decisions: Vec<DecisionStats>,
         pub predicate_evaluations: u64,
-        /// Entries into context-instance rules (`Rule::origin` is set).
+        /// Entries into rules whose result depends on parse context (`Rule::reads`).
         pub context_entries: u64,
         pub repeat_exits: u64,
         /// Repetition exits whose failed iteration matched past its start.

@@ -1,0 +1,26 @@
+syntax module CSharp.ListPatterns
+{
+ context InListPattern;
+ token SliceOperator = ".." !".";
+ syntax SlicePattern = Operator:SliceOperator Pattern:CSharp.RecursivePatterns.Pattern?;
+ syntax ListPatternElements = Items:(CSharp.RecursivePatterns.Pattern; ",")+ TrailingComma:","?;
+ syntax ListPattern = "[" Elements:with(InListPattern = true)
+   with(CSharp.RecursivePatterns.InCasePattern = false) with(CSharp.RecursivePatterns.AfterIs = false)
+   with(CSharp.Expressions.BeforeSwitchArmArrow = false) ListPatternElements?
+   "]" Designation:CSharp.RecursivePatterns.PatternDesignation?;
+
+ extend syntax CSharp.PatternMatching.RecursivePatternStart
+ {
+  | transparent ListPatternCandidate = Value:ListPattern
+  | transparent SlicePatternCandidate = Value:SlicePattern
+ }
+ extend syntax CSharp.LogicalPatterns.AdditionalPrimaryPattern
+ {
+  | transparent ListPrimaryPattern = Value:ListPattern
+  | transparent SlicePrimaryPattern = Value:SlicePattern
+ }
+ extend syntax CSharp.TypePatterns.AdditionalPatternEnd
+ {
+  | ListPatternEnd = context(InListPattern) "]"
+ }
+}

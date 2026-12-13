@@ -187,8 +187,6 @@ impl<'a, 'g> Parser<'a, 'g> {
         if self.prior_nodes.is_empty() {
             return Ok(None);
         }
-        // Nodes record their context origin; prior nodes are construction hints only.
-        let rule = self.language.node_rule(rule);
         let approximate = self.reusable.construction_position(start).unwrap_or(start);
         let mut scope = None;
         for i in (0..self.prior_nodes.len()).rev() {
@@ -428,7 +426,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             return Ok(NO_NODE);
         }
         let node = self.arena.add_prepared(
-            self.language.node_rule(rule),
+            rule,
             (self.position - start) as u32,
             children.iter(),
             children.prior_node(),
@@ -453,7 +451,7 @@ impl<'a, 'g> Parser<'a, 'g> {
         }
         let node = self.arena.add_committed(
             mark,
-            self.language.node_rule(rule),
+            rule,
             (self.position - start) as u32,
             children.iter(),
             children.prior_node(),
@@ -480,6 +478,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             rule: id,
             minimum: self.key_minimum(id, minimum),
             in_token: self.in_token.min(2) as u8,
+            context: self.language.context_key(id, self.context),
         };
         // Facts are kept for the outermost `FACT_LEVELS` levels of repeated
         // elements only. A recovery probe that waits for a failure fact here
@@ -1139,6 +1138,18 @@ impl<'a, 'g> Parser<'a, 'g> {
         minimum: u32,
         depth: u32,
     ) -> Result<Option<Handle>, Diagnostic> {
+        // A rule's body decides for itself whether operands pass through arms.
+        let saved = std::mem::replace(&mut self.operand_arms, false);
+        let result = self.match_rule_entered(id, minimum, depth);
+        self.operand_arms = saved;
+        result
+    }
+    fn match_rule_entered(
+        &mut self,
+        id: u16,
+        minimum: u32,
+        depth: u32,
+    ) -> Result<Option<Handle>, Diagnostic> {
         self.tick(depth)?;
         let rule = self
             .language
@@ -1146,7 +1157,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             .get(id as usize)
             .ok_or_else(|| Diagnostic::new("grammar", [0, 0], "invalid rule identity"))?;
         let _census_rule = census::RuleGuard::enter(id);
-        if rule.origin.is_some() {
+        if rule.reads != 0 {
             census::context_rule();
         }
         let mark = self.mark();
@@ -1212,6 +1223,18 @@ impl<'a, 'g> Parser<'a, 'g> {
                 minimum,
                 depth + 1,
             )?
+        } else if rule.operand_arms {
+            self.operand_arms = true;
+            let matched = self.expression(
+                &rule.expr,
+                rule.lexical,
+                rule.owner,
+                minimum,
+                depth + 1,
+                &mut children,
+            );
+            self.operand_arms = false;
+            matched?
         } else if rule.owner.is_some() {
             let parts = match &rule.expr {
                 Expr::Sequence(parts) => *parts,
@@ -1307,6 +1330,18 @@ impl<'a, 'g> Parser<'a, 'g> {
                     false
                 }
             }
+            Expr::Context(flag) => self.context & (1 << flag) != 0,
+            Expr::Scope { flag, value, inner } => {
+                let saved = self.context;
+                if *value {
+                    self.context |= 1 << flag;
+                } else {
+                    self.context &= !(1 << flag);
+                }
+                let matched = self.expression(inner, lexical, owner, power, depth + 1, out);
+                self.context = saved;
+                matched?
+            }
             Expr::Predicate { positive, inner } => {
                 if !lexical {
                     census::predicate();
@@ -1389,8 +1424,13 @@ impl<'a, 'g> Parser<'a, 'g> {
             }
             Expr::Sequence(parts) => {
                 let mut matched = true;
-                for part in *parts {
-                    if !self.expression(part, lexical, None, 0, depth + 1, out)? {
+                for (index, part) in parts.iter().enumerate() {
+                    let (owner, power) = if self.operand_arms && index + 1 == parts.len() {
+                        (owner, power)
+                    } else {
+                        (None, 0)
+                    };
+                    if !self.expression(part, lexical, owner, power, depth + 1, out)? {
                         matched = false;
                         break;
                     }
@@ -1398,8 +1438,13 @@ impl<'a, 'g> Parser<'a, 'g> {
                 matched
             }
             Expr::Choice(parts) => {
+                let (owner, power) = if self.operand_arms {
+                    (owner, power)
+                } else {
+                    (None, 0)
+                };
                 self.choice(expr, parts, lexical, depth, out, |parser, out, index| {
-                    parser.expression(&parts[index], lexical, None, 0, depth + 1, out)
+                    parser.expression(&parts[index], lexical, owner, power, depth + 1, out)
                 })?
             }
             Expr::Repeat { inner, min, max } => {
@@ -1442,10 +1487,226 @@ impl<'a, 'g> Parser<'a, 'g> {
                     "Pratt expressions must be rule roots",
                 ));
             }
+            Expr::Lexical(inner) => {
+                let saved = std::mem::take(&mut self.widths);
+                let matched = self.expression(inner, true, None, 0, depth + 1, out);
+                self.widths = saved;
+                matched?
+            }
+            Expr::Capture {
+                slot,
+                character,
+                minimum,
+            } => {
+                let length = self.run_length(*character);
+                if length >= *minimum {
+                    self.widths[*slot as usize] = length;
+                    self.position += length as usize * character.len_utf8();
+                    true
+                } else {
+                    false
+                }
+            }
+            Expr::Run {
+                slot,
+                character,
+                mode,
+            } => {
+                let length = self.run_length(*character);
+                match mode.consumed(length, self.widths[*slot as usize]) {
+                    Some(count) => {
+                        self.position += count as usize * character.len_utf8();
+                        true
+                    }
+                    None => false,
+                }
+            }
+            Expr::Text { rule, inner } => {
+                let start = self.position;
+                let mark = self.mark();
+                let mut discarded = Children::sink(start);
+                if self.expression(inner, true, None, 0, depth + 1, &mut discarded)?
+                    && self.position > start
+                {
+                    // Drop the leaves the match built: the text is one leaf.
+                    let end = self.position;
+                    self.restore(mark);
+                    self.position = end;
+                    let node = self.add_node(*rule, start, &Children::new(start, None))?;
+                    if node != NO_NODE {
+                        out.push(
+                            Edge { label: 0, node },
+                            self.reusable.previous_position(node.start + node.width),
+                        );
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            Expr::Node { rule, inner } => {
+                let start = self.position;
+                let mark = self.mark();
+                let mut children = self.edge_buffers.pop().unwrap_or_default();
+                children.reset(start, None);
+                let matched = self.expression(inner, lexical, None, 0, depth + 1, &mut children);
+                let result = match matched {
+                    Ok(true) => self
+                        .add_committed_node(mark.trail, *rule, start, &children)
+                        .map(|node| {
+                            if node != NO_NODE {
+                                out.push(
+                                    Edge { label: 0, node },
+                                    self.reusable.previous_position(node.start + node.width),
+                                );
+                            }
+                            true
+                        }),
+                    other => other,
+                };
+                Self::recycle(&mut self.edge_buffers, children);
+                result?
+            }
+            Expr::Spaced(inner) => {
+                self.trivia()?;
+                self.expression(inner, true, None, 0, depth + 1, out)?
+            }
+            Expr::Bounded { boundary, inner } => self.bounded(boundary, inner, depth, out)?,
         };
         if !result {
             self.furthest = self.furthest.max(self.position);
         }
         Ok(result)
+    }
+    /// The length of the run of `character` at the cursor, observing the
+    /// character that ends it.
+    fn run_length(&mut self, character: char) -> u32 {
+        let mut at = self.position;
+        let mut length = 0;
+        while self.source.character(at) == Some(character) {
+            length += 1;
+            at += character.len_utf8();
+        }
+        length
+    }
+    /// `bounded(B) { inner }`. The group runs in the flat recognizer over the
+    /// input up to the end `B` finds, with a memo of its own, and its subtree
+    /// is copied in: no memo entry, recognition fact, cached token or reused
+    /// subtree here ever sees the shortened input. The owner's observation
+    /// covers everything the finder read.
+    fn bounded(
+        &mut self,
+        boundary: &str,
+        inner: &'g Expr<'g>,
+        depth: u32,
+        out: &mut Children,
+    ) -> Result<bool, Diagnostic> {
+        let finder = crate::boundary::finder(boundary).ok_or_else(|| {
+            Diagnostic::new(
+                "grammar",
+                [self.position as u32; 2],
+                format!("unknown boundary finder {boundary}"),
+            )
+        })?;
+        let start = self.position;
+        let flat: std::borrow::Cow<'a, str> = match self.source.contiguous_text() {
+            Some(text) => text.into(),
+            None => {
+                let text = self.source.source();
+                std::borrow::Cow::Owned(text.slice([0, text.len()])?.into_owned())
+            }
+        };
+        let end = match finder(&flat, start) {
+            Some(end) if end > start && end <= flat.len() && flat.is_char_boundary(end) => end,
+            Some(end) => {
+                self.source.observe((end.min(flat.len()) + 1) as u64);
+                return Ok(false);
+            }
+            None => {
+                self.source.observe(flat.len() as u64 + 1);
+                return Ok(false);
+            }
+        };
+        self.source.observe(end as u64 + 1);
+        let (matched, furthest, work, nodes, edges, labels, roots) = {
+            let mut parser = crate::parser::Parser::new(
+                self.language,
+                &flat[..end],
+                self.limits,
+                crate::ParseOptions {
+                    strict_comments: self.options.strict_comments,
+                    alias_nodes: self.options.alias_nodes,
+                    token_children: self.options.token_children,
+                },
+                &[],
+                self.stack_budget
+                    .saturating_sub(crate::parser::stack_position().abs_diff(self.stack_base)),
+            );
+            parser.position = start;
+            parser.furthest = start;
+            parser.context = self.context;
+            let mut roots = Vec::new();
+            let matched = parser
+                .expression(inner, false, None, 0, depth + 1, &mut roots)
+                .and_then(|matched| {
+                    if matched {
+                        parser.trivia()?;
+                    }
+                    Ok(matched && parser.position == end)
+                });
+            (
+                matched,
+                parser.furthest,
+                parser.work,
+                std::mem::take(&mut parser.nodes),
+                std::mem::take(&mut parser.edges),
+                std::mem::take(&mut parser.labels),
+                roots,
+            )
+        };
+        self.work = self.work.saturating_add(work);
+        self.tick(depth)?;
+        self.furthest = self.furthest.max(furthest);
+        if !matched? {
+            return Ok(false);
+        }
+        for root in roots {
+            let label = match labels[root.label as usize] {
+                "" => 0,
+                label => self.intern(label)?,
+            };
+            let node = self.import(&nodes, &edges, &labels, root.node)?;
+            out.push(
+                Edge { label, node },
+                self.reusable.previous_position(node.start + node.width),
+            );
+        }
+        self.position = end;
+        Ok(true)
+    }
+    /// Copies a flat recognizer's subtree into the shared arena.
+    fn import(
+        &mut self,
+        nodes: &[crate::Node],
+        edges: &[crate::Edge],
+        labels: &[&'g str],
+        id: u32,
+    ) -> Result<Handle, Diagnostic> {
+        let node = nodes[id as usize];
+        let start = node.span[0] as usize;
+        let mut children = Children::new(start, None);
+        let first = node.first_child as usize;
+        for edge in &edges[first..first + node.child_count as usize] {
+            let label = match labels[edge.label as usize] {
+                "" => 0,
+                label => self.intern(label)?,
+            };
+            let child = self.import(nodes, edges, labels, edge.node)?;
+            children.push(Edge { label, node: child }, None);
+        }
+        let saved = std::mem::replace(&mut self.position, node.span[1] as usize);
+        let result = self.add_node(node.rule, start, &children);
+        self.position = saved;
+        result
     }
 }

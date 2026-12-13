@@ -15,7 +15,8 @@ impl<'a, 'g> Parser<'a, 'g> {
             self.position as u32,
             minimum,
             self.in_token.min(2) as u8,
-        );
+        )
+        .with_flags(self.language.context_key(point, self.context));
         if let Some(entry) = self.memo.iter().find_map(|m| m.get(&key)).copied() {
             self.stats.memo_hits += 1;
             let (observed, relative_depth) = entry.replay();

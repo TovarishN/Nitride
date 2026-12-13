@@ -1,0 +1,9 @@
+syntax module CSharp.OutVariables
+{
+ token OutKeyword = "out" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ extend syntax CSharp.Expressions.OutVariablePrefix
+ {
+  | OutVariableDeclarationPrefix = Keyword:OutKeyword Scope:CSharp.Attributes.ScopedAnnotation? Type:CSharp.NamesTypes.TypeReference
+    &(CSharp.Lexical.Identifier ("," / ")" / "]"))
+ }
+}

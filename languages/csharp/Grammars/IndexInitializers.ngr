@@ -4,6 +4,11 @@ syntax module CSharp.IndexInitializers
 {
  syntax IndexInitializer = "[" Arguments:(CSharp.Expressions.Argument; ",")+ "]" "=" Value:(CSharp.ObjectInitializers.Initializer / CSharp.Expressions.Expression);
  syntax IndexedMember = IndexInitializer / CSharp.ObjectInitializers.MemberInitializer;
+ // In a brace initializer, reserve [arguments] = value for an indexed member.
+ extend syntax CSharp.ObjectInitializers.ScalarElementExclusion
+ {
+  | IndexedMemberInitializerStart = "["
+ }
  extend syntax CSharp.ObjectInitializers.InitializerExtension
  {
   | IndexedObjectInitializer = "{" &((CSharp.ObjectInitializers.MemberInitializer ",")* "[") Items:(IndexedMember; ",")+ Trailing:","? "}"

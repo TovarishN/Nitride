@@ -1,0 +1,8 @@
+syntax module CSharp.StaticLocalFunctions
+{
+ token StaticLocalKeyword = "static" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ extend syntax CSharp.LocalFunctions.LocalFunctionModifier
+ {
+  | StaticLocalFunctionModifier = Keyword:StaticLocalKeyword
+ }
+}

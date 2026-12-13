@@ -1,0 +1,14 @@
+syntax module CSharp.AwaitUsing
+{
+ extend syntax CSharp.Statements.Statement
+ {
+  | AwaitUsingDeclaration = context(CSharp.Core.Await) Await:CSharp.AwaitExpressions.AwaitKeyword
+    Value:CSharp.UsingDeclarations.UsingDeclaration
+ }
+ extend syntax CSharp.Statements.EmbeddedStatement
+ {
+  | AwaitUsingStatement = context(CSharp.Core.Await) Await:CSharp.AwaitExpressions.AwaitKeyword "using"
+    "(" Resource:(CSharp.UsingDeclarations.UsingResourceDeclaration / CSharp.Expressions.Expression) ")"
+    Body:CSharp.Statements.EmbeddedStatement
+ }
+}

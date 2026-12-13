@@ -1,0 +1,23 @@
+syntax module CSharp.PrimaryConstructors
+{
+ syntax PrimaryBaseInterfaces = "," Types:(CSharp.NamesTypes.TypeReference; ",")+;
+ syntax PrimaryBaseCall = ":" Type:CSharp.NamesTypes.TypeReference Arguments:CSharp.Expressions.Arguments
+   Interfaces:PrimaryBaseInterfaces? !":";
+
+ extend syntax CSharp.Declarations.ClassPrimaryConstructor
+ {
+  | PrimaryClassConstructor = Parameters:CSharp.Attributes.ParameterList BaseCall:PrimaryBaseCall?
+ }
+ extend syntax CSharp.Declarations.StructPrimaryConstructor
+ {
+  | PrimaryStructConstructor = Parameters:CSharp.Attributes.ParameterList
+ }
+ extend syntax CSharp.Declarations.BracedTypeBodyStart
+ {
+  | transparent PrimaryConstructorBracedBody = Value:"{"
+ }
+ extend syntax CSharp.Declarations.SemicolonTypeBody
+ {
+  | EmptyTypeBody = ";" !";"
+ }
+}

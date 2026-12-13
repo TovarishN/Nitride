@@ -1,0 +1,7 @@
+syntax module CSharp.RefReadonlyFunctionPointerParameters
+{
+ extend syntax CSharp.FunctionPointers.FunctionPointerParameterModifier
+ {
+  | transparent RefReadonlyFunctionPointerParameterMode = Value:CSharp.RefReadonlyParameters.RefReadonlyParameter
+ }
+}

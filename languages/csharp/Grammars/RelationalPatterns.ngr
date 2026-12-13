@@ -1,0 +1,11 @@
+syntax module CSharp.RelationalPatterns
+{
+ token RelationalOperator = "<=" / ">=" / "<" !['<' '='] / ">" !['>' '='];
+ syntax RelationalPattern = Operator:RelationalOperator
+   Operand:with(CSharp.Expressions.InRelationalPatternOperand = true) CSharp.Expressions.Expression;
+
+ extend syntax CSharp.PatternMatching.RecursivePatternStart
+ {
+  | transparent RelationalPatternCandidate = Value:RelationalPattern
+ }
+}

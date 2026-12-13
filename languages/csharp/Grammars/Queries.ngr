@@ -29,6 +29,6 @@ syntax module CSharp.Queries
  syntax QueryBody = Clauses:BodyClause* Result:(SelectClause / GroupClause) Continuation:Continuation?;
  extend syntax CSharp.Expressions.Expression
  {
-  | QueryExpression = From:FromClause Body:QueryBody
+  | QueryExpression = !context(CSharp.Expressions.InRelationalPatternOperand) From:FromClause Body:QueryBody
  }
 }

@@ -30,7 +30,7 @@ The [archive guide](archive/README.md) explains preservation and legacy-path loo
 - [Catalog language](guides/catalog-language.md): supported types, operations and semantic metadata.
 - [Rust embedding](guides/embedding.md): facade API, standalone example, build scripts and compatibility.
 - [Host bindings](guides/host-binding.md): explicit execution interfaces, process and component hosts.
-- [Trivia policies](guides/trivia.md), [scoped parse context](guides/scoped-parse-context.md) and [structural patterns](guides/structural-patterns.md).
+- [Trivia policies](guides/trivia.md), [scoped parse context](guides/scoped-parse-context.md), [lexical blocks](guides/lexical-blocks.md) and [structural patterns](guides/structural-patterns.md).
 - [Calendar example](../languages/calendar/README.md): a complete typed language and host workflow.
 
 ## Understand and develop the engine

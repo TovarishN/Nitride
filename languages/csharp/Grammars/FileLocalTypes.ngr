@@ -1,0 +1,14 @@
+syntax module CSharp.FileLocalTypes
+{
+ token FileKeyword = "file" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ extend syntax CSharp.Declarations.Modifier
+ {
+  | FileModifier = Keyword:FileKeyword
+ }
+
+ extend syntax CSharp.Declarations.ContextualMemberModifier
+ {
+  | FileMemberModifier = FileKeyword
+ }
+}

@@ -1,0 +1,11 @@
+syntax module CSharp.UnsafeLocalFunctions
+{
+ extend syntax CSharp.LocalFunctions.ExternalUnsafeModifier
+ {
+  | ExternalUnsafeKeyword = !CSharp.Lexical.Identifier "unsafe"
+ }
+ extend syntax CSharp.LocalFunctions.LocalFunctionModifier
+ {
+  | UnsafeLocalFunctionModifier = !CSharp.Lexical.Identifier "unsafe"
+ }
+}

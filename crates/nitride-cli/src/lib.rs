@@ -119,6 +119,9 @@ pub mod composition {
 pub mod context {
     include!(concat!(env!("OUT_DIR"), "/context.rs"));
 }
+pub mod lexical {
+    include!(concat!(env!("OUT_DIR"), "/lexical.rs"));
+}
 pub mod power {
     include!(concat!(env!("OUT_DIR"), "/power.rs"));
 }

@@ -1,0 +1,17 @@
+syntax module CSharp.ExtendedPropertyPatterns
+{
+ token NotSpelling = "not" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ // Unescaped not and _ start patterns when they appear before the first dot.
+ extend syntax CSharp.RecursivePatterns.ExtendedPropertyHeadExclusion
+ {
+  | PatternOperatorHead = context(CSharp.RecursivePatterns.AllowExtendedPropertyName)
+    (NotSpelling / CSharp.PatternMatching.PatternDiscard) "."
+ }
+
+ extend syntax CSharp.RecursivePatterns.PropertyNameTail
+ {
+  | ExtendedPropertyNameTail = context(CSharp.RecursivePatterns.AllowExtendedPropertyName)
+    "." Parts:(CSharp.Lexical.Identifier; ".")+
+ }
+}

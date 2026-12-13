@@ -51,6 +51,9 @@ syntax IntegerFragment = Value:Integer;
 syntax RealFragment = Value:Real;
 syntax CharacterFragment = Value:Character;
 syntax StringFragment = Value:(VerbatimString / RegularString);
+// Only an ordinary by-value local declaration recognizes an escaped scoped keyword.
+token ScopedLocalKeyword = Escaped(['s']) Escaped(['c']) Escaped(['o']) Escaped(['p']) Escaped(['e']) Escaped(['d'])
+  !(IdPart / ScalarPart / UnicodePart);
 // BEGIN GENERATED CONTEXTUAL IDENTIFIERS
 // A member of `values`, written directly or as a \u or \U0000 escape.
 function Escaped(values: Grammar.Class) : Grammar.Rule = values / "\\u" HexIn(4, values) / "\\U0000" HexIn(4, values);

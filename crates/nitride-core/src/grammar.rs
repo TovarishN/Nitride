@@ -51,12 +51,119 @@ pub enum Expr<'g> {
         min: u32,
         max: u32,
     },
+    /// `context(Flag)`: succeeds without consuming input when the parse
+    /// context flag with this bit index is set.
+    Context(u8),
+    /// `with(Flag = value) inner`: parses `inner` with one flag replaced.
+    Scope {
+        flag: u8,
+        value: bool,
+        inner: &'g Expr<'g>,
+    },
     Pratt {
         prefixes: &'g [u16],
         infixes: &'g [u16],
         /// Alternatives can begin alike, so results are memoized by position.
         memoize: bool,
     },
+    /// A `lexical { … }` rule body: `inner` matches exactly at the cursor
+    /// (trivia only where `Spaced` asks for it) with its own run widths, all
+    /// unset on entry. Ordinary rules it calls parse as usual.
+    Lexical(&'g Expr<'g>),
+    /// `capture(width, 'c', minimum)`: the maximal run of `character` at the
+    /// cursor, at least `minimum` long; its length binds width `slot`.
+    Capture {
+        slot: u8,
+        character: char,
+        minimum: u32,
+    },
+    /// `run('c', mode, width)`: a run of `character` compared, by `mode`, with
+    /// the length bound to width `slot`.
+    Run {
+        slot: u8,
+        character: char,
+        mode: RunMode,
+    },
+    /// `text(E)`: one leaf of lexical rule `rule` over what `inner` matches;
+    /// `inner` must consume input.
+    Text {
+        rule: u16,
+        inner: &'g Expr<'g>,
+    },
+    /// A use of an `inline syntax` declaration: a node of rule `rule` over the
+    /// children `inner` matches in place, without a memo boundary.
+    Node {
+        rule: u16,
+        inner: &'g Expr<'g>,
+    },
+    /// `spaced(E)`: ordinary trivia once, then `inner` exactly.
+    Spaced(&'g Expr<'g>),
+    /// `bounded(B) { … }`: `inner`, ordinary syntax, over the input up to the
+    /// end the named boundary finder reports, which `inner` must reach (see
+    /// [`crate::boundary`]).
+    Bounded {
+        boundary: &'g str,
+        inner: &'g Expr<'g>,
+    },
+}
+
+/// The most widths one lexical block captures.
+pub const WIDTH_SLOTS: usize = 4;
+
+/// How `run` compares a run of `length` characters with a captured `width`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RunMode {
+    /// The run is exactly `width` long; it is consumed.
+    Exact,
+    /// A nonempty run shorter than `width`; it is consumed.
+    Shorter,
+    /// Longer than `width` and shorter than twice it: the leading excess is
+    /// consumed, leaving `width` characters.
+    Excess,
+    /// At least `width` and shorter than twice it: the leading `width`
+    /// characters are consumed, leaving any excess.
+    Prefix,
+}
+impl RunMode {
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "exact" => Self::Exact,
+            "shorter" => Self::Shorter,
+            "excess" => Self::Excess,
+            "prefix" => Self::Prefix,
+            _ => return None,
+        })
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Exact => "exact",
+            Self::Shorter => "shorter",
+            Self::Excess => "excess",
+            Self::Prefix => "prefix",
+        }
+    }
+    /// How many characters of a run of `length` this mode consumes against
+    /// `width`, or `None` when the run does not qualify.
+    pub fn consumed(self, length: u32, width: u32) -> Option<u32> {
+        let ok = match self {
+            Self::Exact => length == width,
+            Self::Shorter => length != 0 && length < width,
+            Self::Excess => length > width && length - width < width,
+            Self::Prefix => length >= width && length - width < width,
+        };
+        ok.then(|| match self {
+            Self::Excess => length - width,
+            Self::Prefix => width,
+            _ => length,
+        })
+    }
+}
+
+/// The number of consecutive `character`s in `text` from byte `at`.
+pub fn run_length(text: &str, at: usize, character: char) -> u32 {
+    text.get(at..).map_or(0, |rest| {
+        rest.chars().take_while(|&c| c == character).count() as u32
+    })
 }
 
 #[derive(Debug)]
@@ -271,9 +378,16 @@ pub struct Rule<'g> {
     /// (Nitrogen's alias): its one child, if any, stands in for it.
     pub alias: bool,
     pub owner: Option<u16>,
-    /// A parse-context instance of another rule: its nodes report that rule.
-    /// Instances parse as separate rules, so results never cross contexts.
-    pub origin: Option<u16>,
+    /// The parse context flags (bit `i` is flag `i`) the rule reads,
+    /// transitively, before a scope of its own replaces them. Its result
+    /// depends on the caller's context only through these bits, so memo,
+    /// facts and reuse key on the rule and the context masked by them.
+    pub reads: u64,
+    /// An extensible alternative whose body is Nitrogen's shared context
+    /// choice (arms alike but for context tests, predicates and scopes): the
+    /// final element of each arm is the operand, through scopes and nested
+    /// sequences. Otherwise only a direct final reference is.
+    pub operand_arms: bool,
     pub action: Action<'g>,
 }
 
@@ -307,18 +421,17 @@ pub struct Language<'g> {
 }
 
 impl Language<'_> {
-    /// The rule a node parsed by `rule` reports: its context origin, if any.
+    /// The parse context bits a call of `rule` under `context` depends on.
     #[inline]
-    pub fn node_rule(&self, rule: u16) -> u16 {
-        (self.rules.get(rule as usize))
-            .and_then(|r| r.origin)
-            .unwrap_or(rule)
+    pub fn context_key(&self, rule: u16, context: u64) -> u64 {
+        self.rules
+            .get(rule as usize)
+            .map_or(0, |r| r.reads & context)
     }
-    /// Whether a reference to `rule` is a direct operand of `owner`'s point:
-    /// any parse-context instance of the point is, as in Nitrogen.
+    /// Whether a reference to `rule` is a direct operand of `owner`'s point.
     #[inline]
     pub fn operand_of(&self, rule: u16, owner: Option<u16>) -> bool {
-        owner.is_some_and(|owner| self.node_rule(owner) == self.node_rule(rule))
+        owner == Some(rule)
     }
     /// Whether a node of `rule` with `child_count` children is Nitrogen's
     /// Ambiguous node: extensible alternatives that tied (same end, same
