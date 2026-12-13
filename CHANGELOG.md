@@ -33,6 +33,12 @@ the original review suggestions and records remaining scope.
   `boundary` finder decides (CSNitrogen's `InterpolatedStringBoundary.FindHoleEnd`,
   ported). CSharp11–CSharp15 now load, with C# 11 raw and raw interpolated string
   literals. [Lexical blocks](docs/guides/lexical-blocks.md).
+- Error recovery repairs through a positive lookahead that checks a whole
+  construct ahead, such as CSharp12+ class bodies: when the construct begins,
+  recovery may assume the lookahead, provided the rule then repairs something
+  inside it. One damaged member no longer closes the enclosing namespace and
+  skips every later declaration; on Roslyn's compiler sources, recovery of the
+  40 files CSharp15 rejects drops from 115 s to 11 s.
 - Every CSNitrogen C# profile (CSharp1–CSharp15, CSharp7_1–CSharp7_3, CSharp1Safe,
   CSharp3NoQueries) as a workspace language, vendored with provenance by `scripts/vendor_csharp.py`;
   separated lists admit any delimiter, and observed trees keep rules that test parse

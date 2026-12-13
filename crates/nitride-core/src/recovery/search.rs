@@ -121,6 +121,11 @@ enum Task<'g> {
     Context {
         value: u64,
     },
+    /// Ends a rule whose positive lookahead recovery assumed when `repairs`
+    /// repairs had been made: the state stands only if one was made since.
+    Assumed {
+        repairs: u64,
+    },
     End,
 }
 
@@ -529,7 +534,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                         return Ok(true);
                     }
                 }
-                Instruction::Predicate(_) | Instruction::Context(_) => {}
+                Instruction::Predicate(..) | Instruction::Context(_) => {}
                 Instruction::Ref(id) => {
                     if self.language.rules[*id as usize].lexical {
                         if self.probe.rule(*id, at, 0, 0)?.is_some() {
@@ -596,6 +601,34 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
         } else {
             at + self.source.character(at).map_or(0, char::len_utf8)
         })
+    }
+    /// Puts a [`Task::Assumed`] check just before the end of the rule now
+    /// being matched; false when no rule encloses the state.
+    fn assume(&mut self, state: &mut State) -> bool {
+        let mut pending = Vec::new();
+        let mut stack = state.stack;
+        loop {
+            if stack == 0 {
+                return false;
+            }
+            let (task, next) = self.tasks.nodes[stack as usize];
+            if matches!(task, Task::Close { .. }) {
+                break;
+            }
+            pending.push(task);
+            stack = next;
+        }
+        stack = self.tasks.push(
+            Task::Assumed {
+                repairs: state.repairs,
+            },
+            stack,
+        );
+        for task in pending.into_iter().rev() {
+            stack = self.tasks.push(task, stack);
+        }
+        state.stack = stack;
+        true
     }
     fn repair_base(&self, state: &mut State) {
         if state.cost == 0 {
@@ -728,6 +761,11 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                     continue;
                 }
                 Task::Context { value } => state.context = value,
+                Task::Assumed { repairs } => {
+                    if state.repairs == repairs {
+                        continue;
+                    }
+                }
                 Task::Rule {
                     id,
                     power,
@@ -931,10 +969,24 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                                 label,
                             },
                         ),
-                        Instruction::Predicate(expr) => {
-                            let expr = *expr;
+                        Instruction::Predicate(expr, checked) => {
+                            let (expr, checked) = (*expr, *checked);
                             if !self.probe.predicate(expr, state.position, state.context)? {
-                                continue;
+                                // A positive lookahead that checks a whole
+                                // construct ahead fails on any damage inside
+                                // it, and recovery cannot repair a predicate.
+                                // When the construct begins here, assuming the
+                                // lookahead is a repair: the damage is then
+                                // repaired where it is, inside the construct.
+                                // The assumption itself costs nothing, but the
+                                // rule must then repair something: otherwise
+                                // it accepted what the lookahead rejects.
+                                let Some(checked) = checked else { continue };
+                                let at =
+                                    self.source.trivia_end(state.position, self.language.trivia);
+                                if !self.starts(checked, at)? || !self.assume(&mut state) {
+                                    continue;
+                                }
                             }
                         }
                         Instruction::Context(flag) => {
@@ -1361,7 +1413,10 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                         return Ok(false);
                     }
                 }
-                Task::Close { .. } | Task::Tail { .. } | Task::AfterRepeat { .. } => {}
+                Task::Close { .. }
+                | Task::Tail { .. }
+                | Task::AfterRepeat { .. }
+                | Task::Assumed { .. } => {}
             }
             stack = next;
         }

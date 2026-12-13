@@ -4,7 +4,8 @@ use std::collections::HashMap;
 pub(super) type Code = u32;
 pub(super) enum Instruction<'g> {
     Terminal(Expected<'g>, &'g Expr<'g>),
-    Predicate(&'g Expr<'g>),
+    /// A lookahead; for a positive one, also the code of what it checks.
+    Predicate(&'g Expr<'g>, Option<Code>),
     Ref(u16),
     Sequence(Vec<Code>),
     Choice(Vec<Code>),
@@ -60,7 +61,11 @@ impl<'g> Grammar<'g> {
                         }
                         Expr::Label(_, inner)
                         | Expr::Repeat { inner, .. }
-                        | Expr::Scope { inner, .. } => stack.push((inner, false)),
+                        | Expr::Scope { inner, .. }
+                        | Expr::Predicate {
+                            positive: true,
+                            inner,
+                        } => stack.push((inner, false)),
                         _ => {}
                     }
                     continue;
@@ -79,7 +84,9 @@ impl<'g> Grammar<'g> {
                     Expr::Pratt {
                         prefixes, infixes, ..
                     } => Instruction::Pratt { prefixes, infixes },
-                    Expr::Predicate { .. } => Instruction::Predicate(expr),
+                    Expr::Predicate { positive, inner } => {
+                        Instruction::Predicate(expr, positive.then(|| get(inner)))
+                    }
                     Expr::Context(flag) => Instruction::Context(*flag),
                     Expr::Scope { flag, value, inner } => Instruction::Scope {
                         flag: *flag,
@@ -103,7 +110,7 @@ impl<'g> Grammar<'g> {
             for (id, instruction) in graph.code.iter().enumerate() {
                 let yes = match instruction {
                     Instruction::Terminal(Expected::Literal(""), _)
-                    | Instruction::Predicate(_)
+                    | Instruction::Predicate(..)
                     | Instruction::Context(_) => true,
                     Instruction::Label(_, inner) | Instruction::Scope { inner, .. } => {
                         graph.nullable[*inner as usize]
