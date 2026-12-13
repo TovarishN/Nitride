@@ -1336,8 +1336,60 @@ fn emit_expr_with(e: &Value, ids: &HashMap<&str, u16>, memoize: bool) -> Result<
                 refs("infixes")?
             )
         }
+        "lexical" => format!("Expr::Lexical(&{})", emit_expr(&e["inner"], ids)?),
+        "spaced" => format!("Expr::Spaced(&{})", emit_expr(&e["inner"], ids)?),
+        "capture" => format!(
+            "Expr::Capture {{slot:{},character:{:?},minimum:{}}}",
+            width_slot(e)?,
+            single_char(&e["char"])?,
+            e["min"]
+                .as_u64()
+                .filter(|n| (1..=u32::MAX as u64).contains(n))
+                .ok_or("invalid capture minimum")?
+        ),
+        "run" => format!(
+            "Expr::Run {{slot:{},character:{:?},mode:nitride_core::RunMode::{:?}}}",
+            width_slot(e)?,
+            single_char(&e["char"])?,
+            nitride_core::RunMode::named(text(&e["mode"])?).ok_or("invalid run mode")?
+        ),
+        "text" | "node" => format!(
+            "Expr::{} {{rule:{},inner:&{}}}",
+            if e["kind"] == "text" { "Text" } else { "Node" },
+            lookup(ids, text(&e["rule"])?)?,
+            emit_expr(&e["inner"], ids)?
+        ),
+        "bounded" => {
+            let boundary = text(&e["boundary"])?;
+            if nitride_core::boundary::finder(boundary).is_none() {
+                return Err(format!("unknown boundary finder {boundary}"));
+            }
+            format!(
+                "Expr::Bounded {{boundary:{},inner:&{}}}",
+                quoted(boundary),
+                emit_expr(&e["inner"], ids)?
+            )
+        }
         _ => return Err("unsupported grammar expression".into()),
     })
+}
+
+/// A `capture` or `run` expression's width slot.
+fn width_slot(e: &Value) -> Result<u8, String> {
+    e["slot"]
+        .as_u64()
+        .filter(|slot| *slot < nitride_core::WIDTH_SLOTS as u64)
+        .map(|slot| slot as u8)
+        .ok_or_else(|| "invalid width slot".into())
+}
+
+/// A one-character string.
+fn single_char(value: &Value) -> Result<char, String> {
+    let mut chars = text(value)?.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => Ok(c),
+        _ => Err("expected one character".into()),
+    }
 }
 
 /// A `context` or `scope` expression's resolved flag bit.
@@ -1353,7 +1405,7 @@ fn nullable(e: &Value, empty: &[bool], ids: &HashMap<&str, u16>) -> bool {
     match e["kind"].as_str().unwrap_or("") {
         "literal" => e["text"] == "",
         "predicate" | "context" => true,
-        "scope" => nullable(&e["inner"], empty, ids),
+        "scope" | "lexical" | "node" | "spaced" | "bounded" => nullable(&e["inner"], empty, ids),
         "ref" => ids
             .get(e["name"].as_str().unwrap_or(""))
             .is_some_and(|i| empty[*i as usize]),
@@ -1410,7 +1462,9 @@ fn validate_progress(rules: &[Value], ids: &HashMap<&str, u16>) -> Result<(), St
     ) -> Result<(), String> {
         match text(&e["kind"])? {
             "ref" => out.push(lookup(ids, text(&e["name"])?)?),
-            "label" | "repeat" | "predicate" | "scope" => {
+            "capture" | "run" => {}
+            "label" | "repeat" | "predicate" | "scope" | "lexical" | "text" | "node" | "spaced"
+            | "bounded" => {
                 if e["kind"] == "repeat" && e["max"] != 1 && nullable(&e["inner"], empty, ids) {
                     return Err("zero-width repetition unsupported".into());
                 }

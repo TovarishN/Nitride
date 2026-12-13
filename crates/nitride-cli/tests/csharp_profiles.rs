@@ -1,9 +1,8 @@
-//! Every CSNitrogen profile vendored under languages/csharp that Nitride can
-//! prepare parses C#, and each admits the syntax of its version and not the
-//! next. The rest fail with the construct Nitride lacks.
+//! Every CSNitrogen profile vendored under languages/csharp prepares and
+//! parses C#, and each admits the syntax of its version and not the next.
 use std::path::{Path, PathBuf};
 
-const PROFILES: [&str; 15] = [
+const PROFILES: [&str; 20] = [
     "CSharp1",
     "CSharp1Safe",
     "CSharp2",
@@ -19,11 +18,12 @@ const PROFILES: [&str; 15] = [
     "CSharp8",
     "CSharp9",
     "CSharp10",
+    "CSharp11",
+    "CSharp12",
+    "CSharp13",
+    "CSharp14",
+    "CSharp15",
 ];
-
-/// Profiles whose raw string literals use Nitrogen constructs Nitride does
-/// not implement yet (`boundary`, `lexical { … }` blocks, delimiter runs).
-const UNSUPPORTED: [&str; 5] = ["CSharp11", "CSharp12", "CSharp13", "CSharp14", "CSharp15"];
 
 fn project(profile: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -64,6 +64,11 @@ const INTERPOLATED: &str =
 const QUERY: &str = "class C { object F(int[] a) { return from x in a select x; } }\n";
 const SWITCH_EXPRESSION: &str = "class C { int F(object o) { int? q = null; q ??= 1; return o switch { int i when i > 1 => i, _ => 0 }; } }\n";
 const PATTERNS_AND_RECORDS: &str = "record R(int A);\nclass C { int F(object o) { R r = new(1); return o is int n and > 0 ? n : 0; } }\n";
+const RAW_STRINGS: &str = "class C { string F(int x) => $$\"\"\"\n    {\"x\": {{x}}, \"y\": {{$\"\"\"{x:X}\"\"\"}}}\n    \"\"\" + \"\"\"a \"\" b\"\"\"; }\n";
+const LIST_PATTERNS: &str = "class C { bool F(int[] a) => a is [1, .., > 2]; }\n";
+const LABELED_BREAK: &str =
+    "class C { void F(bool b) { outer: while (b) { while (b) break outer; } } }\n";
+const UNION: &str = "union U(int, string);\n";
 
 #[test]
 fn every_profile_parses_csharp() {
@@ -92,24 +97,13 @@ fn profiles_admit_their_version_and_not_the_next() {
     assert_eq!(accepts("CSharp8", &modern), [true, false]);
     assert_eq!(accepts("CSharp9", &modern), [true, true]);
     assert_eq!(accepts("CSharp10", &modern), [true, true]);
-}
-
-#[test]
-fn profiles_with_raw_string_literals_report_the_missing_construct() {
-    let path = std::env::temp_dir().join(format!(
-        "nitride-csharp-unsupported-{}.cs",
-        std::process::id()
-    ));
-    std::fs::write(&path, CLASS).unwrap();
-    for profile in UNSUPPORTED {
-        let error = nitride_cli::parse_project(&project(profile), &[path.display().to_string()])
-            .expect_err(profile);
-        assert!(
-            error.contains("RawStringLiterals.ngr"),
-            "{profile}: {error}"
-        );
+    let eleven = [RAW_STRINGS, LIST_PATTERNS];
+    assert_eq!(accepts("CSharp10", &eleven), [false, false]);
+    for profile in ["CSharp11", "CSharp12", "CSharp13", "CSharp14", "CSharp15"] {
+        assert_eq!(accepts(profile, &eleven), [true, true], "{profile}");
     }
-    std::fs::remove_file(&path).unwrap();
+    assert_eq!(accepts("CSharp14", &[LABELED_BREAK, UNION]), [false, false]);
+    assert_eq!(accepts("CSharp15", &[LABELED_BREAK, UNION]), [true, true]);
 }
 
 /// A fresh temporary directory holding `files`.

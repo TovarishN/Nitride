@@ -66,6 +66,104 @@ pub enum Expr<'g> {
         /// Alternatives can begin alike, so results are memoized by position.
         memoize: bool,
     },
+    /// A `lexical { … }` rule body: `inner` matches exactly at the cursor
+    /// (trivia only where `Spaced` asks for it) with its own run widths, all
+    /// unset on entry. Ordinary rules it calls parse as usual.
+    Lexical(&'g Expr<'g>),
+    /// `capture(width, 'c', minimum)`: the maximal run of `character` at the
+    /// cursor, at least `minimum` long; its length binds width `slot`.
+    Capture {
+        slot: u8,
+        character: char,
+        minimum: u32,
+    },
+    /// `run('c', mode, width)`: a run of `character` compared, by `mode`, with
+    /// the length bound to width `slot`.
+    Run {
+        slot: u8,
+        character: char,
+        mode: RunMode,
+    },
+    /// `text(E)`: one leaf of lexical rule `rule` over what `inner` matches;
+    /// `inner` must consume input.
+    Text {
+        rule: u16,
+        inner: &'g Expr<'g>,
+    },
+    /// A use of an `inline syntax` declaration: a node of rule `rule` over the
+    /// children `inner` matches in place, without a memo boundary.
+    Node {
+        rule: u16,
+        inner: &'g Expr<'g>,
+    },
+    /// `spaced(E)`: ordinary trivia once, then `inner` exactly.
+    Spaced(&'g Expr<'g>),
+    /// `bounded(B) { … }`: `inner`, ordinary syntax, over the input up to the
+    /// end the named boundary finder reports, which `inner` must reach (see
+    /// [`crate::boundary`]).
+    Bounded {
+        boundary: &'g str,
+        inner: &'g Expr<'g>,
+    },
+}
+
+/// The most widths one lexical block captures.
+pub const WIDTH_SLOTS: usize = 4;
+
+/// How `run` compares a run of `length` characters with a captured `width`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RunMode {
+    /// The run is exactly `width` long; it is consumed.
+    Exact,
+    /// A nonempty run shorter than `width`; it is consumed.
+    Shorter,
+    /// Longer than `width` and shorter than twice it: the leading excess is
+    /// consumed, leaving `width` characters.
+    Excess,
+    /// At least `width` and shorter than twice it: the leading `width`
+    /// characters are consumed, leaving any excess.
+    Prefix,
+}
+impl RunMode {
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "exact" => Self::Exact,
+            "shorter" => Self::Shorter,
+            "excess" => Self::Excess,
+            "prefix" => Self::Prefix,
+            _ => return None,
+        })
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Exact => "exact",
+            Self::Shorter => "shorter",
+            Self::Excess => "excess",
+            Self::Prefix => "prefix",
+        }
+    }
+    /// How many characters of a run of `length` this mode consumes against
+    /// `width`, or `None` when the run does not qualify.
+    pub fn consumed(self, length: u32, width: u32) -> Option<u32> {
+        let ok = match self {
+            Self::Exact => length == width,
+            Self::Shorter => length != 0 && length < width,
+            Self::Excess => length > width && length - width < width,
+            Self::Prefix => length >= width && length - width < width,
+        };
+        ok.then(|| match self {
+            Self::Excess => length - width,
+            Self::Prefix => width,
+            _ => length,
+        })
+    }
+}
+
+/// The number of consecutive `character`s in `text` from byte `at`.
+pub fn run_length(text: &str, at: usize, character: char) -> u32 {
+    text.get(at..).map_or(0, |rest| {
+        rest.chars().take_while(|&c| c == character).count() as u32
+    })
 }
 
 #[derive(Debug)]

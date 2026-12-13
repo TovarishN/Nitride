@@ -12,6 +12,8 @@ pub struct Module {
     pub patterns: Vec<NamedPatternDecl>,
     /// Declared parse-context flags, unqualified, with their spans.
     pub contexts: Vec<(String, [usize; 2])>,
+    /// `boundary Name = Target;` declarations: name, target, span.
+    pub boundaries: Vec<(String, String, [usize; 2])>,
     pub rules: Vec<Rule>,
     pub extensions: Vec<(String, Vec<Rule>)>,
     pub source: usize,
@@ -821,6 +823,7 @@ impl Decoder<'_> {
                     functions: vec![],
                     patterns: vec![],
                     contexts: vec![],
+                    boundaries: vec![],
                     rules: vec![],
                     extensions: vec![],
                     source: index,
@@ -837,6 +840,14 @@ impl Decoder<'_> {
                             module
                                 .contexts
                                 .push((self.named(m, "Name"), self.span(self.field(m, "Name"))));
+                            Ok(())
+                        }
+                        "BoundaryDeclaration" => {
+                            module.boundaries.push((
+                                self.named(m, "Name"),
+                                self.named(m, "Target"),
+                                self.span(m),
+                            ));
                             Ok(())
                         }
                         "SymbolProperty" => self.semantic_member(m),
@@ -1295,6 +1306,43 @@ impl Decoder<'_> {
                 "value":self.named(id,"Value")=="true","inner":self.expr(self.field(id,"Body"))?})
         })
     }
+    /// A lexical block or one of its elements. Kept out of `expr`, as
+    /// `context` is.
+    #[inline(never)]
+    fn lexical(&self, id: u32) -> Result<Value, PrepareError> {
+        Ok(match self.kind(id) {
+            "LexicalBlock" => {
+                let mut locals = Vec::new();
+                for declaration in self.fields(id, "Declarations") {
+                    let d = self.first(declaration);
+                    locals.push(json!({"name":self.named(d, "Name"),
+                        "inline":self.kind(d) == "InlineSyntaxDeclaration",
+                        "expr":self.expr(self.field(d, "Body"))?,"_span":self.span(d)}));
+                }
+                json!({"kind":"lexical","locals":locals,"inner":self.expr(self.field(id, "Body"))?})
+            }
+            "Capture" => {
+                let minimum = self.field(id, "Minimum");
+                let minimum = self
+                    .text(minimum)
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| {
+                        self.error(minimum, "a capture's minimum is a positive integer")
+                    })?;
+                json!({"kind":"capture","width":self.named(id, "Width"),
+                    "char":self.literal(self.field(id, "Character"))?,"min":minimum})
+            }
+            "Run" => json!({"kind":"run","width":self.named(id, "Width"),
+                "char":self.literal(self.field(id, "Character"))?,"mode":self.named(id, "Mode")}),
+            "TextLeaf" => json!({"kind":"text","inner":self.expr(self.field(id, "Inner"))?}),
+            "Spaced" => json!({"kind":"spaced","inner":self.expr(self.field(id, "Inner"))?}),
+            "ParseCall" => json!({"kind":"parse","name":self.named(id, "Name")}),
+            _ => json!({"kind":"bounded","boundary":self.named(id, "Boundary"),
+                "inner":self.expr(self.field(id, "Body"))?}),
+        })
+    }
     fn expr(&self, id: u32) -> Result<Value, PrepareError> {
         let mut value = match self.kind(id) {
             "Expression" | "Sequence" => {
@@ -1362,6 +1410,8 @@ impl Decoder<'_> {
             }
             "Reference" => json!({"kind":"ref","name":self.named(id,"Name")}),
             "ContextTest" | "ContextScope" => self.context(id)?,
+            "LexicalBlock" | "Capture" | "Run" | "TextLeaf" | "Spaced" | "ParseCall"
+            | "BoundedGroup" => self.lexical(id)?,
             "Any" => json!({"kind":"any"}),
             "Group" => return self.expr(self.field(id, "Inner")),
             "EmptyGroup" => json!({"kind":"sequence","items":[]}),

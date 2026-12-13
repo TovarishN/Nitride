@@ -9,11 +9,10 @@ from `CSharp.CompilationUnits.CompilationUnit`. The extension is the profile nam
 in lower case (`.csharp1` … `.csharp15`, `.csharp7_1`, `.csharp1safe`,
 `.csharp3noqueries`), so ordinary `.cs` files are not claimed.
 
-`CSharp11` through `CSharp15` do not load yet. Their `RawStringLiterals` module
-uses Nitrogen constructs Nitride does not implement: a `boundary` bound to a
-CSNitrogen host function, `lexical { fragment … match … }` blocks with
-`capture`/`run` delimiter counting, and `text`, `bounded`, `parse` and `spaced`.
-Preparing those profiles reports the first unsupported construct.
+`CSharp11` and later parse raw string literals with
+[lexical blocks](../../docs/guides/lexical-blocks.md). Their `boundary` names
+CSNitrogen's `InterpolatedStringBoundary.FindHoleEnd`; Nitride carries a Rust port
+of that finder, so the vendored grammars load unchanged.
 
 ```sh
 ./target/release/nitride parse languages/csharp/CSharp6/CSharp6.nproj file.cs

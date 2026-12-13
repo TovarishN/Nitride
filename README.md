@@ -188,8 +188,8 @@ Unsupported constructs and incompatible catalogs fail preparation.
   snapshots remain readable. Export and semantic recomputation have separate
   costs; incremental syntax does not imply incremental binding.
 - Every CSNitrogen C# profile, `CSharp1` through `CSharp15`, as a syntax-only
-  workspace language with recorded provenance; `CSharp11` and later do not load
-  yet (raw string literals need grammar constructs Nitride lacks). See
+  workspace language with recorded provenance, including C# 11 raw string
+  literals through [lexical blocks](docs/guides/lexical-blocks.md). See
   [languages/csharp](languages/csharp).
 - A native grammar frontend bootstrapped from a checked-in Rust seed, with a
   [regeneration fixed-point check](docs/archive/stages/stage9-evidence.md).

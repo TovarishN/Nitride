@@ -254,6 +254,22 @@ fn int<T: TryFrom<u64>>(node: &Node) -> Result<T, String> {
     }
 }
 
+fn character(node: &Node) -> Result<char, String> {
+    match node {
+        Node::Char(c) => Ok(*c),
+        other => Err(format!(
+            "generated table: expected a character, found {other:?}"
+        )),
+    }
+}
+fn width_slot(node: &Node) -> Result<u8, String> {
+    let slot: u8 = int(node)?;
+    if (slot as usize) < nitride_core::WIDTH_SLOTS {
+        Ok(slot)
+    } else {
+        Err(format!("generated table: bad width slot {slot}"))
+    }
+}
 fn boolean(node: &Node) -> Result<bool, String> {
     match node {
         Node::Bool(b) => Ok(*b),
@@ -551,6 +567,8 @@ impl Builder {
                 ("Label", [label, inner]) => {
                     Expr::Label(self.str(label)?, self.reference(inner, Self::expr)?)
                 }
+                ("Lexical", [inner]) => Expr::Lexical(self.reference(inner, Self::expr)?),
+                ("Spaced", [inner]) => Expr::Spaced(self.reference(inner, Self::expr)?),
                 _ => return Err(format!("generated table: bad expression {p}")),
             },
             Node::Struct(p, _) => {
@@ -575,6 +593,40 @@ impl Builder {
                         infixes: self.u16s(f.get("infixes")?)?,
                         memoize: boolean(f.get("memoize")?)?,
                     },
+                    "Capture" => Expr::Capture {
+                        slot: width_slot(f.get("slot")?)?,
+                        character: character(f.get("character")?)?,
+                        minimum: int(f.get("minimum")?)?,
+                    },
+                    "Run" => Expr::Run {
+                        slot: width_slot(f.get("slot")?)?,
+                        character: character(f.get("character")?)?,
+                        mode: match f.get("mode")? {
+                            Node::Path(p) => nitride_core::RunMode::named(&tail(p).to_lowercase())
+                                .ok_or_else(|| format!("generated table: bad run mode {p}"))?,
+                            other => {
+                                return Err(format!("generated table: bad run mode {other:?}"));
+                            }
+                        },
+                    },
+                    "Text" => Expr::Text {
+                        rule: int(f.get("rule")?)?,
+                        inner: self.reference(f.get("inner")?, Self::expr)?,
+                    },
+                    "Node" => Expr::Node {
+                        rule: int(f.get("rule")?)?,
+                        inner: self.reference(f.get("inner")?, Self::expr)?,
+                    },
+                    "Bounded" => {
+                        let boundary = self.str(f.get("boundary")?)?;
+                        if nitride_core::boundary::finder(boundary).is_none() {
+                            return Err(format!("generated table: unknown boundary {boundary}"));
+                        }
+                        Expr::Bounded {
+                            boundary,
+                            inner: self.reference(f.get("inner")?, Self::expr)?,
+                        }
+                    }
                     _ => return Err(format!("generated table: bad expression {p}")),
                 }
             }

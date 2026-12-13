@@ -264,6 +264,8 @@ struct Parser<'g, 'a> {
     /// (`Rule::operand_arms`), so its operand passes through choices and
     /// final sequence items.
     operand_arms: bool,
+    /// The current lexical block's captured run widths.
+    widths: [u32; WIDTH_SLOTS],
     work_budget: u64,
     // Extension-point results by (point, position, minimum precedence).
     // Alternatives sharing a prefix reparse the same operand; replaying the
@@ -330,6 +332,7 @@ impl<'g, 'a> Parser<'g, 'a> {
             in_token: 0,
             context: 0,
             operand_arms: false,
+            widths: [0; WIDTH_SLOTS],
             work_budget: limits
                 .work
                 .max((source.len() as u64).saturating_mul(limits.parser_work_per_byte)),
@@ -1270,11 +1273,118 @@ impl<'g> Parser<'g, '_> {
                     "Pratt expressions must be rule roots",
                 ));
             }
+            Expr::Lexical(inner) => {
+                let saved = std::mem::take(&mut self.widths);
+                let matched = self.expression(inner, true, None, 0, depth + 1, out);
+                self.widths = saved;
+                matched?
+            }
+            Expr::Capture {
+                slot,
+                character,
+                minimum,
+            } => {
+                let length = run_length(self.source, self.position, *character);
+                if length >= *minimum {
+                    self.widths[*slot as usize] = length;
+                    self.position += length as usize * character.len_utf8();
+                    true
+                } else {
+                    false
+                }
+            }
+            Expr::Run {
+                slot,
+                character,
+                mode,
+            } => {
+                let length = run_length(self.source, self.position, *character);
+                match mode.consumed(length, self.widths[*slot as usize]) {
+                    Some(count) => {
+                        self.position += count as usize * character.len_utf8();
+                        true
+                    }
+                    None => false,
+                }
+            }
+            Expr::Text { rule, inner } => {
+                let start = self.position;
+                let mut discarded = Vec::new();
+                // Tokens inside build no leaves of their own.
+                self.in_token += 1;
+                let matched = self.expression(inner, true, None, 0, depth + 1, &mut discarded);
+                self.in_token -= 1;
+                if matched? && self.position > start {
+                    let node = self.add_node(*rule, start, &[])?;
+                    out.push(Edge { label: 0, node });
+                    true
+                } else {
+                    false
+                }
+            }
+            Expr::Node { rule, inner } => {
+                let start = self.position;
+                let mut children = self.edge_buffers.pop().unwrap_or_default();
+                let matched = self.expression(inner, lexical, None, 0, depth + 1, &mut children);
+                let result = match matched {
+                    Ok(true) => self.add_node(*rule, start, &children).map(|node| {
+                        out.push(Edge { label: 0, node });
+                        true
+                    }),
+                    other => other,
+                };
+                Self::recycle(&mut self.edge_buffers, children);
+                result?
+            }
+            Expr::Spaced(inner) => {
+                self.trivia()?;
+                self.expression(inner, true, None, 0, depth + 1, out)?
+            }
+            Expr::Bounded { boundary, inner } => self.bounded(boundary, inner, depth, out)?,
         };
         if !result {
             self.furthest = self.furthest.max(self.position);
         }
         Ok(result)
+    }
+    /// `bounded(B) { inner }`: `inner` as ordinary syntax over the input up to
+    /// the end `B` finds, which it must reach. Memo entries never cross the
+    /// bound: the group gets an empty memo and the caller's is restored.
+    fn bounded(
+        &mut self,
+        boundary: &str,
+        inner: &'g Expr<'g>,
+        depth: u32,
+        out: &mut Vec<Edge>,
+    ) -> Result<bool, Diagnostic> {
+        let finder = crate::boundary::finder(boundary).ok_or_else(|| {
+            Diagnostic::new(
+                "grammar",
+                [self.position as u32; 2],
+                format!("unknown boundary finder {boundary}"),
+            )
+        })?;
+        let end = match finder(self.source, self.position) {
+            Some(end)
+                if end > self.position
+                    && end <= self.source.len()
+                    && self.source.is_char_boundary(end) =>
+            {
+                end
+            }
+            _ => return Ok(false),
+        };
+        let source = self.source;
+        let memo = std::mem::take(&mut self.memo);
+        self.source = &source[..end];
+        let matched = self.expression(inner, false, None, 0, depth + 1, out);
+        let matched = match matched {
+            Ok(true) => self.trivia().map(|()| self.position == end),
+            other => other,
+        };
+        self.source = source;
+        self.memo = memo;
+        matched
     }
 }
 

@@ -200,21 +200,7 @@ fn repo_manifest_loads() {
         nitride_core::TriviaPolicy::Json
     );
     assert_eq!(registry.languages().iter().filter(|l| l.signed).count(), 1);
-    // CSNitrogen's C# 11+ raw string literals use grammar constructs Nitride
-    // does not implement yet (languages/csharp/README.md); every other
-    // workspace language prepares.
-    const UNSUPPORTED: [&str; 5] = ["CSharp11", "CSharp12", "CSharp13", "CSharp14", "CSharp15"];
     for language in registry.languages() {
-        if UNSUPPORTED.contains(&language.entry.name.as_str()) {
-            assert!(language.current.is_none(), "{}", language.entry.name);
-            assert!(
-                (language.errors.iter()).any(|e| format!("{e:?}").contains("RawStringLiterals")),
-                "{}: {:?}",
-                language.entry.name,
-                language.errors
-            );
-            continue;
-        }
         assert!(
             language.current.is_some(),
             "{}: {:?}",

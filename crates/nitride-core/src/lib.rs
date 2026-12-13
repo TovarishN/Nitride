@@ -1,3 +1,4 @@
+pub mod boundary;
 pub mod execution;
 pub mod grammar;
 pub mod host;

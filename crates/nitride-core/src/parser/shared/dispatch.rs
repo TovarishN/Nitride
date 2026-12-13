@@ -970,7 +970,17 @@ impl<'g> Analysis<'_, 'g> {
                 }
                 Some(result.close())
             }
-            Expr::Class(_) | Expr::NotClass(_) | Expr::Any => None,
+            // Lexical blocks match below token level.
+            Expr::Class(_)
+            | Expr::NotClass(_)
+            | Expr::Any
+            | Expr::Lexical(_)
+            | Expr::Capture { .. }
+            | Expr::Run { .. }
+            | Expr::Text { .. }
+            | Expr::Node { .. }
+            | Expr::Spaced(_)
+            | Expr::Bounded { .. } => None,
         }
     }
     fn reference(&self, id: u16, leads: Table<'_>) -> Option<Found> {
@@ -1008,7 +1018,12 @@ fn references(expr: &Expr, depth: usize, into: &mut Vec<u16>) {
         Expr::Label(_, inner)
         | Expr::Repeat { inner, .. }
         | Expr::Predicate { inner, .. }
-        | Expr::Scope { inner, .. } => references(inner, depth + 1, into),
+        | Expr::Scope { inner, .. }
+        | Expr::Lexical(inner)
+        | Expr::Text { inner, .. }
+        | Expr::Node { inner, .. }
+        | Expr::Spaced(inner)
+        | Expr::Bounded { inner, .. } => references(inner, depth + 1, into),
         Expr::Sequence(parts) | Expr::Choice(parts) => {
             for part in *parts {
                 references(part, depth + 1, into);
@@ -1024,7 +1039,15 @@ fn checks_inline(expr: &Expr, depth: usize) -> bool {
         return true;
     }
     match expr {
-        Expr::Predicate { .. } | Expr::Context(_) => true,
+        Expr::Predicate { .. }
+        | Expr::Context(_)
+        | Expr::Lexical(_)
+        | Expr::Capture { .. }
+        | Expr::Run { .. }
+        | Expr::Text { .. }
+        | Expr::Node { .. }
+        | Expr::Spaced(_)
+        | Expr::Bounded { .. } => true,
         Expr::Label(_, inner) | Expr::Repeat { inner, .. } | Expr::Scope { inner, .. } => {
             checks_inline(inner, depth + 1)
         }
@@ -1096,7 +1119,14 @@ fn leading_calls(
                 leading_calls(part, starts, language, budget, depth + 1, out, owner)?;
             }
         }
-        Expr::Label(_, inner) | Expr::Predicate { inner, .. } | Expr::Scope { inner, .. } => {
+        Expr::Label(_, inner)
+        | Expr::Predicate { inner, .. }
+        | Expr::Scope { inner, .. }
+        | Expr::Lexical(inner)
+        | Expr::Text { inner, .. }
+        | Expr::Node { inner, .. }
+        | Expr::Spaced(inner)
+        | Expr::Bounded { inner, .. } => {
             leading_calls(inner, starts, language, budget, depth + 1, out, owner)?
         }
         Expr::Repeat { inner, max, .. } if *max != 0 => {
@@ -1241,6 +1271,21 @@ fn first(
                 result = result.union(first(&Expr::Ref(*id), starts, language, budget, depth + 1)?);
             }
             result
+        }
+        Expr::Capture { character, .. } | Expr::Run { character, .. } => {
+            Start::character(*character)
+        }
+        Expr::Lexical(inner)
+        | Expr::Text { inner, .. }
+        | Expr::Node { inner, .. }
+        | Expr::Bounded { inner, .. } => first(inner, starts, language, budget, depth + 1)?,
+        Expr::Spaced(inner) => {
+            let value = first(inner, starts, language, budget, depth + 1)?;
+            if value == Start::default() {
+                value
+            } else {
+                value.with_trivia(language.trivia)
+            }
         }
     })
 }

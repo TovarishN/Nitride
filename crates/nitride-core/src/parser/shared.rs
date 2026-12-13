@@ -224,6 +224,8 @@ struct Parser<'a, 'g> {
     /// (`Rule::operand_arms`), so its operand passes through choices and
     /// final sequence items.
     operand_arms: bool,
+    /// The current lexical block's captured run widths.
+    widths: [u32; WIDTH_SLOTS],
     memo: [FastMap<MemoKey, Memo>; 2],
     memo_capacity: usize,
     cache_budget: u64,
@@ -340,6 +342,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             in_token: 0,
             context: 0,
             operand_arms: false,
+            widths: [0; WIDTH_SLOTS],
             memo: Default::default(),
             memo_capacity: (text.len() as usize / 256).clamp(4096, 1 << 14),
             cache_budget: 8 * 1024 * 1024,

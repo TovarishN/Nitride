@@ -164,8 +164,7 @@ source of ideas and optional comparisons; compatibility is a nice-to-have, not
 a roadmap goal or completeness requirement. Existing reference fixtures remain
 useful regression evidence without defining which features Nitride must adopt.
 
-The C# profiles (CSharp1–CSharp15, vendored from CSNitrogen; CSharp11 and later
-do not load yet) and the pinned
+The C# profiles (CSharp1–CSharp15, vendored from CSNitrogen) and the pinned
 CSharp4 benchmark snapshot remain syntax-only. Reproducing DateCalc or arbitrary C# semantic helpers
 is not a target. Modern C# semantics, embedded targets and no_std are outside the
 current scope. Distributed native binaries omit the component runtime;

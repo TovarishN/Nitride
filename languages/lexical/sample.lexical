@@ -1,0 +1,9 @@
+a = $"""plain "quoted" text""";
+b = $"""sum {x + 1} and {y:F2} end""";
+c = $$"""json {"k": {{x}}} ok""";
+d = $"""nested {$"""inner {z}"""} and { { a = 1; }:format}""";
+e = $"""
+    line {x}
+      indented
+    """;
+f = ( $"""{ x }""" + 2 );

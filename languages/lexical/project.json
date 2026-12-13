@@ -1,0 +1,7 @@
+{
+  "mode": "syntax",
+  "start": "Lexical.Program",
+  "grammars": [
+    "Lexical.ngr"
+  ]
+}

@@ -736,11 +736,13 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                 } => {
                     self.trivia(&mut state);
                     let rule = &self.language.rules[id as usize];
+                    // A lexical block is matched strictly, as a token is.
+                    let opaque = rule.lexical || matches!(rule.expr, Expr::Lexical(_));
                     if !expand {
                         if let Some(hit) =
                             self.probe.rule(id, state.position, power, state.context)?
                         {
-                            if !rule.lexical
+                            if !opaque
                                 && state.reopen_through.is_some_and(|target| {
                                     hit.end < target && hit.furthest >= target
                                 })
@@ -748,7 +750,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                                 expand = true;
                             }
                             if !expand {
-                                if !rule.lexical && hit.furthest > hit.end {
+                                if !opaque && hit.furthest > hit.end {
                                     let checkpoint = Prefix {
                                         state: state.clone(),
                                         id,
@@ -773,7 +775,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
                             }
                         }
                     }
-                    if rule.lexical {
+                    if opaque {
                         self.terminal_failure(state, task, Expected::Rule(id))?;
                         continue;
                     }

@@ -215,6 +215,10 @@ impl<'a> Reader<'a> {
     pub(crate) fn contiguous_text(&self) -> Option<&'a str> {
         self.contiguous
     }
+    /// The text being read.
+    pub(crate) fn source(&self) -> &'a SourceText {
+        self.source
+    }
     pub(crate) fn observed(&self) -> u64 {
         self.observed
     }
