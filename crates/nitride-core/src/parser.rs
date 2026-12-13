@@ -716,7 +716,7 @@ impl<'g> Parser<'g, '_> {
         }
         let id = self.nodes.len() as u32;
         let node = Node {
-            rule: rule,
+            rule,
             span: [start as u32, self.position as u32],
             first_child: self.edges.len() as u32,
             child_count: children.len() as u32,

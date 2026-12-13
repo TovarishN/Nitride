@@ -1637,7 +1637,6 @@ impl<'a, 'g> Parser<'a, 'g> {
                     strict_comments: self.options.strict_comments,
                     alias_nodes: self.options.alias_nodes,
                     token_children: self.options.token_children,
-                    ..Default::default()
                 },
                 &[],
                 self.stack_budget
