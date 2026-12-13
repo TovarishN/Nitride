@@ -69,6 +69,7 @@ fn generated_syntax_preserves_precedence_labels_aliases_and_modes() {
                 strict_comments: bits & 1 != 0,
                 token_children: bits & 2 != 0,
                 alias_nodes: bits & 4 != 0,
+                conditional_symbols: &[],
             };
             let snapshot = compare(p, l, s, options, Limits::default()).unwrap();
             assert!(snapshot.stats().native_syntax_calls > 0);
@@ -189,6 +190,7 @@ fn generated_syntax_preserves_lexical_only_logical_work() {
                 strict_comments: bits & 1 != 0,
                 token_children: bits & 2 != 0,
                 alias_nodes: bits & 4 != 0,
+                conditional_symbols: &[],
             });
             let old = parse_snapshot_compiled(l, s, Limits::default(), mode).unwrap();
             let new = parse_snapshot_generated(p, s, Limits::default(), mode).unwrap();

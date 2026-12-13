@@ -19,6 +19,11 @@ syntax module CSharp.InterpolatedStrings
  syntax InterpolationWidth = "," Value:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) with(CSharp.Expressions.ForceConditionalElementAccess = false) CSharp.Expressions.Expression;
  syntax InterpolationFormat = (context(Verbatim) Value:VerbatimFormatText) / (!context(Verbatim) Value:RegularFormatText);
  syntax Interpolation = Expression:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) with(CSharp.Expressions.ForceConditionalElementAccess = false) CSharp.Expressions.Expression Width:InterpolationWidth? Format:InterpolationFormat?;
+ // A parenthesized name before an interpolated string is a cast, as before any other string literal.
+ extend syntax CSharp.Expressions.AdditionalCastFollower
+ {
+  | InterpolatedCastFollower = "$\"" / "$@\""
+ }
  extend syntax CSharp.Expressions.Expression
  {
   | InterpolatedRegularText = Value:RegularWhole

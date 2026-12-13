@@ -5,6 +5,9 @@ pub struct RecoveryOptions {
     pub max_local_cost: u32,
     pub max_states: usize,
     pub max_local_bytes: usize,
+    /// The conditional compilation symbols defined for a language whose
+    /// trivia policy preprocesses (C#'s `#if`). See [`ParseOptions`].
+    pub conditional_symbols: &'static [&'static str],
 }
 
 impl Default for RecoveryOptions {
@@ -13,6 +16,7 @@ impl Default for RecoveryOptions {
             max_local_cost: 4,
             max_states: 4096,
             max_local_bytes: 4096,
+            conditional_symbols: &[],
         }
     }
 }

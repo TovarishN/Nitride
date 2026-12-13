@@ -19,6 +19,10 @@ pub struct ParseOptions {
     /// Keep nodes for alias rules. Aliases build no node by default, as in
     /// Nitrogen; the grammar frontend decodes by rule kind.
     pub alias_nodes: bool,
+    /// The conditional compilation symbols defined for a language whose
+    /// trivia policy preprocesses: C#'s `#if` sections are active by them.
+    /// Like a project's defined constants, they are the caller's to supply.
+    pub conditional_symbols: &'static [&'static str],
 }
 
 /// A rule matched inside a token: it consumed input but left no node.
@@ -30,7 +34,31 @@ pub fn parse_with_options<'g>(
     limits: Limits,
     options: ParseOptions,
 ) -> Result<SyntaxTree<'g>, Diagnostic> {
-    parse_from(language, source, limits, options, language.start, &[])
+    let Some(preprocessed) =
+        crate::preprocess::for_trivia(language.trivia, source, options.conditional_symbols)
+    else {
+        return parse_from(language, source, limits, options, language.start, &[]);
+    };
+    if let Some(error) = preprocessed.diagnostics.into_iter().next() {
+        return Err(error);
+    }
+    let Some(masked) = preprocessed.masked else {
+        return parse_from(language, source, limits, options, language.start, &[]);
+    };
+    let mut tree = parse_from(language, &masked, limits, options, language.start, &[])?;
+    // Masking keeps every offset: the tree reads the authored text.
+    tree.source = source.to_owned();
+    Ok(tree)
+}
+
+/// `parse_with_options` of text a trivia policy already preprocessed.
+pub(crate) fn parse_preprocessed<'g>(
+    language: &'g Language<'g>,
+    text: &str,
+    limits: Limits,
+    options: ParseOptions,
+) -> Result<SyntaxTree<'g>, Diagnostic> {
+    parse_from(language, text, limits, options, language.start, &[])
 }
 
 /// Template hole nodes and the holes they stand for.

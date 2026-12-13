@@ -64,6 +64,7 @@ fn syntax(source: &Source) -> Result<SyntaxTree<'static>, PrepareError> {
             strict_comments: true,
             token_children: false,
             alias_nodes: true,
+            conditional_symbols: &[],
         },
     )
     .map_err(|e| source.error(e.span.map(|v| v as usize), e.message))
@@ -238,7 +239,10 @@ pub fn read_language(
                 } else {
                     errors.push(source.project_error_at(
                         policy.span,
-                        "unknown trivia policy; expected nitrogen or json",
+                        format!(
+                            "unknown trivia policy; expected {}",
+                            nitride_core::TriviaPolicy::NAMES
+                        ),
                     ));
                 }
             }

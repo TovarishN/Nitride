@@ -161,6 +161,7 @@ fn syntax(source: &Source) -> Result<SyntaxTree<'static>, PrepareError> {
             // Literal validation inspects quoted text inside opaque blocks.
             token_children: true,
             alias_nodes: true,
+            conditional_symbols: &[],
         },
     )
     .map_err(|e| {

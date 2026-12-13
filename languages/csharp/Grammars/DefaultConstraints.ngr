@@ -1,0 +1,10 @@
+syntax module CSharp.DefaultConstraints
+{
+ token DefaultKeyword = "default" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ // An override or explicit implementation can annotate an unconstrained T? with a default constraint.
+ extend syntax CSharp.Generics.ConstraintExtension
+ {
+  | DefaultConstraint = Keyword:DefaultKeyword
+ }
+}

@@ -29,6 +29,19 @@ pub fn names() -> &'static [&'static str] {
     &[CSHARP_INTERPOLATION_HOLE]
 }
 
+/// The end of the interpolated or raw string literal opening at `at`, whose
+/// opening delimiter lies before `line_end`, and whether it is closed (an
+/// unclosed one ends where scanning stopped); `None` when none opens there.
+/// CSNitrogen's directive scanner skips these literals whole.
+pub(crate) fn csharp_literal_end(
+    source: &str,
+    at: usize,
+    line_end: usize,
+    allow_raw: bool,
+) -> Option<(usize, bool)> {
+    csharp::literal_end(source, at, line_end, allow_raw)
+}
+
 /// A port of CSNitrogen's `InterpolatedStringBoundary` scanner, from UTF-16
 /// to UTF-8 offsets. Every delimiter it tests is ASCII, so it may step a byte
 /// at a time: a continuation byte reads as a character no test matches.
@@ -80,6 +93,28 @@ mod csharp {
         };
         let (end, found) = scanner.scan(start, frame, true);
         found.then_some(end)
+    }
+
+    pub(super) fn literal_end(
+        source: &str,
+        at: usize,
+        line_end: usize,
+        allow_raw: bool,
+    ) -> Option<(usize, bool)> {
+        let scanner = Scanner { source, start: 0 };
+        if !scanner.starts_opening(at, allow_raw) {
+            return None;
+        }
+        let line = Scanner {
+            source: &source[..line_end],
+            start: 0,
+        };
+        let opening = line.find_opening(at, allow_raw);
+        if opening.length == 0 {
+            return None;
+        }
+        let body = at + opening.length;
+        Some(scanner.scan(body, scanner.create_frame(body, opening), allow_raw))
     }
 
     fn is_newline(c: char) -> bool {

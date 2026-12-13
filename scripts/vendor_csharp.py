@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -43,9 +44,17 @@ def extension(name):
     return "." + name.lower()
 
 
+def trivia(name):
+    """The C# preprocessing trivia policy of a profile: its major version."""
+    match = re.match(r"CSharp(\d+)", name)
+    if not match:
+        raise SystemExit(f"profile {name} names no C# version")
+    return f"csharp{int(match.group(1))}"
+
+
 def project(name, profile, commit):
     lines = [HEADER.format(commit=commit) + f"language {name}", "{",
-             f"  extensions {extension(name)};"]
+             f"  extensions {extension(name)};", f"  trivia {trivia(name)};"]
     lines += [f"  grammar ../Grammars/{pathlib.PurePosixPath(g).name};" for g in profile["grammars"]]
     lines += [f"  start {profile['start']};", "", "  nitrogen", "  {",
               f"    namespace Nitride.Reference.{name};", "  }", "}"]

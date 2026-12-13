@@ -418,6 +418,7 @@ fn parse_project(text: &str) -> bool {
             strict_comments: true,
             token_children: false,
             alias_nodes: true,
+            conditional_symbols: &[],
         },
     )
     .is_ok()

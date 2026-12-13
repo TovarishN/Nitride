@@ -25,8 +25,12 @@ the original review suggestions and records remaining scope.
   flags past the rule limit (CSharp9+). Rules record the flags they read; memo,
   facts, recovery probes and incremental reuse key on them. Nitrogen's shared
   context choices keep each arm's final operand. [Scoped parse context](docs/guides/scoped-parse-context.md).
-- C# profiles re-vendored from CSNitrogen `46f5fde`, adding CSharp15 and
-  CSharp3NoQueries.
+- C# profiles re-vendored from CSNitrogen `d6e93ce`, adding CSharp15 and
+  CSharp3NoQueries. Each profile project names its preprocessing policy
+  (`trivia csharpN;`). With the C# 9 `default` constraint, generic types in
+  logical patterns, conditionals after pattern types and single-pass type
+  bodies, CSharp15 parses all 3,391 UTF-8 files of Roslyn's `src/Compilers`;
+  flat parse time there drops from 212.9 s to 116.0 s.
 - Nitrogen's lexical blocks: `lexical { fragment … inline syntax … match … }`
   rule bodies with counted delimiter runs (`capture`, `run`), `text` leaves,
   `spaced` and `parse` elements, and `bounded` groups whose end a built-in
@@ -39,6 +43,14 @@ the original review suggestions and records remaining scope.
   inside it. One damaged member no longer closes the enclosing namespace and
   skips every later declaration; on Roslyn's compiler sources, recovery of the
   40 files CSharp15 rejects drops from 115 s to 11 s.
+- C# preprocessing, ported from CSNitrogen's `ConditionalPreprocessor`: a
+  `trivia csharpN;` project masks directive lines and inactive `#if` sections
+  to spaces before parsing, so offsets stay those of the authored text. Callers
+  pass conditional symbols per parse (`ParseOptions`/`RecoveryOptions::conditional_symbols`).
+  Preprocessing errors fail a strict parse and are diagnostics in recovery;
+  snapshot edits re-preprocess the edited text. `#line` mapping and `#pragma`
+  warnings are not ported. On Roslyn's compiler sources the masked lines match
+  Roslyn's own directive and disabled-text trivia in every UTF-8 file.
 - Every CSNitrogen C# profile (CSharp1–CSharp15, CSharp7_1–CSharp7_3, CSharp1Safe,
   CSharp3NoQueries) as a workspace language, vendored with provenance by `scripts/vendor_csharp.py`;
   separated lists admit any delimiter, and observed trees keep rules that test parse

@@ -226,9 +226,21 @@ pub fn prepare_project_with(
     let bindings = located(&binding_sources, &catalog.value, &path)?;
     let policy = match manifest.get("trivia") {
         None => nitride_core::TriviaPolicy::default(),
-        Some(Value::String(name)) => nitride_core::TriviaPolicy::named(name)
-            .ok_or_else(|| error(&path, "unknown trivia policy; expected nitrogen or json"))?,
-        Some(_) => return Err(error(&path, "trivia must be nitrogen or json")),
+        Some(Value::String(name)) => nitride_core::TriviaPolicy::named(name).ok_or_else(|| {
+            error(
+                &path,
+                format!(
+                    "unknown trivia policy; expected {}",
+                    nitride_core::TriviaPolicy::NAMES
+                ),
+            )
+        })?,
+        Some(_) => {
+            return Err(error(
+                &path,
+                format!("trivia must be {}", nitride_core::TriviaPolicy::NAMES),
+            ));
+        }
     };
     let mut data = catalog.prepare(&sources, start, mode)?.data;
     apply_trivia(&mut data, policy);

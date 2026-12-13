@@ -292,6 +292,7 @@ pub fn parse_suite(text: &str) -> Result<Suite, SuiteError> {
             strict_comments: true,
             token_children: false,
             alias_nodes: true,
+            conditional_symbols: &[],
         },
     )
     .map_err(|e| SuiteError {

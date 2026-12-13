@@ -70,7 +70,8 @@ syntax module CSharp.LogicalPatterns
  {
   | LogicalTypeEnd = context(CSharp.TypePatterns.IncludeLogicalPatternEnd)
     (Combinator / ";" / "]" / "?" / "=" / "!=" / "&" / "^" / "|" /
-     CSharp.RelationalPatterns.RelationalOperator /
+     // A type argument list continues the name rather than ending it with a relational operator.
+     (!CSharp.Generics.TypeArgumentList CSharp.RelationalPatterns.RelationalOperator) /
      (context(CSharp.RecursivePatterns.AfterIs) (IsKeyword / AsKeyword)))
  }
 }

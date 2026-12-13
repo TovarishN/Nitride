@@ -5,6 +5,13 @@ syntax module CSharp.PatternMatching
  token PatternDiscard = "_" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
  syntax PatternDesignation = PatternDiscard / CSharp.Lexical.Identifier;
  extensible syntax PatternDesignationExclusion { }
+ extend syntax PatternDesignationExclusion
+ {
+  | QueryKeywordInsteadOfDesignation = context(CSharp.Queries.InQuery)
+    (CSharp.Queries.From / CSharp.Queries.Let / CSharp.Queries.Where / CSharp.Queries.Join / CSharp.Queries.On /
+     CSharp.Queries.EqualsWord / CSharp.Queries.Into / CSharp.Queries.OrderBy / CSharp.Queries.Select /
+     CSharp.Queries.Group / CSharp.Queries.By / CSharp.Queries.Ascending / CSharp.Queries.Descending)
+ }
  syntax VarPattern = Keyword:VarKeyword !PatternDesignationExclusion Designation:PatternDesignation;
  syntax DeclarationPattern = !NamedMultiplicationPattern Type:CSharp.NamesTypes.TypeReference
    !PatternDesignationExclusion Designation:PatternDesignation;
