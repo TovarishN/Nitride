@@ -1273,6 +1273,31 @@ impl<'g> Parser<'g, '_> {
                     "Pratt expressions must be rule roots",
                 ));
             }
+            Expr::Lexical(_)
+            | Expr::Capture { .. }
+            | Expr::Run { .. }
+            | Expr::Text { .. }
+            | Expr::Node { .. }
+            | Expr::Spaced(_)
+            | Expr::Bounded { .. } => self.lexical_element(expr, lexical, depth, out)?,
+        };
+        if !result {
+            self.furthest = self.furthest.max(self.position);
+        }
+        Ok(result)
+    }
+    /// The lexical-block expression kinds. Kept out of [`Self::expression`]
+    /// so their locals do not enlarge every recursive frame of ordinary
+    /// syntax (debug builds give each arm's locals their own slots).
+    #[inline(never)]
+    fn lexical_element(
+        &mut self,
+        expr: &'g Expr<'g>,
+        lexical: bool,
+        depth: u32,
+        out: &mut Vec<Edge>,
+    ) -> Result<bool, Diagnostic> {
+        Ok(match expr {
             Expr::Lexical(inner) => {
                 let saved = std::mem::take(&mut self.widths);
                 let matched = self.expression(inner, true, None, 0, depth + 1, out);
@@ -1341,11 +1366,8 @@ impl<'g> Parser<'g, '_> {
                 self.expression(inner, true, None, 0, depth + 1, out)?
             }
             Expr::Bounded { boundary, inner } => self.bounded(boundary, inner, depth, out)?,
-        };
-        if !result {
-            self.furthest = self.furthest.max(self.position);
-        }
-        Ok(result)
+            _ => unreachable!("not a lexical-block expression"),
+        })
     }
     /// `bounded(B) { inner }`: `inner` as ordinary syntax over the input up to
     /// the end `B` finds, which it must reach. Memo entries never cross the
