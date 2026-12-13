@@ -1295,15 +1295,16 @@ impl Decoder<'_> {
         }
         Ok(check)
     }
-    /// `context(Flag)` or `with(Flag = v) Body`. Kept out of `expr`, whose
-    /// stack frame bounds how deeply grammar groups may nest.
+    /// `context(Flag)`, `with(Flag = v) Body` or a lexical block element. Kept
+    /// out of `expr`, whose stack frame bounds how deeply grammar groups may
+    /// nest.
     #[inline(never)]
     fn context(&self, id: u32) -> Result<Value, PrepareError> {
-        Ok(if self.kind(id) == "ContextTest" {
-            json!({"kind":"context","name":self.named(id,"Name")})
-        } else {
-            json!({"kind":"scope","name":self.named(id,"Name"),
-                "value":self.named(id,"Value")=="true","inner":self.expr(self.field(id,"Body"))?})
+        Ok(match self.kind(id) {
+            "ContextTest" => json!({"kind":"context","name":self.named(id,"Name")}),
+            "ContextScope" => json!({"kind":"scope","name":self.named(id,"Name"),
+                "value":self.named(id,"Value")=="true","inner":self.expr(self.field(id,"Body"))?}),
+            _ => return self.lexical(id),
         })
     }
     /// A lexical block or one of its elements. Kept out of `expr`, as
@@ -1409,9 +1410,10 @@ impl Decoder<'_> {
                 json!({"kind":"literal","text":text})
             }
             "Reference" => json!({"kind":"ref","name":self.named(id,"Name")}),
-            "ContextTest" | "ContextScope" => self.context(id)?,
-            "LexicalBlock" | "Capture" | "Run" | "TextLeaf" | "Spaced" | "ParseCall"
-            | "BoundedGroup" => self.lexical(id)?,
+            // One arm for the rarer expression kinds: debug builds give
+            // every arm's temporaries their own slots in this recursive frame.
+            "ContextTest" | "ContextScope" | "LexicalBlock" | "Capture" | "Run" | "TextLeaf"
+            | "Spaced" | "ParseCall" | "BoundedGroup" => self.context(id)?,
             "Any" => json!({"kind":"any"}),
             "Group" => return self.expr(self.field(id, "Inner")),
             "EmptyGroup" => json!({"kind":"sequence","items":[]}),
