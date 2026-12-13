@@ -5,7 +5,8 @@ syntax module CSharp.Generics
  syntax GenericQualifiedName = Prefix:(CSharp.Lexical.Identifier ".")* Name:CSharp.Lexical.Identifier Arguments:TypeArgumentList Suffix:("." GenericNamePart)*;
  extensible syntax VarianceAnnotation {}
  syntax TypeParameter = Attributes:CSharp.Attributes.AttributeSection* Variance:VarianceAnnotation? Name:CSharp.Lexical.Identifier;
- syntax Constraint = ("class" / "struct" / "new" "(" ")") / CSharp.NamesTypes.TypeReference;
+ extensible syntax ConstraintExtension {}
+ syntax Constraint = ConstraintExtension / ("class" / "struct" / "new" "(" ")") / CSharp.NamesTypes.TypeReference;
  syntax ConstraintClause = CSharp.Lexical.ContextualWhere Name:CSharp.Lexical.Identifier ":" Items:(Constraint; ",")+;
  extensible syntax AdditionalGenericFollower {}
  syntax GenericFollower = "(" / ")" / "]" / ":" / ";" / "," / "." / ("?" !"?") / "==" / "!=" / AdditionalGenericFollower;
@@ -39,7 +40,7 @@ syntax module CSharp.Generics
  }
  extend syntax CSharp.Expressions.Expression
  {
-  | GenericNameExpression = Name:CSharp.Lexical.Identifier Arguments:TypeArgumentList &GenericFollower
+  | GenericNameExpression = !CSharp.Expressions.PrimaryNameExclusion Name:CSharp.Lexical.Identifier Arguments:TypeArgumentList &GenericFollower
   | GenericBaseMemberExpression = "base" "." Name:CSharp.Lexical.Identifier Arguments:TypeArgumentList &GenericFollower
   | GenericPredefinedMemberExpression = Type:CSharp.NamesTypes.BuiltinType "." Name:CSharp.Lexical.Identifier Arguments:TypeArgumentList &GenericFollower
   | GenericMemberExpression = Target:Expression "." Name:CSharp.Lexical.Identifier Arguments:TypeArgumentList &GenericFollower precedence 180 left

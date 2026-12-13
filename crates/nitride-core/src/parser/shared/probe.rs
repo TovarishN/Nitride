@@ -77,10 +77,13 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
         id: u16,
         at: usize,
         power: u32,
+        context: u64,
     ) -> Result<Option<crate::parser::ProbeHit>, Diagnostic> {
         self.retire_borrowed();
         self.enforce_budget();
-        if let Some(hit) = self.cache.get(&(id, at, power)).copied() {
+        self.parser.context = context;
+        let context = self.parser.language.context_key(id, context);
+        if let Some(hit) = self.cache.get(&(id, at, power, context)).copied() {
             if let Some(hit) = hit {
                 self.borrow_result(hit.root);
             }
@@ -90,7 +93,7 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
             // No match can begin here: charge it as a recorded failure's reuse.
             let hit = self.parser.tick(0).map(|()| None);
             if hit.is_ok() {
-                self.cache.insert((id, at, power), None);
+                self.cache.insert((id, at, power, context), None);
             }
             self.enforce_budget();
             return hit;
@@ -99,13 +102,14 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
             rule: id,
             minimum: self.parser.key_minimum(id, power),
             in_token: 0,
+            context,
         };
         if self.prerecognize(id, at, power, key) {
             // The generated parser decided this probe fails: charge it as the
             // reuse of a recorded failure, without interpreting it again.
             let hit = self.parser.tick(0).map(|()| None);
             if hit.is_ok() {
-                self.cache.insert((id, at, power), None);
+                self.cache.insert((id, at, power, context), None);
             }
             self.enforce_budget();
             return hit;
@@ -149,7 +153,7 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
         self.parser.position = mark.position;
         self.parser.arena.restore(mark.trail);
         if let Ok(result) = hit {
-            self.cache.insert((id, at, power), result);
+            self.cache.insert((id, at, power, context), result);
         }
         self.enforce_budget();
         hit
@@ -227,7 +231,7 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
     /// interpreter's; otherwise the ordinary probe does.
     pub(crate) fn token_end(&mut self, id: u16, at: usize) -> Result<Option<usize>, Diagnostic> {
         // Only the end is needed, so a cached hit lends no node.
-        if let Some(hit) = self.cache.get(&(id, at, 0)).copied() {
+        if let Some(hit) = self.cache.get(&(id, at, 0, 0)).copied() {
             return Ok(hit.map(|hit| hit.end));
         }
         if let Some(end) = self.ends.get(&(id, at)).copied() {
@@ -244,7 +248,7 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
                 return Ok(end);
             }
         }
-        Ok(self.rule(id, at, 0)?.map(|hit| hit.end))
+        Ok(self.rule(id, at, 0, 0)?.map(|hit| hit.end))
     }
     /// A predicate over a single syntax reference skips trivia, then calls the
     /// rule there. Pre-recognize that call: `Some(true)` when the generated
@@ -280,6 +284,7 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
             rule: id,
             minimum: self.parser.key_minimum(id, 0),
             in_token: 0,
+            context: self.parser.language.context_key(id, self.parser.context),
         };
         if self.prerecognize(id, start, 0, key) {
             return Some(true);
@@ -315,7 +320,7 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
             0
         } else {
             (self.cache.capacity()
-                * std::mem::size_of::<((u16, usize, u32), Option<crate::parser::ProbeHit>)>()
+                * std::mem::size_of::<((u16, usize, u32, u64), Option<crate::parser::ProbeHit>)>()
                 * 2
                 + 64) as u64
         } + if self.ends.capacity() == 0 {
@@ -373,11 +378,13 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
         &mut self,
         id: u16,
         at: usize,
+        context: u64,
     ) -> Result<Option<crate::parser::ProbeHit>, Diagnostic> {
         let key = Key {
             rule: id,
             minimum: 0,
             in_token: 0,
+            context: self.parser.language.context_key(id, context),
         };
         let Some(hit) = self.parser.reusable.get(at as u32, key) else {
             return Ok(None);
@@ -385,11 +392,17 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
         if hit.root == SubtreeId::NONE || hit.end_offset == 0 {
             return Ok(None);
         }
-        self.rule(id, at, 0)
+        self.rule(id, at, 0, context)
     }
-    pub(crate) fn predicate(&mut self, expr: &'g Expr<'g>, at: usize) -> Result<bool, Diagnostic> {
+    pub(crate) fn predicate(
+        &mut self,
+        expr: &'g Expr<'g>,
+        at: usize,
+        context: u64,
+    ) -> Result<bool, Diagnostic> {
         self.retire_borrowed();
         self.enforce_budget();
+        self.parser.context = context;
         let prerecognized = self.prerecognize_reference(expr, at);
         if prerecognized == Some(true) {
             // The referenced rule fails: charge it as a recorded failure's reuse.
@@ -456,7 +469,7 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
             }
         }
         let committed = self.committed;
-        self.cache.retain(|(_, at, _), hit| {
+        self.cache.retain(|(_, at, _, _), hit| {
             if *at < keep_from {
                 return false;
             }
@@ -587,7 +600,6 @@ impl<'a, 'g> SharedProbe<'a, 'g> {
         end: u32,
         children: &Children,
     ) -> Result<SubtreeId, Diagnostic> {
-        let rule = self.parser.language.node_rule(rule);
         let node = self.parser.arena.add_prepared(
             rule,
             end - start,

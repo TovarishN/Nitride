@@ -13,5 +13,6 @@ syntax module CSharp.NamesTypes
  }
  extensible syntax TypeReference { | TypeSyntax = Element:TypeBase Ranks:ArrayRank* }
  syntax TypeFragment = Value:TypeReference;
+ extensible syntax ReferenceModifier { }
  syntax ReturnType = TypeReference / "void";
 }

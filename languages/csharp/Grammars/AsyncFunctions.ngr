@@ -9,8 +9,12 @@ syntax module CSharp.AsyncFunctions
  {
   | AsyncModifier = Keyword:AsyncKeyword &(with(CSharp.Core.AsyncMethod = true) (CSharp.Declarations.Modifier* CSharp.Declarations.MethodDeclaration))
  }
+ extend syntax CSharp.AnonymousMethods.AnonymousAsyncKeyword
+ {
+  | AnonymousAsyncModifier = Keyword:AsyncKeyword
+ }
  extend syntax CSharp.AnonymousMethods.AsyncMarker
  {
-  | AsyncFunction = Keyword:AsyncKeyword &("delegate" / (CSharp.Lambdas.LambdaSignature "=>"))
+  | AsyncFunction = Keyword:AsyncKeyword &("delegate" / (CSharp.Lambdas.LambdaReturnType? CSharp.Lambdas.LambdaSignature "=>"))
  }
 }

@@ -133,6 +133,7 @@ mod tests {
                     rule: next(3) as u16,
                     minimum: 0,
                     in_token: 0,
+                    context: 0,
                 },
             );
             match next(10) {

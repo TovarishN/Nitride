@@ -921,24 +921,20 @@ pub fn generate(input: &str) -> Result<String, String> {
         if precedence > u32::MAX as u64 - 1 {
             return Err("precedence out of range".into());
         }
-        // A context instance reports its origin's name and identity.
-        let (name, origin) = match rule.get("origin") {
-            Some(origin) => (
-                text(origin)?,
-                format!("Some({})", lookup(&ids, text(origin)?)?),
-            ),
-            None => (name, "None".into()),
-        };
-        // Context specialization decides aliases before folding its tests.
+        let reads = rule
+            .get("reads")
+            .map_or(Some(0), Value::as_u64)
+            .ok_or("invalid reads")?;
+        // Context resolution decides aliases with scopes seen through.
         let alias = syntax_only
             && name != data["start"]
             && rule
                 .get("alias")
                 .map_or_else(|| alias_rule(rule), |a| a == true);
         aliases.push(alias);
-        output_rules.push(format!("Rule {{name:{},lexical:{},expr:{},except:{},precedence:{precedence},right_associative:{},transparent:{},alias:{alias},owner:{owner},origin:{origin},action:{action}}}",
+        output_rules.push(format!("Rule {{name:{},lexical:{},expr:{},except:{},precedence:{precedence},right_associative:{},transparent:{},alias:{alias},owner:{owner},reads:{reads},operand_arms:{},action:{action}}}",
             quoted(name), rule["lexical"].as_bool().ok_or("invalid lexical flag")?, emit_expr_with(&pair_surrogates(&rule["expr"]), &ids, rule["expr"]["kind"] == "pratt")?,
-            list(strings(&rule["except"])?.into_iter().map(quoted)), rule["associativity"] == "Right", rule["transparent"] == true));
+            list(strings(&rule["except"])?.into_iter().map(quoted)), rule["associativity"] == "Right", rule["transparent"] == true, rule["operand_arms"] == true));
     }
 
     fn bare(mut expr: &Value) -> &Value {
@@ -1258,6 +1254,13 @@ fn emit_expr_with(e: &Value, ids: &HashMap<&str, u16>, memoize: bool) -> Result<
             emit_expr(&e["inner"], ids)?
         ),
         "ref" => format!("Expr::Ref({})", lookup(ids, text(&e["name"])?)?),
+        "context" => format!("Expr::Context({})", flag_bit(e)?),
+        "scope" => format!(
+            "Expr::Scope {{flag:{},value:{},inner:&{}}}",
+            flag_bit(e)?,
+            e["value"].as_bool().ok_or("invalid scope value")?,
+            emit_expr(&e["inner"], ids)?
+        ),
         "class" => {
             let mut ranges = Vec::new();
             for range in array(&e["ranges"])? {
@@ -1337,10 +1340,20 @@ fn emit_expr_with(e: &Value, ids: &HashMap<&str, u16>, memoize: bool) -> Result<
     })
 }
 
+/// A `context` or `scope` expression's resolved flag bit.
+fn flag_bit(e: &Value) -> Result<u8, String> {
+    e["bit"]
+        .as_u64()
+        .and_then(|b| u8::try_from(b).ok())
+        .filter(|b| *b < 64)
+        .ok_or_else(|| "unresolved context flag".into())
+}
+
 fn nullable(e: &Value, empty: &[bool], ids: &HashMap<&str, u16>) -> bool {
     match e["kind"].as_str().unwrap_or("") {
         "literal" => e["text"] == "",
-        "predicate" => true,
+        "predicate" | "context" => true,
+        "scope" => nullable(&e["inner"], empty, ids),
         "ref" => ids
             .get(e["name"].as_str().unwrap_or(""))
             .is_some_and(|i| empty[*i as usize]),
@@ -1397,7 +1410,7 @@ fn validate_progress(rules: &[Value], ids: &HashMap<&str, u16>) -> Result<(), St
     ) -> Result<(), String> {
         match text(&e["kind"])? {
             "ref" => out.push(lookup(ids, text(&e["name"])?)?),
-            "label" | "repeat" | "predicate" => {
+            "label" | "repeat" | "predicate" | "scope" => {
                 if e["kind"] == "repeat" && e["max"] != 1 && nullable(&e["inner"], empty, ids) {
                     return Err("zero-width repetition unsupported".into());
                 }

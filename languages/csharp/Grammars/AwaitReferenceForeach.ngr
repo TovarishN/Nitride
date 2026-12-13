@@ -1,0 +1,8 @@
+syntax module CSharp.AwaitReferenceForeach
+{
+ extend syntax CSharp.Statements.EmbeddedStatementExtension
+ {
+  | AwaitReferenceForeachStatement = context(CSharp.Core.Await) Await:CSharp.AwaitExpressions.AwaitKeyword
+    Value:CSharp.ReferenceForeach.ReferenceForeach
+ }
+}

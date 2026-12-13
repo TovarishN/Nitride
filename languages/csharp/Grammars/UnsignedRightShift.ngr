@@ -1,0 +1,22 @@
+syntax module CSharp.UnsignedRightShift
+{
+ token UnsignedRightShiftOp = ">>>" !['>' '='];
+ token UnsignedRightShiftAssignmentOp = ">>>=";
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | UnsignedRightShiftExpression = Left:Expression Operator:UnsignedRightShiftOp Right:Expression precedence 140 left
+  | UnsignedRightShiftAssignmentExpression = Target:Expression !context(CSharp.Expressions.InRelationalPatternOperand)
+    Operator:UnsignedRightShiftAssignmentOp Value:Expression precedence 50 right
+ }
+
+ extend syntax CSharp.Expressions.AdditionalPatternConstantContinuation
+ {
+  | UnsignedRightShiftPatternContinuation = UnsignedRightShiftOp
+ }
+
+ extend syntax CSharp.Declarations.UnsignedRightShiftOverload
+ {
+  | UnsignedRightShiftOverloadOperator = UnsignedRightShiftOp
+ }
+}

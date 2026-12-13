@@ -1,0 +1,16 @@
+syntax module CSharp.WithExpressions
+{
+ syntax WithKeyword = "with" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ syntax WithMemberInitializer = Name:CSharp.Lexical.Identifier "=" Value:CSharp.Expressions.Expression;
+ syntax WithMemberList = Items:(WithMemberInitializer; ",")+ Trailing:","?;
+ extensible syntax WithInitializerExtension { }
+ syntax WithInitializer = "{" ReferenceMembers:WithInitializerExtension? Members:WithMemberList? "}";
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | WithExpression = Receiver:CSharp.Expressions.Expression Keyword:WithKeyword
+    Initializer:with(CSharp.Expressions.BeforeSwitchArmArrow = false)
+      with(CSharp.Expressions.InRelationalPatternOperand = false) WithInitializer
+    precedence 163 left
+ }
+}

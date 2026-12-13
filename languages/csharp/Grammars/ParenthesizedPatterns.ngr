@@ -1,0 +1,16 @@
+syntax module CSharp.ParenthesizedPatterns
+{
+ syntax NonConstantPattern = CSharp.PatternMatching.LogicalPatternStart / CSharp.RecursivePatterns.DiscardSubpattern /
+   CSharp.RecursivePatterns.DesignationFreePatternStart / CSharp.PatternMatching.RecursivePatternStart /
+   CSharp.PatternMatching.BindingPattern;
+
+ // A trailing property clause or designation belongs to a positional pattern.
+ syntax ParenthesizedPattern = !CSharp.RecursivePatterns.CastPatternPrefix "("
+   Value:with(CSharp.RecursivePatterns.InCasePattern = false) with(CSharp.RecursivePatterns.AfterIs = false) NonConstantPattern
+   ")" !("{" / CSharp.RecursivePatterns.PatternDesignation);
+
+ extend syntax CSharp.PatternMatching.RecursivePatternStart
+ {
+  | transparent ParenthesizedPatternCandidate = Value:ParenthesizedPattern
+ }
+}

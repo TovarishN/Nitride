@@ -1,11 +1,12 @@
 syntax module CSharp.AnonymousMethods
 {
  extensible syntax AsyncMarker {}
- syntax AnonymousParameter = Mode:(!CSharp.Lexical.Identifier ("ref" / "out"))? Type:CSharp.NamesTypes.TypeReference Name:CSharp.Lexical.Identifier;
+ extensible syntax AnonymousAsyncKeyword {}
+ syntax AnonymousParameter = Scope:CSharp.Attributes.ScopedAnnotation? Mode:(CSharp.Attributes.InputParameterMode / (!CSharp.Lexical.Identifier ("ref" / "out")))? Type:CSharp.NamesTypes.TypeReference Name:CSharp.Lexical.Identifier;
  syntax AnonymousParameters = "(" Items:(AnonymousParameter; ",")* ")";
  extend syntax CSharp.Expressions.Expression
  {
-  | AnonymousMethodExpression = (&CSharp.AnonymousMethods.AsyncMarker with(CSharp.Core.Await = true) (Async:AsyncMarker? "delegate" Parameters:AnonymousParameters? Body:CSharp.Statements.Block)) / (!CSharp.AnonymousMethods.AsyncMarker (Async:AsyncMarker? "delegate" Parameters:AnonymousParameters? Body:CSharp.Statements.Block))
+  | AnonymousMethodExpression = (&CSharp.AnonymousMethods.AsyncMarker with(CSharp.Core.Await = true) (Async:AsyncMarker? "delegate" Parameters:AnonymousParameters? Body:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) with(CSharp.Expressions.ForceConditionalElementAccess = false) CSharp.Statements.Block)) / (!CSharp.AnonymousMethods.AsyncMarker (Async:AsyncMarker? "delegate" Parameters:AnonymousParameters? Body:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) with(CSharp.Expressions.ForceConditionalElementAccess = false) CSharp.Statements.Block))
  }
  extend syntax CSharp.Expressions.AdditionalCastFollower { | AnonymousCastFollower = "delegate" }
 }

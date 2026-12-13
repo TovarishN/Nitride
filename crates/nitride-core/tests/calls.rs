@@ -40,7 +40,8 @@ fn language(builtins: &'static [Builtin<'static>]) -> &'static Language<'static>
                     transparent: false,
                     alias: false,
                     owner: None,
-                    origin: None,
+                    reads: 0,
+                    operand_arms: false,
                     action: Action::Call {
                         kinds: &["function"],
                         field: "Name",
@@ -58,7 +59,8 @@ fn language(builtins: &'static [Builtin<'static>]) -> &'static Language<'static>
                     transparent: false,
                     alias: false,
                     owner: None,
-                    origin: None,
+                    reads: 0,
+                    operand_arms: false,
                     action: Action::None,
                 },
             ]

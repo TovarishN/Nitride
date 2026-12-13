@@ -1,0 +1,17 @@
+syntax module CSharp.CheckedOperators
+{
+ token CheckedKeyword = "checked" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token CheckedOperatorToken = "++" / "--" / "+" / "-" / "*" / "/";
+
+ syntax CheckedOperatorDeclaration = Return:CSharp.NamesTypes.TypeReference "operator"
+   Checked:CheckedKeyword Operator:CheckedOperatorToken Parameters:CSharp.Attributes.ParameterList
+   Body:CSharp.Declarations.MethodBody;
+ syntax CheckedConversionDeclaration = Mode:"explicit" "operator" Checked:CheckedKeyword Type:CSharp.NamesTypes.TypeReference
+   Parameters:CSharp.Attributes.ParameterList Body:CSharp.Declarations.MethodBody;
+
+ extend syntax CSharp.Declarations.MemberDeclarationExtension
+ {
+  | transparent CheckedOperatorMember = Value:CheckedOperatorDeclaration
+  | transparent CheckedConversionMember = Value:CheckedConversionDeclaration
+ }
+}

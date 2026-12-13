@@ -89,10 +89,7 @@ impl SymbolIndex {
     pub fn with_operations(mut self, tree: &SyntaxTree<'_>, language: &Language<'_>) -> Self {
         for (id, node) in tree.nodes.iter().enumerate() {
             let rule = |r: u16| language.rules.get(r as usize).map(|r| &r.action);
-            let action = match rule(node.rule) {
-                Some(Action::None) | None => rule(language.node_rule(node.rule)),
-                action => action,
-            };
+            let action = rule(node.rule);
             let operations = |ids: &[u16]| -> Vec<String> {
                 ids.iter()
                     .filter_map(|&i| language.operations.get(i as usize).map(|o| o.id.to_owned()))
@@ -102,7 +99,7 @@ impl SymbolIndex {
                 Some(Action::Operation { id, .. }) => (operations(&[*id]), false),
                 Some(Action::Overload { candidates, .. }) => (operations(candidates), false),
                 Some(Action::Rewrite { helper, .. }) => {
-                    let rule = language.rules.get(language.node_rule(node.rule) as usize);
+                    let rule = language.rules.get(node.rule as usize);
                     let ids = language
                         .helpers
                         .get(*helper as usize)

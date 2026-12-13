@@ -523,11 +523,8 @@ impl Builder {
                 Node::Call(p, args) if p == "Some" && args.len() == 1 => Some(int(&args[0])?),
                 other => return Err(format!("generated table: bad owner {other:?}")),
             },
-            origin: match f.get("origin")? {
-                Node::Path(p) if p == "None" => None,
-                Node::Call(p, args) if p == "Some" && args.len() == 1 => Some(int(&args[0])?),
-                other => return Err(format!("generated table: bad origin {other:?}")),
-            },
+            reads: int(f.get("reads")?)?,
+            operand_arms: boolean(f.get("operand_arms")?)?,
             action: self.action(f.get("action")?)?,
         })
     }
@@ -548,6 +545,7 @@ impl Builder {
                 ("Class", [r]) => Expr::Class(self.ranges(r)?),
                 ("NotClass", [r]) => Expr::NotClass(self.ranges(r)?),
                 ("Ref", [id]) => Expr::Ref(int(id)?),
+                ("Context", [flag]) => Expr::Context(int(flag)?),
                 ("Sequence", [items]) => Expr::Sequence(self.slice(items, Self::expr)?),
                 ("Choice", [items]) => Expr::Choice(self.slice(items, Self::expr)?),
                 ("Label", [label, inner]) => {
@@ -560,6 +558,11 @@ impl Builder {
                 match tail(p) {
                     "Predicate" => Expr::Predicate {
                         positive: boolean(f.get("positive")?)?,
+                        inner: self.reference(f.get("inner")?, Self::expr)?,
+                    },
+                    "Scope" => Expr::Scope {
+                        flag: int(f.get("flag")?)?,
+                        value: boolean(f.get("value")?)?,
                         inner: self.reference(f.get("inner")?, Self::expr)?,
                     },
                     "Repeat" => Expr::Repeat {

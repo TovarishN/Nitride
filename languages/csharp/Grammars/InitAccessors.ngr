@@ -1,0 +1,8 @@
+syntax module CSharp.InitAccessors
+{
+ token InitKeyword = "init" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ extend syntax CSharp.Declarations.AdditionalAccessorKeyword
+ {
+  | InitAccessorKeyword = Keyword:InitKeyword
+ }
+}

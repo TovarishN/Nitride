@@ -1,0 +1,8 @@
+syntax module CSharp.LabeledLoopControl
+{
+ extend syntax CSharp.Statements.EmbeddedStatement
+ {
+  | LabeledBreakStatement = !CSharp.Lexical.Identifier "break" Label:CSharp.Lexical.Identifier ";"
+  | LabeledContinueStatement = !CSharp.Lexical.Identifier "continue" Label:CSharp.Lexical.Identifier ";"
+ }
+}

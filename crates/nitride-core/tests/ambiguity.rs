@@ -17,7 +17,8 @@ fn rule(
         transparent: false,
         alias: false,
         owner,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     }
 }

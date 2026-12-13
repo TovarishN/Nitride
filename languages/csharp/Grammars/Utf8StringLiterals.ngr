@@ -1,0 +1,12 @@
+syntax module CSharp.Utf8StringLiterals
+{
+ token Suffix = ['u' 'U'] "8";
+ token Utf8RegularString = CSharp.Lexical.RegularString Suffix;
+ token Utf8VerbatimString = CSharp.Lexical.VerbatimString Suffix;
+ syntax Utf8LiteralToken = Utf8RegularString / Utf8VerbatimString;
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | Utf8StringExpression = Value:Utf8LiteralToken
+ }
+}

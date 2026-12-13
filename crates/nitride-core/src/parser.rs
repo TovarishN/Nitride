@@ -258,6 +258,12 @@ struct Parser<'g, 'a> {
     // Template mode only: `$Name` stands for one node of the hole's category.
     holes: &'a [&'a Hole<'a>],
     in_token: u32,
+    /// The parse context flags in effect (bit `i` is flag `i`).
+    context: u64,
+    /// While the current rule's body runs: it is a shared context choice
+    /// (`Rule::operand_arms`), so its operand passes through choices and
+    /// final sequence items.
+    operand_arms: bool,
     work_budget: u64,
     // Extension-point results by (point, position, minimum precedence).
     // Alternatives sharing a prefix reparse the same operand; replaying the
@@ -273,7 +279,7 @@ struct Parser<'g, 'a> {
 /// Memoized subtrees live in shared arenas, so entries allocate nothing.
 #[derive(Default)]
 struct MemoGeneration {
-    entries: std::collections::HashMap<(u16, u32, u32), Memo>,
+    entries: std::collections::HashMap<(u16, u32, u32, u64), Memo>,
     nodes: Vec<Node>,
     edges: Vec<Edge>,
 }
@@ -322,6 +328,8 @@ impl<'g, 'a> Parser<'g, 'a> {
             labels: vec![""],
             label_ids: Default::default(),
             in_token: 0,
+            context: 0,
+            operand_arms: false,
             work_budget: limits
                 .work
                 .max((source.len() as u64).saturating_mul(limits.parser_work_per_byte)),
@@ -346,7 +354,8 @@ pub(crate) struct ProbeHit {
 /// uses original-source offsets; probes never edit or synthesize token text.
 pub(crate) struct StrictProbe<'g, 'a> {
     parser: Parser<'g, 'a>,
-    cache: std::collections::HashMap<(u16, usize, u32), Option<ProbeHit>>,
+    /// Probe results by rule, position, power and masked parse context.
+    cache: std::collections::HashMap<(u16, usize, u32, u64), Option<ProbeHit>>,
     committed_nodes: usize,
     committed_edges: usize,
 }
@@ -369,8 +378,16 @@ impl<'g, 'a> StrictProbe<'g, 'a> {
             committed_edges: 0,
         }
     }
-    pub fn rule(&mut self, id: u16, at: usize, power: u32) -> Result<Option<ProbeHit>, Diagnostic> {
-        if let Some(hit) = self.cache.get(&(id, at, power)) {
+    pub fn rule(
+        &mut self,
+        id: u16,
+        at: usize,
+        power: u32,
+        context: u64,
+    ) -> Result<Option<ProbeHit>, Diagnostic> {
+        self.parser.context = context;
+        let context = self.parser.language.context_key(id, context);
+        if let Some(hit) = self.cache.get(&(id, at, power, context)) {
             return Ok(*hit);
         }
         self.parser.position = at;
@@ -381,10 +398,16 @@ impl<'g, 'a> StrictProbe<'g, 'a> {
             end: self.parser.position,
             furthest: self.parser.furthest,
         });
-        self.cache.insert((id, at, power), hit);
+        self.cache.insert((id, at, power, context), hit);
         Ok(hit)
     }
-    pub fn predicate(&mut self, expr: &'g Expr<'g>, at: usize) -> Result<bool, Diagnostic> {
+    pub fn predicate(
+        &mut self,
+        expr: &'g Expr<'g>,
+        at: usize,
+        context: u64,
+    ) -> Result<bool, Diagnostic> {
+        self.parser.context = context;
         self.parser.position = at;
         let mark = self.parser.mark();
         let mut out = Vec::new();
@@ -436,7 +459,7 @@ impl<'g, 'a> StrictProbe<'g, 'a> {
         self.parser.edges.truncate(self.committed_edges);
         self.parser.nodes.extend(nodes);
         self.parser.edges.extend(edges);
-        self.cache.retain(|(_, at, _), hit| {
+        self.cache.retain(|(_, at, _, _), hit| {
             if *at < keep_from {
                 return false;
             }
@@ -690,7 +713,7 @@ impl<'g> Parser<'g, '_> {
         }
         let id = self.nodes.len() as u32;
         let node = Node {
-            rule: self.language.node_rule(rule),
+            rule: rule,
             span: [start as u32, self.position as u32],
             first_child: self.edges.len() as u32,
             child_count: children.len() as u32,
@@ -717,6 +740,18 @@ impl<'g> Parser<'g, '_> {
         .then_some(end + 1)
     }
     fn rule(&mut self, id: u16, minimum: u32, depth: u32) -> Result<Option<u32>, Diagnostic> {
+        // A rule's body decides for itself whether operands pass through arms.
+        let saved = std::mem::replace(&mut self.operand_arms, false);
+        let result = self.rule_entered(id, minimum, depth);
+        self.operand_arms = saved;
+        result
+    }
+    fn rule_entered(
+        &mut self,
+        id: u16,
+        minimum: u32,
+        depth: u32,
+    ) -> Result<Option<u32>, Diagnostic> {
         let lexical = self
             .language
             .rules
@@ -773,7 +808,19 @@ impl<'g> Parser<'g, '_> {
         let lexical_failure_base = self.furthest;
         // Only a direct final reference to the extensible point is an operand.
         // Enclosed expressions start a fresh precedence context, as in Nitrogen.
-        let matched = if rule.owner.is_some() {
+        let matched = if rule.operand_arms {
+            self.operand_arms = true;
+            let matched = self.expression(
+                &rule.expr,
+                rule.lexical,
+                rule.owner,
+                minimum,
+                depth + 1,
+                &mut children,
+            );
+            self.operand_arms = false;
+            matched?
+        } else if rule.owner.is_some() {
             let parts = match &rule.expr {
                 Expr::Sequence(parts) => *parts,
                 expr => std::slice::from_ref(expr),
@@ -844,7 +891,12 @@ impl<'g> Parser<'g, '_> {
         minimum: u32,
         depth: u32,
     ) -> Result<Option<u32>, Diagnostic> {
-        let key = (point, self.position as u32, minimum);
+        let key = (
+            point,
+            self.position as u32,
+            minimum,
+            self.language.context_key(point, self.context),
+        );
         let found = (0..2).find_map(|g| self.memo[g].entries.get(&key).map(|e| (g, e)));
         if let Some((generation, entry)) = found {
             return match entry {
@@ -1073,6 +1125,18 @@ impl<'g> Parser<'g, '_> {
                     false
                 }
             }
+            Expr::Context(flag) => self.context & (1 << flag) != 0,
+            Expr::Scope { flag, value, inner } => {
+                let saved = self.context;
+                if *value {
+                    self.context |= 1 << flag;
+                } else {
+                    self.context &= !(1 << flag);
+                }
+                let matched = self.expression(inner, lexical, owner, power, depth + 1, out);
+                self.context = saved;
+                matched?
+            }
             Expr::Predicate { positive, inner } => {
                 let mark = self.mark();
                 let furthest = self.furthest;
@@ -1146,8 +1210,13 @@ impl<'g> Parser<'g, '_> {
             }
             Expr::Sequence(parts) => {
                 let mut matched = true;
-                for part in *parts {
-                    if !self.expression(part, lexical, None, 0, depth + 1, out)? {
+                for (index, part) in parts.iter().enumerate() {
+                    let (owner, power) = if self.operand_arms && index + 1 == parts.len() {
+                        (owner, power)
+                    } else {
+                        (None, 0)
+                    };
+                    if !self.expression(part, lexical, owner, power, depth + 1, out)? {
                         matched = false;
                         break;
                     }
@@ -1156,10 +1225,15 @@ impl<'g> Parser<'g, '_> {
             }
             Expr::Choice(parts) => {
                 let mut matched = false;
+                let (owner, power) = if self.operand_arms {
+                    (owner, power)
+                } else {
+                    (None, 0)
+                };
                 for part in *parts {
                     let mark = self.mark();
                     let len = out.len();
-                    if self.expression(part, lexical, None, 0, depth + 1, out)? {
+                    if self.expression(part, lexical, owner, power, depth + 1, out)? {
                         matched = true;
                         break;
                     }

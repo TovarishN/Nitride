@@ -1,0 +1,7 @@
+syntax module CSharp.NullableTuples
+{
+ extend syntax CSharp.NullableValues.NullableElementExtension
+ {
+  | NullableTupleElement = Value:CSharp.Tuples.TupleType
+ }
+}

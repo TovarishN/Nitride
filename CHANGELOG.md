@@ -20,8 +20,16 @@ their linked reports.
 The [improvement tracker](docs/project/improvement-tracker.md) maps this work to
 the original review suggestions and records remaining scope.
 
-- Every CSNitrogen C# profile (CSharp1–CSharp14, CSharp7_1–CSharp7_3, CSharp1Safe)
-  as a workspace language, vendored with provenance by `scripts/vendor_csharp.py`;
+- Scoped parse context is carried by the parsers at parse time instead of being
+  specialized into per-context rule copies, which multiplied with independent
+  flags past the rule limit (CSharp9+). Rules record the flags they read; memo,
+  facts, recovery probes and incremental reuse key on them. Nitrogen's shared
+  context choices keep each arm's final operand. [Scoped parse context](docs/guides/scoped-parse-context.md).
+- C# profiles re-vendored from CSNitrogen `46f5fde`, adding CSharp15 and
+  CSharp3NoQueries. CSharp11–CSharp15 do not load yet: their raw string literals
+  use `boundary`, `lexical { … }` blocks and counted delimiter runs.
+- Every CSNitrogen C# profile (CSharp1–CSharp15, CSharp7_1–CSharp7_3, CSharp1Safe,
+  CSharp3NoQueries) as a workspace language, vendored with provenance by `scripts/vendor_csharp.py`;
   separated lists admit any delimiter, and observed trees keep rules that test parse
   context, as Nitrogen does. [C# profiles](languages/csharp/README.md).
 - Tied extensible alternatives no longer fail the parse: as in Nitrogen, they are

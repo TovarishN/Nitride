@@ -11,7 +11,8 @@ fn rule<'a>(name: &'a str, lexical: bool, expr: Expr<'a>) -> Rule<'a> {
         transparent: false,
         alias: false,
         owner: None,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     }
 }

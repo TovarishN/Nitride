@@ -1,0 +1,10 @@
+syntax module CSharp.AllowsRefStruct
+{
+ token AllowsKeyword = "allows" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token StructKeyword = "struct" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ extend syntax CSharp.Generics.ConstraintExtension
+ {
+  | AllowsRefStructConstraint = Allows:AllowsKeyword Ref:CSharp.RefReturns.RefKeyword Struct:StructKeyword
+ }
+}

@@ -15,6 +15,7 @@ workspace
   include languages/csharp/CSharp1;
   include languages/csharp/CSharp2;
   include languages/csharp/CSharp3;
+  include languages/csharp/CSharp3NoQueries;
   include languages/csharp/CSharp4;
   include languages/csharp/CSharp5;
   include languages/csharp/CSharp6;
@@ -26,6 +27,7 @@ workspace
   include languages/csharp/CSharp12;
   include languages/csharp/CSharp13;
   include languages/csharp/CSharp14;
+  include languages/csharp/CSharp15;
   include languages/csharp/CSharp7_1;
   include languages/csharp/CSharp7_2;
   include languages/csharp/CSharp7_3;

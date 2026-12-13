@@ -1,0 +1,9 @@
+syntax module CSharp.AwaitForeachDeconstruction
+{
+ extend syntax CSharp.Statements.EmbeddedStatement
+ {
+  | AwaitDeconstructingForeachStatement = context(CSharp.Core.Await) Await:CSharp.AwaitExpressions.AwaitKeyword
+    "foreach" "(" Target:CSharp.Deconstruction.ForeachDeconstructionTarget "in"
+    Source:CSharp.Expressions.Expression ")" Body:CSharp.Statements.EmbeddedStatement
+ }
+}

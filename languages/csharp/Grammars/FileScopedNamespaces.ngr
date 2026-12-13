@@ -1,0 +1,12 @@
+syntax module CSharp.FileScopedNamespaces
+{
+ syntax FileScopedNamespaceDeclaration = "namespace" Name:CSharp.NamesTypes.QualifiedName Terminator:";"
+   ExternAliases:CSharp.CompilationUnits.ExternalAliasDirectives?
+   Usings:CSharp.CompilationUnits.UsingDirectiveItem*
+   Members:CSharp.Declarations.TypeDeclaration*;
+
+ extend syntax CSharp.CompilationUnits.NamespaceMember
+ {
+  | FileScopedNamespaceMember = context(CSharp.CompilationUnits.FileMembers) Declaration:FileScopedNamespaceDeclaration
+ }
+}

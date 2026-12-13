@@ -1,0 +1,16 @@
+syntax module CSharp.MixedDeconstruction
+{
+ syntax MixedAssignmentElement = Value:CSharp.Expressions.Expression;
+ // A postfix suffix on var(...) can make it an ordinary assignment target.
+ syntax MixedDeclaringElement = (CSharp.Deconstruction.DeclaredElement / MixedDeconstructionTuple) &("," / ")");
+ syntax MixedDeconstructionElement = MixedDeclaringElement / MixedAssignmentElement;
+ // At least one declaration distinguishes this tuple from an ordinary assignment target.
+ syntax MixedDeconstructionTuple = "("
+   &((!MixedDeclaringElement MixedAssignmentElement ",")* MixedDeclaringElement)
+   &(MixedDeconstructionElement ",") Items:(MixedDeconstructionElement; ",")+ ")";
+
+ extend syntax CSharp.Deconstruction.DeclarationTargetExtension
+ {
+  | MixedDeclarationTarget = context(CSharp.Deconstruction.AllowMixedDeclarationTarget) Tuple:MixedDeconstructionTuple
+ }
+}

@@ -1,12 +1,19 @@
 # C# profiles
 
 Every named C# profile of [CSNitrogen](https://github.com/TovarishN/CSNitrogen),
-vendored as Nitride projects: `CSharp1` through `CSharp14`, `CSharp7_1` through
-`CSharp7_3`, and `CSharp1Safe` (CSharp1 without `unsafe`). Each folder holds one
+vendored as Nitride projects: `CSharp1` through `CSharp15`, `CSharp7_1` through
+`CSharp7_3`, `CSharp1Safe` (CSharp1 without `unsafe`) and `CSharp3NoQueries`
+(CSharp3 without query expressions). Each folder holds one
 `.nproj` over the shared modules in [Grammars](Grammars), in CSNitrogen's order,
 from `CSharp.CompilationUnits.CompilationUnit`. The extension is the profile name
-in lower case (`.csharp1` … `.csharp14`, `.csharp7_1`, `.csharp1safe`), so
-ordinary `.cs` files are not claimed.
+in lower case (`.csharp1` … `.csharp15`, `.csharp7_1`, `.csharp1safe`,
+`.csharp3noqueries`), so ordinary `.cs` files are not claimed.
+
+`CSharp11` through `CSharp15` do not load yet. Their `RawStringLiterals` module
+uses Nitrogen constructs Nitride does not implement: a `boundary` bound to a
+CSNitrogen host function, `lexical { fragment … match … }` blocks with
+`capture`/`run` delimiter counting, and `text`, `bounded`, `parse` and `spaced`.
+Preparing those profiles reports the first unsupported construct.
 
 ```sh
 ./target/release/nitride parse languages/csharp/CSharp6/CSharp6.nproj file.cs

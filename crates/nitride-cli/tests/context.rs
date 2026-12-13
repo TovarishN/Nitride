@@ -32,12 +32,7 @@ fn generated_parses_match_the_interpreter() {
     let selected = |name: &str| shape(&flat).iter().filter(|(n, _)| *n == name).count();
     assert_eq!(selected("Context.Enabled"), 7);
     assert_eq!(selected("Context.Disabled"), 4);
-    assert!(LANGUAGE.rules.iter().any(|r| r.origin.is_some()));
-    assert!(
-        flat.nodes
-            .iter()
-            .all(|n| LANGUAGE.rules[n.rule as usize].origin.is_none())
-    );
+    assert!(LANGUAGE.rules.iter().any(|r| r.reads != 0));
 }
 
 #[test]

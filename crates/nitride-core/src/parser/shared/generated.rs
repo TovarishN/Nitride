@@ -102,6 +102,27 @@ impl<'p, 's, 'g> SyntaxContext<'p, 's, 'g> {
             Ok(false)
         }
     }
+    /// `context(Flag)`: whether the flag with bit index `flag` is set.
+    #[inline]
+    pub fn context(&self, flag: u8) -> bool {
+        self.parser.context & (1 << flag) != 0
+    }
+    /// Enters `with(Flag = value)`; returns the context to restore.
+    #[inline]
+    pub fn enter_scope(&mut self, flag: u8, value: bool) -> u64 {
+        let saved = self.parser.context;
+        if value {
+            self.parser.context |= 1 << flag;
+        } else {
+            self.parser.context &= !(1 << flag);
+        }
+        saved
+    }
+    /// Leaves a scope entered by `enter_scope`.
+    #[inline]
+    pub fn leave_scope(&mut self, saved: u64) {
+        self.parser.context = saved;
+    }
     #[inline]
     pub fn reference(&mut self, id: u16, minimum: u32, depth: u32) -> Result<bool, Diagnostic> {
         self.parser.trivia()?;
@@ -328,7 +349,8 @@ mod tests {
             transparent: false,
             alias: false,
             owner: None,
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         }],
     };

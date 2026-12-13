@@ -1,0 +1,8 @@
+syntax module CSharp.LocalFunctionAttributes
+{
+ extend syntax CSharp.Statements.Statement
+ {
+  | AttributedLocalFunctionStatement = !(context(CSharp.Statements.TopLevelStatement) with(CSharp.Statements.TopLevelStatement = false) CSharp.Declarations.ContextualTypeDeclarationStart)
+    Attributes:CSharp.Attributes.AttributeSection+ Value:with(CSharp.Statements.TopLevelStatement = false) CSharp.LocalFunctions.LocalFunctionDeclaration
+ }
+}

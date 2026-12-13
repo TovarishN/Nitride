@@ -1,0 +1,9 @@
+syntax module CSharp.RawUtf8StringLiterals
+{
+ extend syntax CSharp.Expressions.Expression
+ {
+  | Utf8RawStringExpression = lexical {
+     match Value:parse(CSharp.RawStringLiterals.RawPlain) Suffix:CSharp.Utf8StringLiterals.Suffix;
+  }
+ }
+}

@@ -1,0 +1,14 @@
+syntax module CSharp.NamedParamsTypes
+{
+ token ParamsKeyword = "params" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ // Preserve the existing type node while leaving name resolution to the compiler.
+ syntax NamedParamsHead = CSharp.NamesTypes.TypeNamePrefix? CSharp.NamesTypes.QualifiedName
+   CSharp.NamesTypes.TypeNameSuffix? ("?" !"?")? CSharp.Lexical.Identifier;
+
+ extend syntax CSharp.Attributes.AdditionalParameterArray
+ {
+  | NamedParamsParameter = Attributes:CSharp.Attributes.AttributeSection* Keyword:ParamsKeyword
+    &NamedParamsHead Type:CSharp.NamesTypes.TypeBase Name:CSharp.Lexical.Identifier
+ }
+}

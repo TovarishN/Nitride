@@ -1,0 +1,75 @@
+syntax module CSharp.RecursivePatterns
+{
+ context InCasePattern;
+ context AfterIs;
+ context AllowExtendedPropertyName;
+ token NameofSpelling = "nameof" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ syntax PropertyName = !ExtendedPropertyHeadExclusion Name:CSharp.Lexical.Identifier Tail:PropertyNameTail? ":" !":";
+ syntax PatternDesignation = !(context(InCasePattern) CSharp.PatternMatching.WhenKeyword)
+   !CSharp.PatternMatching.PatternDesignationExclusion Value:CSharp.PatternMatching.PatternDesignation;
+ syntax RecursiveDesignation = TupleDesignation / CSharp.PatternMatching.PatternDesignation;
+ syntax TupleDesignation = "(" Items:(RecursiveDesignation; ",")* ")";
+ syntax VarTuplePattern = Keyword:CSharp.PatternMatching.VarKeyword Designation:TupleDesignation;
+
+ syntax ConstantSubpattern = Value:CSharp.Expressions.Expression;
+ syntax DiscardSubpattern = Value:CSharp.PatternMatching.PatternDiscard;
+ extensible syntax DesignationFreePatternStart { }
+ syntax Pattern = CSharp.PatternMatching.LogicalPatternStart / DiscardSubpattern / DesignationFreePatternStart /
+   CSharp.PatternMatching.RecursivePatternStart /
+   CSharp.PatternMatching.BindingPattern / ConstantSubpattern;
+ syntax PropertySubpattern = Name:with(AllowExtendedPropertyName = true) PropertyName Value:with(InCasePattern = false) with(AfterIs = false) Pattern;
+ syntax PropertySubpatterns = Items:(PropertySubpattern; ",")+ ","?;
+ syntax PropertyClause = "{" Entries:PropertySubpatterns? "}";
+ extensible syntax RecursiveTypeExclusion { }
+ syntax PatternType = !CSharp.PatternMatching.PatternDiscard !RecursiveTypeExclusion
+   Value:CSharp.NamesTypes.TypeReference &("{" / "(");
+ syntax PropertyPattern = Type:PatternType? Members:PropertyClause Designation:PatternDesignation?;
+
+ syntax PositionalSubpattern = Name:PropertyName? Value:with(InCasePattern = false) with(AfterIs = false) Pattern;
+ syntax PositionalClause = "(" Items:(PositionalSubpattern; ",")* ")";
+ // A lone unnamed pattern in parentheses belongs to the constant grammar
+ // unless a type, property clause or designation disambiguates it.
+ syntax PositionalStart = CSharp.NamesTypes.TypeReference "(" /
+   "(" (")" / PropertyName / (PositionalSubpattern ",") / (PositionalSubpattern ")" ("{" / PatternDesignation)));
+ extensible syntax CastPatternExclusion { }
+ syntax CastPatternPrefix = CSharp.Expressions.CastHead !CastPatternExclusion &with(AfterIs = false) CSharp.Expressions.Expression;
+ // Bare element types can make a cast or tuple-array type look like a positional pattern.
+ syntax PositionalPattern = !(&("(" DesignationFreePatternStart ")") CastPatternPrefix)
+   !(CSharp.Tuples.TupleType CSharp.Tuples.TupleCreationNullableMark? CSharp.NamesTypes.ArrayRank)
+   !((NameofSpelling / CSharp.PatternMatching.VarKeyword /
+   CSharp.PatternMatching.PatternDiscard) "(") &PositionalStart Type:PatternType?
+   Positions:PositionalClause Members:PropertyClause? Designation:PatternDesignation?;
+ syntax RecursivePattern = VarTuplePattern / PropertyPattern / PositionalPattern;
+
+ extend syntax CSharp.PatternMatching.RecursivePatternStart
+ {
+  | transparent RecursivePatternCandidate = Value:RecursivePattern
+ }
+ extend syntax CSharp.PatternMatching.RecursiveSwitchPatternStart
+ {
+  | RecursiveSwitchPatternCandidate = Value:with(InCasePattern = true) CSharp.PatternMatching.RecursivePatternStart
+ }
+ extend syntax CSharp.Expressions.IsPatternStart
+ {
+  | RecursiveIsPatternStart = Value:CSharp.PatternMatching.RecursivePatternStart
+ }
+ extend syntax CSharp.Expressions.Expression
+ {
+  | IsRecursivePatternExpression = Value:CSharp.Expressions.Expression !context(CSharp.Expressions.InRelationalPatternOperand) "is"
+    Pattern:with(AfterIs = true) CSharp.PatternMatching.RecursivePatternStart precedence 130 left
+ }
+ extend syntax CSharp.Statements.SwitchLabelExtension
+ {
+  | RecursivePatternSwitchLabel = "case" Pattern:with(InCasePattern = true) CSharp.PatternMatching.RecursivePatternStart
+    Guard:CSharp.PatternMatching.WhenClause? ":"
+ }
+
+ syntax TupleSwitchValue = "(" &(CSharp.Tuples.TupleElement ",") Items:(CSharp.Tuples.TupleElement; ",")+ ")";
+ extend syntax CSharp.Statements.EmbeddedStatementExtension
+ {
+  | TupleSwitchStatement = "switch" Value:TupleSwitchValue "{" Sections:CSharp.Statements.SwitchSection* "}"
+ }
+ extensible syntax PropertyNameTail { }
+ extensible syntax ExtendedPropertyHeadExclusion { }
+}

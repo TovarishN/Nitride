@@ -1,0 +1,13 @@
+syntax module CSharp.PartialProperties
+{
+ // Expression-bodied members remain owned by ExpressionBodies.
+ syntax ArrowPropertyOrIndexerHead = CSharp.NamesTypes.ReferenceModifier? CSharp.NamesTypes.TypeReference
+   (CSharp.Declarations.IndexerName CSharp.Attributes.IndexerParameterList /
+    CSharp.NamesTypes.TypeNamePrefix? CSharp.NamesTypes.QualifiedName CSharp.Declarations.MemberNameSuffix?) "=>";
+
+ extend syntax CSharp.Declarations.Modifier
+ {
+  | PartialPropertyModifier = CSharp.Lexical.ContextualPartial
+    &(ArrowPropertyOrIndexerHead / CSharp.Declarations.PropertyDeclaration / CSharp.Declarations.IndexerDeclaration)
+ }
+}

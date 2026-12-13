@@ -7,6 +7,6 @@ syntax module CSharp.AnonymousTypes
  syntax AnonymousInitializer = "{" Members:AnonymousMemberList? "}";
  extend syntax CSharp.Expressions.Expression
  {
-  | AnonymousObjectExpression = "new" Initializer:AnonymousInitializer
+  | AnonymousObjectExpression = "new" Initializer:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) AnonymousInitializer
  }
 }

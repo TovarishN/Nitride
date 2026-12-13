@@ -1,0 +1,8 @@
+syntax module CSharp.RecordKinds
+{
+ extend syntax CSharp.RecordDeclarations.ExplicitRecordKind
+ {
+  | RecordClassKind = !CSharp.Lexical.Identifier "class"
+  | RecordStructKind = !CSharp.Lexical.Identifier "struct"
+ }
+}

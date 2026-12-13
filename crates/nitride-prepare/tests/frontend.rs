@@ -297,7 +297,7 @@ fn vendored_csharp_profiles_match_provenance() {
         );
     }
     let profiles = provenance["profiles"].as_object().unwrap();
-    assert_eq!(profiles.len(), 18);
+    assert_eq!(profiles.len(), 20);
     for (name, profile) in profiles {
         let path = directory.join(name).join(format!("{name}.nproj"));
         let source = Source {

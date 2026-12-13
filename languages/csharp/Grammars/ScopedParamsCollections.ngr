@@ -1,0 +1,15 @@
+syntax module CSharp.ScopedParamsCollections
+{
+ syntax ScopedParamsParameter = Attributes:CSharp.Attributes.AttributeSection*
+   Keyword:CSharp.NamedParamsTypes.ParamsKeyword Scope:CSharp.Attributes.ScopedAnnotation
+   &CSharp.NamedParamsTypes.NamedParamsHead Type:CSharp.NamesTypes.TypeBase Name:CSharp.Lexical.Identifier;
+
+ extend syntax CSharp.Attributes.AdditionalParameterArray
+ {
+  | transparent ScopedCollectionParameter = Value:ScopedParamsParameter
+ }
+ extend syntax CSharp.LambdaOptionalParameters.AdditionalLambdaParams
+ {
+  | ScopedLambdaParamsParameter = Value:ScopedParamsParameter &")"
+ }
+}

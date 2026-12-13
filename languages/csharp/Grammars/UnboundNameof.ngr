@@ -1,0 +1,17 @@
+syntax module CSharp.UnboundNameof
+{
+ // The identifier immediately after an alias qualifier keeps the usual type-argument rules.
+ syntax UnboundTarget = !CSharp.Expressions.PrimaryNameExclusion Generic:CSharp.Generics.UnboundPart;
+ syntax UnboundDottedPart = "." Generic:CSharp.Generics.UnboundPart;
+ syntax NameofTarget = UnboundTarget / CSharp.NameofExpressions.NamedEntityTarget;
+ syntax NameofPart = UnboundDottedPart / CSharp.NameofExpressions.NamedEntityPart;
+ // Require an omitted argument list so ordinary nameof retains its existing syntax and ambiguity.
+ syntax UnboundNamedEntity = &(UnboundTarget / (CSharp.NameofExpressions.NamedEntityTarget
+     (!UnboundDottedPart CSharp.NameofExpressions.NamedEntityPart)* UnboundDottedPart))
+     Target:NameofTarget Parts:NameofPart*;
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | UnboundNameofExpression = Keyword:CSharp.NameofExpressions.NameofKeyword "(" Entity:UnboundNamedEntity ")"
+ }
+}

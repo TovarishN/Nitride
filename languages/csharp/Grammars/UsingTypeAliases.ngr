@@ -1,0 +1,16 @@
+syntax module CSharp.UsingTypeAliases
+{
+ token UsingKeyword = "using" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token StaticKeyword = "static" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token UnsafeKeyword = "unsafe" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ extend syntax CSharp.CompilationUnits.UsingDirectiveItem
+ {
+  // Keep the existing named directive when both forms would accept the alias.
+  | UsingTypeAlias = !CSharp.CompilationUnits.UsingDirective UsingKeyword Unsafe:UnsafeKeyword?
+     Alias:CSharp.Lexical.Identifier "=" Target:CSharp.NamesTypes.TypeReference ";"
+  | UnsafeStaticUsing = UsingKeyword StaticKeyword Unsafe:UnsafeKeyword
+     NamePrefix:CSharp.NamesTypes.TypeNamePrefix? Name:CSharp.NamesTypes.QualifiedName
+     NameExtension:CSharp.NamesTypes.TypeNameSuffix? ";"
+ }
+}

@@ -92,18 +92,59 @@ fn scopes_select_alternatives_and_callers_pass_their_flags_on() {
 }
 
 #[test]
-fn instance_nodes_report_the_original_rule() {
+fn context_is_carried_by_the_parser_not_by_rule_copies() {
     let language = load(GRAMMAR, "GrammarContext.File");
+    let prepared = prepare(GRAMMAR, "GrammarContext.File").unwrap();
+    // One rule per prepared rule: no per-context instances.
+    assert_eq!(
+        language.rules.len(),
+        prepared["rules"].as_array().unwrap().len()
+    );
     let enabled = rule(language, "GrammarContext.Enabled");
     let tree = parse(language, "a x", Limits::default()).unwrap();
     assert!(tree.nodes.iter().any(|n| n.rule == enabled));
-    // Every reported rule is an original; instances only parse.
-    assert!(
-        tree.nodes
-            .iter()
-            .all(|n| language.rules[n.rule as usize].origin.is_none())
+    // Rules record the flags their results depend on; a scope's own flag
+    // is not a dependency of the rule that sets it.
+    let reads = |name: &str| language.rules[rule(language, name) as usize].reads;
+    assert_ne!(reads("GrammarContext.Expr"), 0);
+    assert_eq!(
+        reads("GrammarContext.Expr"),
+        reads("GrammarContext.Enabled")
     );
-    assert!(language.rules.iter().any(|r| r.origin.is_some()));
+    assert_eq!(reads("GrammarContext.Async"), 0);
+    // `Ordinary` calls `Expr` unscoped, so its callers depend on the flag.
+    assert_eq!(reads("GrammarContext.File"), reads("GrammarContext.Expr"));
+}
+
+/// Independent flags multiplied rule instances when context was specialized
+/// away (2^n copies of the rules reading n flags); carried at parse time,
+/// the language keeps its prepared size.
+#[test]
+fn independent_flags_do_not_multiply_rules() {
+    const FLAGS: usize = 24;
+    let mut text = String::from("syntax module T {\n");
+    for i in 0..FLAGS {
+        text += &format!(" context F{i};\n");
+    }
+    // Leaf reads every flag; Start reaches it under every combination.
+    let arms: Vec<String> = (0..FLAGS)
+        .map(|i| format!("(context(F{i}) \"x\")"))
+        .collect();
+    text += &format!(" syntax Leaf = {} / \"y\";\n", arms.join(" / "));
+    text += " syntax Start = Items:Item*;\n";
+    let arms: Vec<String> = (0..FLAGS)
+        .map(|i| {
+            format!(
+                "(\"{}\" Body:with(F{i} = true) Item)",
+                (b'a' + i as u8) as char
+            )
+        })
+        .collect();
+    text += &format!(" syntax Item = {} / Leaf;\n}}\n", arms.join(" / "));
+    let language = load(&text, "T.Start");
+    assert!(language.rules.len() < 16);
+    let tree = parse(language, "a b c x d x y", Limits::default()).unwrap();
+    assert!(tree.nodes.len() > 4);
 }
 
 #[test]
@@ -210,11 +251,6 @@ fn recovery_keeps_context_and_reports_original_rules() {
     );
     assert!(!damaged.diagnostics.is_empty());
     let nodes = &damaged.tree.nodes;
-    assert!(
-        nodes
-            .iter()
-            .all(|n| language.rules[n.rule as usize].origin.is_none())
-    );
     // Whatever the repairs, each selection lies inside the header that set it.
     let within = |inner: &str, outer: &str| {
         let name = |n: &Node| language.rules[n.rule as usize].name;
@@ -267,7 +303,8 @@ fn grammars_without_context_generate_unchanged() {
     let prepared = prepare(text, "T.Start").unwrap();
     assert!(prepared.get("contexts").is_none());
     let generated = nitride_codegen::generate(&prepared.to_string()).unwrap();
-    assert!(!generated.contains("origin:Some"));
+    assert!(!generated.contains("Expr::Context") && !generated.contains("Expr::Scope"));
+    assert!(load(text, "T.Start").rules.iter().all(|r| r.reads == 0));
 }
 
 #[test]

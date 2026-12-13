@@ -3,11 +3,25 @@ syntax module CSharp.Lambdas
  syntax LambdaEmptySignature = "(" ")";
  syntax LambdaSingleSignature = Name:CSharp.Lexical.Identifier;
  syntax LambdaImplicitSignature = "(" Items:(CSharp.Lexical.Identifier; ",")+ ")";
- syntax LambdaExplicitSignature = "(" Items:(CSharp.AnonymousMethods.AnonymousParameter; ",")+ ")";
- syntax LambdaSignature = LambdaEmptySignature / LambdaExplicitSignature / LambdaImplicitSignature / LambdaSingleSignature;
- syntax LambdaBody = CSharp.Statements.Block / CSharp.Expressions.Expression;
+ extensible syntax ExplicitLambdaParameterExclusion { }
+ extensible syntax ExplicitLambdaSignatureExclusion { }
+ syntax LambdaExplicitSignature = "(" !ExplicitLambdaSignatureExclusion Items:(CSharp.AnonymousMethods.AnonymousParameter; ",")+ ")";
+ syntax LambdaSignature = LambdaEmptySignature / LambdaExplicitSignature / LambdaImplicitSignature / AttributedLambdaSignature / LambdaSingleSignature;
+ extensible syntax LambdaAttributes { }
+ extensible syntax LambdaReturnType { }
+ extensible syntax AttributedLambdaSignature { }
+ extensible syntax LambdaBodyExtension { }
+ syntax LambdaBody = with(CSharp.Expressions.ForceConditionalElementAccess = false)
+   (CSharp.Statements.Block / CSharp.Expressions.Expression / LambdaBodyExtension);
  extend syntax CSharp.Expressions.Expression
  {
-  | LambdaExpression = (&CSharp.AnonymousMethods.AsyncMarker with(CSharp.Core.Await = true) (Async:CSharp.AnonymousMethods.AsyncMarker? Parameters:LambdaSignature "=>" Body:LambdaBody)) / (!CSharp.AnonymousMethods.AsyncMarker (Async:CSharp.AnonymousMethods.AsyncMarker? Parameters:LambdaSignature "=>" Body:LambdaBody)) precedence 10 right
+  | LambdaExpression =
+    (!context(CSharp.Expressions.InRelationalPatternOperand) !context(CSharp.Expressions.BeforeSwitchArmArrow)
+      Attributes:LambdaAttributes? &CSharp.AnonymousMethods.AsyncMarker with(CSharp.Core.Await = true)
+      (Async:CSharp.AnonymousMethods.AsyncMarker? Return:LambdaReturnType? Parameters:LambdaSignature "=>" Body:LambdaBody)) /
+    (!context(CSharp.Expressions.InRelationalPatternOperand) !context(CSharp.Expressions.BeforeSwitchArmArrow)
+      Attributes:LambdaAttributes? !CSharp.AnonymousMethods.AsyncMarker
+      (Async:CSharp.AnonymousMethods.AsyncMarker? Return:LambdaReturnType? Parameters:LambdaSignature "=>" Body:LambdaBody))
+    precedence 10 right
  }
 }

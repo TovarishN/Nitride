@@ -1,0 +1,21 @@
+syntax module CSharp.NullConditionalAssignment
+{
+ // The access and its assignment form a postfix operand, while the value is a full expression.
+ syntax MemberBinding = "." Name:CSharp.Lexical.Identifier Arguments:CSharp.NamesTypes.ExpressionTypeArguments?;
+ syntax ElementBinding = "[" Arguments:(CSharp.Expressions.Argument; ",")+ "]";
+ syntax AccessBinding = MemberBinding / ElementBinding;
+ syntax ConditionalBinding = !CSharp.Expressions.ConditionalElementAccessConflict "?" Binding:AccessBinding;
+ syntax InvocationBinding = Arguments:CSharp.Expressions.Arguments;
+ syntax SuppressionBinding = Operator:CSharp.NullForgiving.NullForgivingOperator
+     !CSharp.NullForgiving.NullForgivingOperator !AssignmentOperator;
+ syntax DependentAccess = ConditionalBinding / AccessBinding / InvocationBinding / SuppressionBinding;
+ syntax AssignmentOperator = "??=" / CSharp.UnsignedRightShift.UnsignedRightShiftAssignmentOp / CSharp.Expressions.AssignmentOperator;
+ syntax AssignmentValue = Value:CSharp.Expressions.Expression;
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | ConditionalAccessAssignment = Receiver:CSharp.Expressions.Expression
+      !context(CSharp.Expressions.InRelationalPatternOperand) First:ConditionalBinding Rest:DependentAccess*
+      Operator:AssignmentOperator Value:AssignmentValue precedence 180 left
+ }
+}

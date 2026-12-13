@@ -43,7 +43,8 @@ fn rule(name: &'static str, expr: Expr<'static>, lexical: bool) -> Rule<'static>
         right_associative: false,
         transparent: false,
         alias: false,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     }
 }

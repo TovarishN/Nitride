@@ -1,0 +1,76 @@
+syntax module CSharp.LogicalPatterns
+{
+ token NotKeyword = "not" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token AndKeyword = "and" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token OrKeyword = "or" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token IsKeyword = "is" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token AsKeyword = "as" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ syntax Combinator = AndKeyword / OrKeyword;
+ syntax DesignationFollower = CSharp.RelationalPatterns.RelationalOperator / "{" / "[" /
+   (!"!=" CSharp.Expressions.AfterNamedCast);
+ syntax PatternFollower = DesignationFollower / CSharp.Expressions.PlusOp / CSharp.Expressions.MinusOp;
+ // Consecutive combinator spellings alternate between operator and name candidates.
+ syntax BinaryCastContinuation = Combinator (Combinator Combinator)*
+   ((!Combinator PatternFollower) / (Combinator !Combinator !PatternFollower));
+
+ syntax ConstantInContext = (&(CSharp.Expressions.CastHead BinaryCastContinuation)
+   with(CSharp.Expressions.PreferPatternGrouping = true) CSharp.RecursivePatterns.ConstantSubpattern) /
+   CSharp.RecursivePatterns.ConstantSubpattern;
+ syntax ConstantOperand = (context(CSharp.RecursivePatterns.AfterIs)
+   with(CSharp.Expressions.InRelationalPatternOperand = true)
+   with(CSharp.RecursivePatterns.AfterIs = false) ConstantInContext) /
+   (!context(CSharp.RecursivePatterns.AfterIs) ConstantInContext);
+ // As in an ordinary is test, ? can belong to the enclosing conditional expression.
+ syntax BindingOperand = !(context(CSharp.RecursivePatterns.AfterIs)
+   (CSharp.Expressions.ConditionalTypeOperand / CSharp.Expressions.AdditionalArrayConditionalPrefix))
+   Value:CSharp.PatternMatching.BindingPattern;
+ syntax ConditionalTypePattern = !(CSharp.TypePatterns.AmbiguousName "?")
+   Type:CSharp.Expressions.ConditionalTypeOperand;
+ syntax LogicalTypePattern = with(CSharp.TypePatterns.IncludeLogicalPatternEnd = true)
+   CSharp.TypePatterns.DesignationFreeTypePattern;
+ syntax TypeOperand = (context(CSharp.RecursivePatterns.AfterIs) (ConditionalTypePattern /
+   with(CSharp.Expressions.TypeOperatorType = true) LogicalTypePattern)) /
+   (!context(CSharp.RecursivePatterns.AfterIs) LogicalTypePattern);
+ extensible syntax AdditionalPrimaryPattern { }
+ syntax Primary = !NotKeyword (CSharp.RecursivePatterns.DiscardSubpattern /
+   CSharp.ParenthesizedPatterns.ParenthesizedPattern / with(CSharp.RecursivePatterns.AfterIs = false) CSharp.RelationalPatterns.RelationalPattern /
+   (!CSharp.RecursivePatterns.CastPatternPrefix CSharp.RecursivePatterns.RecursivePattern) /
+   AdditionalPrimaryPattern / BindingOperand / TypeOperand / ConstantOperand);
+
+ extensible syntax LogicalPattern
+ {
+  | NotPattern = Operator:NotKeyword Operand:LogicalPattern precedence 30
+  | IncompleteNotPattern = Operator:NotKeyword !(NotKeyword / Primary)
+  | transparent PrimaryOperand = Value:Primary
+  | AndPattern = Left:LogicalPattern Operator:AndKeyword Right:LogicalPattern precedence 20 left
+  | OrPattern = Left:LogicalPattern Operator:OrKeyword Right:LogicalPattern precedence 10 left
+ }
+
+ syntax CompoundPattern = &(NotKeyword / (Primary Combinator)) Value:LogicalPattern;
+
+ extend syntax CSharp.PatternMatching.LogicalPatternStart
+ {
+  | transparent LogicalPatternCandidate = Value:CompoundPattern
+ }
+ extend syntax CSharp.PatternMatching.PatternDesignationExclusion
+ {
+  | LogicalOperatorInsteadOfDesignation = Combinator &DesignationFollower
+  | LogicalPatternGuard = context(CSharp.RecursivePatterns.InCasePattern)
+    CSharp.PatternMatching.WhenKeyword
+ }
+ extend syntax CSharp.RecursivePatterns.RecursiveTypeExclusion
+ {
+  | NegationInsteadOfType = Value:NotKeyword
+ }
+ extend syntax CSharp.RecursivePatterns.CastPatternExclusion
+ {
+  | LogicalOperatorAfterGroup = Value:BinaryCastContinuation
+ }
+ extend syntax CSharp.TypePatterns.AdditionalPatternEnd
+ {
+  | LogicalTypeEnd = context(CSharp.TypePatterns.IncludeLogicalPatternEnd)
+    (Combinator / ";" / "]" / "?" / "=" / "!=" / "&" / "^" / "|" /
+     CSharp.RelationalPatterns.RelationalOperator /
+     (context(CSharp.RecursivePatterns.AfterIs) (IsKeyword / AsKeyword)))
+ }
+}

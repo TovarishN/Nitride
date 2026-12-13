@@ -1,0 +1,44 @@
+syntax module CSharp.ScopedDeclarations
+{
+ token ScopedKeyword = "scoped" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ extend syntax CSharp.Attributes.ScopedAnnotation
+ {
+  | ScopedModifier = Keyword:ScopedKeyword
+    &(CSharp.RefReturns.RefKeyword / CSharp.InParameters.InKeyword / CSharp.OutVariables.OutKeyword /
+      (CSharp.NamesTypes.TypeReference CSharp.Lexical.Identifier))
+ }
+
+ syntax ScopedValueDeclaration = Scope:CSharp.Lexical.ScopedLocalKeyword Value:CSharp.Statements.VariableDeclaration;
+ syntax ScopedReferenceDeclaration = Scope:ScopedKeyword Ref:CSharp.NamesTypes.ReferenceModifier
+   Type:CSharp.NamesTypes.TypeReference Locals:(CSharp.RefReturns.RefLocalDeclarator; ",")+;
+
+ extend syntax CSharp.Statements.Statement
+ {
+  | ScopedValueLocalStatement = Declaration:ScopedValueDeclaration ";"
+  | ScopedReferenceLocalStatement = Declaration:ScopedReferenceDeclaration ";"
+ }
+
+ extend syntax CSharp.Statements.ForDeclarationExtension
+ {
+  | ScopedValueForInitializer = &ScopedKeyword Value:ScopedValueDeclaration &";"
+  | ScopedReferenceForInitializer = Value:ScopedReferenceDeclaration &";"
+ }
+
+ extend syntax CSharp.Statements.UsingResourceExtension
+ {
+  | ScopedUsingResource = &(ScopedKeyword CSharp.NamesTypes.TypeReference CSharp.Lexical.Identifier "=")
+    Value:CSharp.UsingDeclarations.UsingResourceDeclaration &")"
+ }
+
+ syntax ScopedReferenceForeach = "foreach" "(" Scope:ScopedKeyword Ref:CSharp.NamesTypes.ReferenceModifier
+   Type:CSharp.NamesTypes.TypeReference Name:CSharp.Lexical.Identifier "in"
+   Source:CSharp.Expressions.Expression ")" Body:CSharp.Statements.EmbeddedStatement;
+
+ extend syntax CSharp.Statements.EmbeddedStatementExtension
+ {
+  | transparent ScopedReferenceForeachStatement = Value:ScopedReferenceForeach
+  | AwaitScopedReferenceForeachStatement = context(CSharp.Core.Await) Await:CSharp.AwaitExpressions.AwaitKeyword
+    Value:ScopedReferenceForeach
+ }
+}

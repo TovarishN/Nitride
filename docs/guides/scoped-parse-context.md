@@ -32,28 +32,34 @@ syntax module ScopedWords
 
 ## Implementation
 
-Context is specialized away when a prepared language is generated
-(`nitride-codegen/src/context.rs`); the parsers have no context state.
+The parsers carry the flags at parse time as a 64-bit set; codegen
+(`nitride-codegen/src/context.rs`) resolves names to bits and records what
+each rule depends on.
 
-- Each rule's dependencies are the flags it reads, transitively, before a scope
-  of its own replaces them. An extensible alternative shares its point's.
-- A rule is instantiated once per environment it is reached in, restricted to
-  its dependencies. The all-false instance keeps the rule's own index, so start
-  rules, quote categories, checks, helpers and patterns are unchanged. Other
-  instances are appended clones with `origin` set to the rule they stand for.
-- In each instance, tests become constants and fold: a failing alternative is
-  dropped, a choice of one becomes that alternative, and a point offers only
-  the alternatives whose tests can hold. Aliases are decided before folding, as
-  Nitrogen does (a scope is seen through, a test is not a reference).
-- Nodes record their origin: trees, snapshot views, recovery output and quote
-  matching see only original rules. Memoization, facts and incremental reuse
-  key on the rule actually called, so a result computed under one environment
-  never answers a lookup under another, including across snapshot edits.
+- Each rule's `reads` are the flags it reads, transitively, before a scope of
+  its own replaces them. An extensible alternative shares its point's, and a
+  point's are its alternatives'.
+- `with` sets one bit for its body and restores it after; `context(Flag)`
+  tests one. The recovery search keeps the set in each search state and
+  restores it with a task when a scope ends, so probes run under the context
+  of the state that issues them.
+- Memoization, recognition facts, recovery probe caches and incremental reuse
+  key on the rule and the caller's set masked by its `reads`, so a result
+  computed under one context never answers a lookup under another, including
+  across snapshot edits. Rules that read nothing key exactly as before.
+- Aliases are decided with scopes seen through and tests not, as in Nitrogen.
+- An operand of an extensible alternative is its direct final reference,
+  through labels and scopes. As in Nitrogen, an alternative whose body is a
+  *shared context choice* (arms alike but for context tests, predicates and
+  scopes, e.g. `(context(F) "-" X:Expr) / (!context(F) "-" X:Expr)`) makes
+  each arm's final element the operand (`Rule::operand_arms`).
 
 Grammars without context flags generate exactly as before.
 
 ## Cost
 
-Instances multiply only rules whose dependencies are nonempty. CSNitrogen's
-CSharp5 profile (two flags) prepares to 376 rules before specialization; see
-`nitride prepare` and the generated table for the instance count of a profile.
+A language keeps its prepared rule count whatever the number of flags. Rules
+that read context cost an extra mask in their memo keys. (An earlier version
+specialized context away by instantiating each rule per reachable context;
+independent flags multiply those instances, and CSNitrogen's CSharp9 profile
+needed over 130,000 of them against a limit of 65,535.)

@@ -1,0 +1,21 @@
+// Only lexemes with an actual ESC escape use these alternatives.
+syntax module CSharp.EscapeSequence
+{
+ token Escape = "\\e";
+ token Character = "'" Escape "'";
+ token OriginalStringElement = [^ '"' '\\' '\r' '\n' '\u2028' '\u2029']
+   / "\\" (CSharp.Lexical.SimpleEscape / CSharp.Lexical.Escape16 / CSharp.Lexical.Escape32);
+ token RegularString = "\"" OriginalStringElement* Escape (OriginalStringElement / Escape)* "\"";
+
+ syntax EscapedLiteral = Character / RegularString;
+
+ extend syntax CSharp.Expressions.AdditionalCastFollower
+ {
+  | EscapeLiteralCastFollower = EscapedLiteral
+ }
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | EscapeLiteralExpression = Value:EscapedLiteral
+ }
+}

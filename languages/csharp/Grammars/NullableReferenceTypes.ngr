@@ -1,0 +1,42 @@
+syntax module CSharp.NullableReferenceTypes
+{
+ extend syntax CSharp.NullableValues.NullableElementExtension
+ {
+  | NullableReferenceKeyword = "string" / "object"
+ }
+
+ syntax ConditionalQuestion = !CSharp.Expressions.NullableTypeOperatorContinuation "?" (CSharp.Expressions.Expression ":" / CSharp.Expressions.ConditionalBranchStart);
+ syntax ArrayAnnotationMark = !(context(CSharp.Expressions.TypeOperatorType) ConditionalQuestion) CSharp.NullableValues.NullableMark;
+ syntax PlainRankBeforeAnnotation = Value:CSharp.NamesTypes.ArrayRank !ArrayAnnotationMark;
+ syntax AnnotatedArrayRank = Rank:CSharp.NamesTypes.ArrayRank Mark:ArrayAnnotationMark;
+ syntax AnnotatedArrayType = Element:CSharp.NamesTypes.TypeBase Leading:PlainRankBeforeAnnotation*
+   First:AnnotatedArrayRank Rest:(AnnotatedArrayRank / CSharp.NamesTypes.ArrayRank)*;
+
+ extend syntax CSharp.NamesTypes.TypeReference
+ {
+  | AnnotatedArrayTypeName = Value:AnnotatedArrayType
+ }
+ extend syntax CSharp.Expressions.CastHead
+ {
+  | AnnotatedArrayCast = "(" Type:AnnotatedArrayType ")"
+ }
+ // The lookahead keeps a conditional arm from masquerading as a declaration
+ // pattern. The type operand itself still produces the ordinary TypeReference.
+ syntax ArrayConditionalPrefix = (with(CSharp.Expressions.TypeOperatorType = true) AnnotatedArrayType /
+   CSharp.NamesTypes.TypeBase CSharp.NamesTypes.ArrayRank+) &ConditionalQuestion;
+ extend syntax CSharp.Expressions.AdditionalArrayConditionalPrefix
+ {
+  | NullableArrayConditionalStart = ArrayConditionalPrefix
+ }
+ extend syntax CSharp.Attributes.AdditionalParameterArray
+ {
+  | AnnotatedParameterArray = Attributes:CSharp.Attributes.AttributeSection* "params"
+    Type:AnnotatedArrayType Name:CSharp.Lexical.Identifier
+ }
+ extend syntax CSharp.Expressions.Expression
+ {
+  | AnnotatedSizedArrayExpression = "new" Element:AnnotatedArrayType "[" Sizes:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) (CSharp.Expressions.Expression; ",")+ "]"
+    Ranks:CSharp.NamesTypes.ArrayRank* Initializer:CSharp.Expressions.ArrayInitializer?
+  | AnnotatedInitializedArrayExpression = "new" Type:AnnotatedArrayType Initializer:CSharp.Expressions.ArrayInitializer
+ }
+}

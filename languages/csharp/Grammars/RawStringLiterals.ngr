@@ -1,0 +1,64 @@
+syntax module CSharp.RawStringLiterals
+{
+ boundary InterpolationCodeEnd = CSNitrogen.Syntax.InterpolatedStringBoundary.FindHoleEnd;
+ token NewLine = "\r\n" / ['\r' '\n' '\u0085' '\u2028' '\u2029'];
+ token HorizontalWhitespace = [' ' '\t' '\u000b' '\u000c' '\u00a0' '\u1680'
+     '\u2000'..'\u200a' '\u202f' '\u205f' '\u3000'];
+ token PlainCharacter = [^ '"' '\r' '\n' '\u0085' '\u2028' '\u2029'];
+ token InterpolatedCharacter = [^ '"' '{' '}' '\r' '\n' '\u0085' '\u2028' '\u2029'];
+ token FormatCharacter = [^ '"' '{' '}'];
+
+ syntax InterpolationExpression =
+     with(CSharp.Expressions.BeforeSwitchArmArrow = false)
+     with(CSharp.Expressions.InRelationalPatternOperand = false)
+     with(CSharp.Expressions.ForceConditionalElementAccess = false) CSharp.Expressions.Expression;
+
+ syntax RawPlain = lexical {
+     fragment Piece = PlainCharacter / run('"', shorter, quotes);
+     fragment EndLine = NewLine HorizontalWhitespace* run('"', exact, quotes);
+     inline syntax MultiLine =
+         Header:text(HorizontalWhitespace* NewLine)
+         Content:text((Piece / !EndLine NewLine)+)?
+         ClosingLine:text(NewLine HorizontalWhitespace*)
+         Close:run('"', exact, quotes);
+     inline syntax SingleLine =
+         Content:text(Piece+) Close:run('"', exact, quotes);
+     match Open:capture(quotes, '"', 3)
+         Body:((&(HorizontalWhitespace* NewLine) MultiLine)
+             / (!(HorizontalWhitespace* NewLine) SingleLine));
+ };
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | RawStringExpression = Value:RawPlain
+  | RawInterpolatedStringExpression = lexical {
+     fragment Piece = InterpolatedCharacter
+         / run('"', shorter, quotes)
+         / run('{', shorter, braces)
+         / run('}', shorter, braces)
+         / run('{', excess, braces);
+     fragment EndLine = NewLine HorizontalWhitespace* run('"', exact, quotes);
+     inline syntax Hole =
+         Open:run('{', exact, braces)
+         bounded(InterpolationCodeEnd) {
+             Expression:parse(InterpolationExpression)
+             Alignment:parse(CSharp.InterpolatedStrings.InterpolationWidth)?
+         }
+         Tail:(FormatTail / UnformattedTail);
+     inline syntax FormatTail =
+         Colon:spaced(":") Format:text(FormatCharacter+)? Close:run('}', prefix, braces);
+     inline syntax UnformattedTail =
+         !spaced(":") Close:spaced(run('}', prefix, braces));
+     inline syntax MultiLine =
+         Header:text(HorizontalWhitespace* NewLine)
+         Parts:(Hole / text((Piece / !EndLine NewLine)+))*
+         ClosingLine:text(NewLine HorizontalWhitespace*)
+         Close:run('"', exact, quotes);
+     inline syntax SingleLine =
+         Parts:(Hole / text(Piece+))+ Close:run('"', exact, quotes);
+     match Dollars:capture(braces, '$', 1) Open:capture(quotes, '"', 3)
+         Body:((&(HorizontalWhitespace* NewLine) MultiLine)
+             / (!(HorizontalWhitespace* NewLine) SingleLine));
+  }
+ }
+}

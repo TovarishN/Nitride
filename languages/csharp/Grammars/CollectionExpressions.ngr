@@ -1,0 +1,37 @@
+syntax module CSharp.CollectionExpressions
+{
+ token SpreadOperator = ".." !".";
+ syntax SpreadElement = Operator:SpreadOperator Value:CSharp.Expressions.Expression;
+ extensible syntax ExpressionElementExclusion {}
+ syntax ExpressionElement = !SpreadOperator !ExpressionElementExclusion Value:CSharp.Expressions.Expression;
+ syntax CollectionElement = SpreadElement / ExpressionElement;
+ syntax CollectionElements = Items:(CollectionElement; ",")+ TrailingComma:","?;
+
+ // Reserve ?[ for the ternary when its bracket-start operand leaves a colon.
+ // This check runs even when postfix indexing is tried inside a tighter-precedence operand.
+ extend syntax CSharp.Expressions.ConditionalElementAccessConflict
+ {
+  | CollectionConditionalStart = !context(CSharp.Expressions.ForceConditionalElementAccess)
+      "?" &"[" CSharp.Expressions.Expression ":"
+ }
+
+ // Unlike is, as takes ?[ as part of a nullable type when it can take a nullable marker.
+ extend syntax CSharp.Expressions.NullableTypeOperatorContinuation
+ {
+  | NullableArrayAfterAs = context(CSharp.Expressions.AfterAsOperator) "?" "["
+ }
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | CollectionExpression = "[" Elements:with(CSharp.Expressions.BeforeSwitchArmArrow = false)
+      with(CSharp.Expressions.InRelationalPatternOperand = false) CollectionElements? "]"
+
+  // The normal true arm may consume the enclosing colon as part of a nested ?[ ternary.
+  // Retry only when the normal arm fails to leave a colon, with ?[ reserved for element access.
+  | ConditionalExpressionWithElementAccess = Condition:CSharp.Expressions.Expression
+      !context(CSharp.Expressions.InRelationalPatternOperand) !context(CSharp.Expressions.ForceConditionalElementAccess)
+      "?" !(CSharp.Expressions.Expression ":")
+      True:with(CSharp.Expressions.ForceConditionalElementAccess = true) CSharp.Expressions.Expression
+      ":" False:CSharp.Expressions.ConditionalOperand precedence 60 right
+ }
+}

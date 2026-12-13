@@ -1,0 +1,28 @@
+syntax module CSharp.InParameters
+{
+ token InKeyword = "in" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token ThisKeyword = "this" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ syntax InIndexArgumentStart = CSharp.Expressions.ArgumentName? InKeyword;
+ syntax InputIndexArgument = !(CSharp.Expressions.ArgumentName? !CSharp.Lexical.Identifier ("ref" / "out"))
+   Value:CSharp.Expressions.Argument;
+ syntax InIndexArguments = &((!InIndexArgumentStart InputIndexArgument ",")* InIndexArgumentStart)
+   Items:(InputIndexArgument; ",")+;
+ extend syntax CSharp.Attributes.InputParameterMode
+ {
+  | InParameter = Keyword:InKeyword
+ }
+ extend syntax CSharp.Attributes.PostModeReceiver
+ {
+  | InThisParameter = Keyword:InKeyword Receiver:ThisKeyword
+  | RefThisParameter = !CSharp.Lexical.Identifier Keyword:"ref" Receiver:ThisKeyword
+ }
+ extend syntax CSharp.Expressions.InputArgumentMode
+ {
+  | InArgument = Keyword:InKeyword
+ }
+ extend syntax CSharp.Expressions.Expression
+ {
+  | InBaseIndexExpression = "base" "[" Arguments:InIndexArguments "]"
+  | InElementExpression = Target:CSharp.Expressions.Expression "[" Arguments:InIndexArguments "]" precedence 180 left
+ }
+}

@@ -1,0 +1,30 @@
+syntax module CSharp.StaticInterfaceMembers
+{
+ syntax StaticInterfaceSpecifier = Prefix:CSharp.NamesTypes.TypeNamePrefix? Name:CSharp.NamesTypes.QualifiedName
+   Suffix:CSharp.NamesTypes.TypeNameSuffix? ".";
+
+ syntax ExplicitInterfaceOperatorDeclaration = Return:CSharp.NamesTypes.TypeReference Interface:StaticInterfaceSpecifier
+   "operator" !(!CSharp.Declarations.UnsignedRightShiftOverload ">>>") Operator:CSharp.Declarations.OperatorToken
+   Parameters:CSharp.Attributes.ParameterList Body:CSharp.Declarations.MethodBody;
+ syntax ExplicitInterfaceCheckedOperatorDeclaration = Return:CSharp.NamesTypes.TypeReference Interface:StaticInterfaceSpecifier
+   "operator" Checked:CSharp.CheckedOperators.CheckedKeyword Operator:CSharp.CheckedOperators.CheckedOperatorToken
+   Parameters:CSharp.Attributes.ParameterList Body:CSharp.Declarations.MethodBody;
+ syntax ExplicitInterfaceConversionDeclaration = Mode:("implicit" / "explicit") Interface:StaticInterfaceSpecifier
+   "operator" Type:CSharp.NamesTypes.TypeReference Parameters:CSharp.Attributes.ParameterList Body:CSharp.Declarations.MethodBody;
+ syntax ExplicitInterfaceCheckedConversionDeclaration = Mode:"explicit" Interface:StaticInterfaceSpecifier
+   "operator" Checked:CSharp.CheckedOperators.CheckedKeyword Type:CSharp.NamesTypes.TypeReference
+   Parameters:CSharp.Attributes.ParameterList Body:CSharp.Declarations.MethodBody;
+
+ syntax ExplicitInterfaceEventDeclaration = !CSharp.Lexical.Identifier "event" Type:CSharp.NamesTypes.TypeReference
+   NamePrefix:CSharp.NamesTypes.TypeNamePrefix? Name:CSharp.NamesTypes.QualifiedName
+   NameExtension:CSharp.Declarations.MemberNameSuffix? ";";
+
+ extend syntax CSharp.Declarations.MemberDeclarationExtension
+ {
+  | transparent ExplicitInterfaceEventMember = Value:ExplicitInterfaceEventDeclaration
+  | transparent ExplicitInterfaceOperatorMember = Value:ExplicitInterfaceOperatorDeclaration
+  | transparent ExplicitInterfaceCheckedOperatorMember = Value:ExplicitInterfaceCheckedOperatorDeclaration
+  | transparent ExplicitInterfaceConversionMember = Value:ExplicitInterfaceConversionDeclaration
+  | transparent ExplicitInterfaceCheckedConversionMember = Value:ExplicitInterfaceCheckedConversionDeclaration
+ }
+}

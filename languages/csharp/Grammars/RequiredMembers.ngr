@@ -1,0 +1,14 @@
+syntax module CSharp.RequiredMembers
+{
+ token RequiredKeyword = "required" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ extend syntax CSharp.Declarations.Modifier
+ {
+  | RequiredModifier = Keyword:RequiredKeyword
+ }
+
+ extend syntax CSharp.Declarations.ContextualMemberModifier
+ {
+  | RequiredMemberModifier = RequiredKeyword
+ }
+}

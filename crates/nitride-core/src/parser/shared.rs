@@ -161,7 +161,7 @@ impl LanguageTables<'static> {
     }
 }
 fn minimum_sensitive(language: &Language, rule: &Rule) -> bool {
-    if matches!(&rule.expr, Expr::Pratt { .. }) {
+    if matches!(&rule.expr, Expr::Pratt { .. }) || rule.operand_arms {
         return true;
     }
     if rule.owner.is_none() {
@@ -169,7 +169,9 @@ fn minimum_sensitive(language: &Language, rule: &Rule) -> bool {
     }
     fn direct_operand(language: &Language, expr: &Expr, owner: Option<u16>) -> bool {
         match expr {
-            Expr::Label(_, inner) => direct_operand(language, inner, owner),
+            Expr::Label(_, inner) | Expr::Scope { inner, .. } => {
+                direct_operand(language, inner, owner)
+            }
             Expr::Ref(id) => language.operand_of(*id, owner),
             _ => false,
         }
@@ -216,6 +218,12 @@ struct Parser<'a, 'g> {
     #[allow(clippy::vec_box)]
     edge_buffers: Vec<Box<Children>>,
     in_token: u32,
+    /// The parse context flags in effect (bit `i` is flag `i`).
+    context: u64,
+    /// While the current rule's body runs: it is a shared context choice
+    /// (`Rule::operand_arms`), so its operand passes through choices and
+    /// final sequence items.
+    operand_arms: bool,
     memo: [FastMap<MemoKey, Memo>; 2],
     memo_capacity: usize,
     cache_budget: u64,
@@ -330,6 +338,8 @@ impl<'a, 'g> Parser<'a, 'g> {
             ),
             edge_buffers: Vec::new(),
             in_token: 0,
+            context: 0,
+            operand_arms: false,
             memo: Default::default(),
             memo_capacity: (text.len() as usize / 256).clamp(4096, 1 << 14),
             cache_budget: 8 * 1024 * 1024,
@@ -385,7 +395,8 @@ pub(crate) struct SharedProbe<'a, 'g> {
     unselected: std::collections::VecDeque<u32>,
     free_handles: Vec<u32>,
     committed: usize,
-    cache: FastMap<(u16, usize, u32), Option<super::ProbeHit>>,
+    /// Probe results by rule, position, power and masked parse context.
+    cache: FastMap<(u16, usize, u32, u64), Option<super::ProbeHit>>,
     /// Scanned lexical ends, for `token_end`; cleared with `cache`.
     ends: FastMap<(u16, usize), Option<usize>>,
     prior_recovery: std::sync::Arc<[(u16, u32, SubtreeId)]>,

@@ -1,0 +1,9 @@
+syntax module CSharp.RefStructDeclarations
+{
+ token RefStructKeyword = "ref" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ extend syntax CSharp.Declarations.Modifier
+ {
+  | RefStructModifier = context(CSharp.Declarations.StructModifiers) Keyword:RefStructKeyword
+    &(CSharp.Lexical.ContextualPartial? !CSharp.Lexical.Identifier "struct")
+ }
+}

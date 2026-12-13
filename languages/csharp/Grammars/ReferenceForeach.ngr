@@ -1,0 +1,10 @@
+syntax module CSharp.ReferenceForeach
+{
+ syntax ReferenceForeach = "foreach" "(" Ref:CSharp.NamesTypes.ReferenceModifier
+   Type:CSharp.NamesTypes.TypeReference Name:CSharp.Lexical.Identifier "in"
+   Source:CSharp.Expressions.Expression ")" Body:CSharp.Statements.EmbeddedStatement;
+ extend syntax CSharp.Statements.EmbeddedStatementExtension
+ {
+  | transparent ReferenceForeachStatement = Value:ReferenceForeach
+ }
+}

@@ -17,7 +17,8 @@ fn language(expr: Expr<'static>) -> &'static Language<'static> {
                     transparent: false,
                     alias: false,
                     owner: None,
-                    origin: None,
+                    reads: 0,
+                    operand_arms: false,
                     action: Action::None,
                 },
                 Rule {
@@ -30,7 +31,8 @@ fn language(expr: Expr<'static>) -> &'static Language<'static> {
                     transparent: false,
                     alias: false,
                     owner: None,
-                    origin: None,
+                    reads: 0,
+                    operand_arms: false,
                     action: Action::None,
                 },
             ]
@@ -94,7 +96,8 @@ fn prefix_language(prefixes: &'static [u16], second: Expr<'static>) -> &'static 
         transparent: false,
         alias: false,
         owner: None,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
         action: Action::None,
     };
     Box::leak(Box::new(Language {

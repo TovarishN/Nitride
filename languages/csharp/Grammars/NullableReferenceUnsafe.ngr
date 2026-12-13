@@ -1,0 +1,8 @@
+syntax module CSharp.NullableReferenceUnsafe
+{
+ extend syntax CSharp.Unsafe.AdditionalSizeofType
+ {
+  | AnnotatedArraySizeofType = Value:CSharp.NullableReferenceTypes.AnnotatedArrayType &")"
+  | NullableSizeofType = Element:CSharp.NullableValues.NullableType Ranks:CSharp.NamesTypes.ArrayRank* &")"
+ }
+}

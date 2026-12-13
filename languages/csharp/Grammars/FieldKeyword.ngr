@@ -1,0 +1,14 @@
+syntax module CSharp.FieldKeyword
+{
+ token FieldKeyword = "field" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ extend syntax CSharp.Expressions.PrimaryNameExclusion
+ {
+  | BackingFieldName = context(CSharp.Declarations.InPropertyFieldContext) FieldKeyword !"::"
+ }
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  | BackingFieldExpression = context(CSharp.Declarations.InPropertyFieldContext) Keyword:FieldKeyword !"::"
+ }
+}

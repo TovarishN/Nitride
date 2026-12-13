@@ -1,0 +1,12 @@
+syntax module CSharp.RefConditionals
+{
+ extend syntax CSharp.Expressions.ConditionalBranchStart
+ {
+  | RefConditionalBranchStart = CSharp.RefReturns.RefOperand ":" CSharp.RefReturns.RefKeyword
+ }
+ extend syntax CSharp.Expressions.Expression
+ {
+  | RefConditionalExpression = Condition:CSharp.Expressions.Expression !context(CSharp.Expressions.InRelationalPatternOperand) "?" True:CSharp.RefReturns.RefOperand
+    ":" False:CSharp.RefReturns.RefOperand precedence 60 right
+ }
+}

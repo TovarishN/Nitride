@@ -1,0 +1,13 @@
+syntax module CSharp.ReadonlyReferences
+{
+ token ReadonlyKeyword = "readonly" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ extend syntax CSharp.NamesTypes.ReferenceModifier
+ {
+  | ReadonlyRefModifier = Ref:CSharp.RefReturns.RefKeyword Readonly:ReadonlyKeyword &CSharp.NamesTypes.TypeReference
+ }
+ extend syntax CSharp.Statements.Statement
+ {
+  | ReadonlyRefLocalStatement = Ref:CSharp.RefReturns.RefKeyword Readonly:ReadonlyKeyword
+    Type:CSharp.NamesTypes.TypeReference Locals:(CSharp.RefReturns.RefLocalDeclarator; ",")+ ";"
+ }
+}

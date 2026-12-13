@@ -12,7 +12,8 @@ fn language(candidates: &'static [u16]) -> &'static Language<'static> {
         transparent: false,
         alias: false,
         owner: None,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
     };
     Box::leak(Box::new(Language {
         trivia: crate::TriviaPolicy::Nitrogen,

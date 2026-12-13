@@ -1,0 +1,18 @@
+syntax module CSharp.AsyncLocalFunctions
+{
+ syntax AsyncLocalFunctionModifiers =
+   !(!CSharp.LocalFunctions.SplitLocalFunctionModifiers
+     CSharp.LocalFunctions.LocalFunctionModifier CSharp.AsyncFunctions.AsyncKeyword CSharp.LocalFunctions.LocalFunctionModifier)
+   Leading:CSharp.LocalFunctions.LocalFunctionModifier? Keyword:CSharp.AsyncFunctions.AsyncKeyword
+   Trailing:CSharp.LocalFunctions.LocalFunctionModifier?;
+ extend syntax CSharp.LocalFunctions.ExternalAsyncModifier
+ {
+  | ExternalAsyncKeyword = Keyword:CSharp.AsyncFunctions.AsyncKeyword
+ }
+ extend syntax CSharp.LocalFunctions.LocalFunctionDeclaration
+ {
+  | AsynchronousLocalFunction = Modifiers:AsyncLocalFunctionModifiers Return:CSharp.NamesTypes.ReturnType
+    Header:with(CSharp.Core.Await = true) CSharp.LocalFunctions.LocalFunctionHeader
+    Body:with(CSharp.Core.Await = true) CSharp.LocalFunctions.LocalFunctionBody
+ }
+}

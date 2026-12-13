@@ -1,0 +1,20 @@
+syntax module CSharp.InstanceOperatorSyntax
+{
+ token IncrementOperator = "++" / "--";
+ token CompoundAssignmentOperator = ">>>=" / ">>=" / "<<=" / "+=" / "-=" / "*=" / "/=" /
+   "%=" / "&=" / "|=" / "^=";
+ token CheckedInstanceOperator = "++" / "--" / "+=" / "-=" / "*=" / "/=";
+
+ // A placement module must enable the declaration in the current member context.
+ extensible syntax InstanceOperatorContext {}
+ syntax InstanceOperatorDeclaration = &InstanceOperatorContext
+   "void" "operator" Checked:(CSharp.CheckedOperators.CheckedKeyword &CheckedInstanceOperator)?
+   Operator:(IncrementOperator / CompoundAssignmentOperator)
+   Parameters:CSharp.Attributes.ParameterList Body:CSharp.Declarations.MethodBody;
+
+
+ extend syntax CSharp.Declarations.MemberDeclarationExtension
+ {
+  | transparent InstanceOperatorMember = Value:InstanceOperatorDeclaration
+ }
+}

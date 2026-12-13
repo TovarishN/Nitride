@@ -1,0 +1,12 @@
+syntax module CSharp.ReadonlyAccessorModifiers
+{
+ token ReadonlyAccessorKeyword = "readonly" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ // The readonly forms occur on struct accessors, where protected accessibility is unavailable.
+ syntax Accessibility = !CSharp.Lexical.Identifier ("private" / "internal");
+
+ extend syntax CSharp.Declarations.AccessorModifiers
+ {
+  | ReadonlyAccessorModifier = Keyword:ReadonlyAccessorKeyword Accessibility:Accessibility?
+  | AccessibilityBeforeReadonlyAccessorModifier = Accessibility:Accessibility Keyword:ReadonlyAccessorKeyword
+ }
+}

@@ -1,0 +1,47 @@
+syntax module CSharp.FunctionPointers
+{
+ token ManagedKeyword = "managed" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token UnmanagedKeyword = "unmanaged" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token RefKeyword = "ref" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token InKeyword = "in" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token OutKeyword = "out" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token ReadonlyKeyword = "readonly" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ token VoidKeyword = "void" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ syntax ManagedConvention = Keyword:ManagedKeyword;
+ syntax UnmanagedConventionList = "[" Names:(CSharp.Lexical.Identifier; ",")+ "]";
+ syntax UnmanagedConvention = Keyword:UnmanagedKeyword Options:UnmanagedConventionList?;
+ syntax CallingConvention = ManagedConvention / UnmanagedConvention;
+
+ extensible syntax FunctionPointerParameterModifier
+ {
+  | StandardParameterModifier = RefKeyword / InKeyword / OutKeyword
+ }
+ // A comma identifies a parameter. The final type belongs to the return slot.
+ syntax FunctionPointerParameter = Modifier:FunctionPointerParameterModifier?
+   Type:CSharp.NamesTypes.TypeReference &",";
+ syntax FunctionPointerParameters = Items:(FunctionPointerParameter; ",")+ ",";
+ syntax FunctionPointerReturnModifier = Ref:RefKeyword Readonly:ReadonlyKeyword?;
+ syntax FunctionPointerReturn = !(FunctionPointerReturnModifier VoidKeyword !"*")
+   Modifier:FunctionPointerReturnModifier? Type:CSharp.NamesTypes.ReturnType;
+ syntax FunctionPointerType = "delegate" "*" Convention:CallingConvention?
+   "<" Parameters:FunctionPointerParameters? Return:FunctionPointerReturn ">";
+ syntax FunctionPointerCastType = Value:FunctionPointerType Ranks:CSharp.NamesTypes.ArrayRank*;
+
+ extend syntax CSharp.NamesTypes.TypeBase
+ {
+  | FunctionPointerTypeName = Value:FunctionPointerType
+ }
+ extend syntax CSharp.Unsafe.ExtendedPointerElement
+ {
+  | FunctionPointerElement = Value:FunctionPointerType
+ }
+ extend syntax CSharp.Unsafe.AdditionalSizeofType
+ {
+  | FunctionPointerSizeofType = Value:FunctionPointerCastType &")"
+ }
+ extend syntax CSharp.Expressions.CastHead
+ {
+  | FunctionPointerCast = "(" Type:FunctionPointerCastType ")"
+ }
+}

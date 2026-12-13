@@ -1,0 +1,25 @@
+syntax module CSharp.ImplicitLambdaModifiers
+{
+ syntax ImplicitLambdaMode = CSharp.Attributes.InputParameterMode /
+     CSharp.RefReturns.RefKeyword / CSharp.OutVariables.OutKeyword;
+ syntax ModifiedImplicitLambdaParameter = Attributes:CSharp.Attributes.AttributeSection*
+     &(CSharp.ScopedDeclarations.ScopedKeyword / ImplicitLambdaMode)
+     Scope:CSharp.ScopedDeclarations.ScopedKeyword? Mode:ImplicitLambdaMode? Name:CSharp.Lexical.Identifier;
+ syntax ImplicitLambdaParameter = ModifiedImplicitLambdaParameter / CSharp.ExtendedLambdaHeaders.AttributedImplicitParameter;
+
+ // At a parameter boundary, 'scoped name' denotes a modifier and an inferred type.
+ syntax ImplicitScopedParameterHead = CSharp.ScopedDeclarations.ScopedKeyword CSharp.Lexical.Identifier &("," / ")" / "=");
+ extend syntax CSharp.Lambdas.ExplicitLambdaParameterExclusion
+ {
+  | ImplicitScopedParameter = ImplicitScopedParameterHead
+ }
+ extend syntax CSharp.Lambdas.ExplicitLambdaSignatureExclusion
+ {
+  | ImplicitScopedParameterInList = (!ImplicitScopedParameterHead CSharp.AnonymousMethods.AnonymousParameter ",")* ImplicitScopedParameterHead
+ }
+ extend syntax CSharp.Lambdas.AttributedLambdaSignature
+ {
+  | ModifiedImplicitLambdaSignature = "(" &((CSharp.ExtendedLambdaHeaders.AttributedImplicitParameter ",")* ModifiedImplicitLambdaParameter)
+      Items:(ImplicitLambdaParameter; ",")+ ")"
+ }
+}

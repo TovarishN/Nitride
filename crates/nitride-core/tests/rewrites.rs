@@ -19,7 +19,8 @@ fn language(extra: &'static [Helper<'static>]) -> &'static Language<'static> {
         transparent: false,
         alias: false,
         owner,
-        origin: None,
+        reads: 0,
+        operand_arms: false,
     };
     let mut helpers = vec![
         Helper {

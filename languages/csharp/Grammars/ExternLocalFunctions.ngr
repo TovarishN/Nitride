@@ -1,0 +1,28 @@
+syntax module CSharp.ExternLocalFunctions
+{
+ token ExternLocalKeyword = "extern" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+ // The contextual async spelling can also be the return type of a synchronous external declaration.
+ syntax AsyncModifier = CSharp.LocalFunctions.ExternalAsyncModifier
+   &(ExternLocalKeyword / CSharp.StaticLocalFunctions.StaticLocalKeyword / CSharp.LocalFunctions.ExternalUnsafeModifier /
+     (CSharp.NamesTypes.ReferenceModifier? CSharp.NamesTypes.ReturnType CSharp.Lexical.Identifier));
+
+ syntax ExternalModifier = ExternLocalKeyword / CSharp.StaticLocalFunctions.StaticLocalKeyword /
+   AsyncModifier / CSharp.LocalFunctions.ExternalUnsafeModifier;
+ syntax ExternalLocalModifiers =
+   &((CSharp.StaticLocalFunctions.StaticLocalKeyword / AsyncModifier / CSharp.LocalFunctions.ExternalUnsafeModifier)* ExternLocalKeyword)
+   &((ExternLocalKeyword / AsyncModifier / CSharp.LocalFunctions.ExternalUnsafeModifier)* CSharp.StaticLocalFunctions.StaticLocalKeyword)
+   Items:ExternalModifier+;
+ syntax ExternalAsyncPrefix =
+   (ExternLocalKeyword / CSharp.StaticLocalFunctions.StaticLocalKeyword / CSharp.LocalFunctions.ExternalUnsafeModifier)* AsyncModifier;
+
+ extend syntax CSharp.LocalFunctions.LocalFunctionDeclaration
+ {
+  | ExternLocalFunction =
+    (&ExternalAsyncPrefix with(CSharp.Core.Await = true)
+      (Modifiers:ExternalLocalModifiers Ref:CSharp.NamesTypes.ReferenceModifier? Return:CSharp.NamesTypes.ReturnType
+       Header:CSharp.LocalFunctions.LocalFunctionHeader Terminator:";")) /
+    (!ExternalAsyncPrefix with(CSharp.Core.Await = false)
+      (Modifiers:ExternalLocalModifiers Ref:CSharp.NamesTypes.ReferenceModifier? Return:CSharp.NamesTypes.ReturnType
+       Header:CSharp.LocalFunctions.LocalFunctionHeader Terminator:";"))
+ }
+}

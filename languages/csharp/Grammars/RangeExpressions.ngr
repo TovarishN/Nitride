@@ -1,0 +1,13 @@
+syntax module CSharp.RangeExpressions
+{
+ token RangeOperator = ".." !".";
+
+ extend syntax CSharp.Expressions.Expression
+ {
+  // An endpoint in the final position receives the range precedence floor.
+  | RangeExpression = Start:CSharp.Expressions.Expression Operator:RangeOperator End:CSharp.Expressions.Expression precedence 165 left
+  | RangeFromExpression = Start:CSharp.Expressions.Expression Operator:RangeOperator precedence 165 left
+  | RangeToExpression = Operator:RangeOperator End:CSharp.Expressions.Expression precedence 165
+  | UnboundedRangeExpression = Operator:RangeOperator precedence 165
+ }
+}

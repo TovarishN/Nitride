@@ -1,0 +1,14 @@
+syntax module CSharp.TargetTypedNew
+{
+ // A tuple-shaped argument list followed by a brace starts implicit creation.
+ extend syntax CSharp.ObjectInitializers.ImplicitCreationWithInitializer
+ {
+  | TargetTypedInitializerPrefix = CSharp.Expressions.Arguments &"{"
+ }
+
+ // A tuple type followed by a type or creation suffix starts explicit creation.
+ extend syntax CSharp.Expressions.Expression
+ {
+  | TargetTypedNewExpression = "new" &"(" !CSharp.Expressions.ExplicitTupleCreationPrefix Arguments:CSharp.Expressions.Arguments Initializer:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) CSharp.ObjectInitializers.Initializer?
+ }
+}

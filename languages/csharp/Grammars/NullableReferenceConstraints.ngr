@@ -1,0 +1,10 @@
+syntax module CSharp.NullableReferenceConstraints
+{
+ token NotNullKeyword = "notnull" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+
+ extend syntax CSharp.Generics.ConstraintExtension
+ {
+  | NullableClassConstraint = Keyword:"class" Mark:CSharp.NullableValues.NullableMark
+  | NotNullConstraint = Keyword:NotNullKeyword !("." / "::" / "<" / "[" / "?" / "*")
+ }
+}

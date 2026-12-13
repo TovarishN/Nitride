@@ -187,8 +187,6 @@ impl<'a, 'g> Parser<'a, 'g> {
         if self.prior_nodes.is_empty() {
             return Ok(None);
         }
-        // Nodes record their context origin; prior nodes are construction hints only.
-        let rule = self.language.node_rule(rule);
         let approximate = self.reusable.construction_position(start).unwrap_or(start);
         let mut scope = None;
         for i in (0..self.prior_nodes.len()).rev() {
@@ -428,7 +426,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             return Ok(NO_NODE);
         }
         let node = self.arena.add_prepared(
-            self.language.node_rule(rule),
+            rule,
             (self.position - start) as u32,
             children.iter(),
             children.prior_node(),
@@ -453,7 +451,7 @@ impl<'a, 'g> Parser<'a, 'g> {
         }
         let node = self.arena.add_committed(
             mark,
-            self.language.node_rule(rule),
+            rule,
             (self.position - start) as u32,
             children.iter(),
             children.prior_node(),
@@ -480,6 +478,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             rule: id,
             minimum: self.key_minimum(id, minimum),
             in_token: self.in_token.min(2) as u8,
+            context: self.language.context_key(id, self.context),
         };
         // Facts are kept for the outermost `FACT_LEVELS` levels of repeated
         // elements only. A recovery probe that waits for a failure fact here
@@ -1139,6 +1138,18 @@ impl<'a, 'g> Parser<'a, 'g> {
         minimum: u32,
         depth: u32,
     ) -> Result<Option<Handle>, Diagnostic> {
+        // A rule's body decides for itself whether operands pass through arms.
+        let saved = std::mem::replace(&mut self.operand_arms, false);
+        let result = self.match_rule_entered(id, minimum, depth);
+        self.operand_arms = saved;
+        result
+    }
+    fn match_rule_entered(
+        &mut self,
+        id: u16,
+        minimum: u32,
+        depth: u32,
+    ) -> Result<Option<Handle>, Diagnostic> {
         self.tick(depth)?;
         let rule = self
             .language
@@ -1146,7 +1157,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             .get(id as usize)
             .ok_or_else(|| Diagnostic::new("grammar", [0, 0], "invalid rule identity"))?;
         let _census_rule = census::RuleGuard::enter(id);
-        if rule.origin.is_some() {
+        if rule.reads != 0 {
             census::context_rule();
         }
         let mark = self.mark();
@@ -1212,6 +1223,18 @@ impl<'a, 'g> Parser<'a, 'g> {
                 minimum,
                 depth + 1,
             )?
+        } else if rule.operand_arms {
+            self.operand_arms = true;
+            let matched = self.expression(
+                &rule.expr,
+                rule.lexical,
+                rule.owner,
+                minimum,
+                depth + 1,
+                &mut children,
+            );
+            self.operand_arms = false;
+            matched?
         } else if rule.owner.is_some() {
             let parts = match &rule.expr {
                 Expr::Sequence(parts) => *parts,
@@ -1307,6 +1330,18 @@ impl<'a, 'g> Parser<'a, 'g> {
                     false
                 }
             }
+            Expr::Context(flag) => self.context & (1 << flag) != 0,
+            Expr::Scope { flag, value, inner } => {
+                let saved = self.context;
+                if *value {
+                    self.context |= 1 << flag;
+                } else {
+                    self.context &= !(1 << flag);
+                }
+                let matched = self.expression(inner, lexical, owner, power, depth + 1, out);
+                self.context = saved;
+                matched?
+            }
             Expr::Predicate { positive, inner } => {
                 if !lexical {
                     census::predicate();
@@ -1389,8 +1424,13 @@ impl<'a, 'g> Parser<'a, 'g> {
             }
             Expr::Sequence(parts) => {
                 let mut matched = true;
-                for part in *parts {
-                    if !self.expression(part, lexical, None, 0, depth + 1, out)? {
+                for (index, part) in parts.iter().enumerate() {
+                    let (owner, power) = if self.operand_arms && index + 1 == parts.len() {
+                        (owner, power)
+                    } else {
+                        (None, 0)
+                    };
+                    if !self.expression(part, lexical, owner, power, depth + 1, out)? {
                         matched = false;
                         break;
                     }
@@ -1398,8 +1438,13 @@ impl<'a, 'g> Parser<'a, 'g> {
                 matched
             }
             Expr::Choice(parts) => {
+                let (owner, power) = if self.operand_arms {
+                    (owner, power)
+                } else {
+                    (None, 0)
+                };
                 self.choice(expr, parts, lexical, depth, out, |parser, out, index| {
-                    parser.expression(&parts[index], lexical, None, 0, depth + 1, out)
+                    parser.expression(&parts[index], lexical, owner, power, depth + 1, out)
                 })?
             }
             Expr::Repeat { inner, min, max } => {

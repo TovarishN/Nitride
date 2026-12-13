@@ -1,0 +1,18 @@
+syntax module CSharp.OrdinaryInstanceOperators
+{
+ syntax ExplicitInterfaceInstanceOperatorDeclaration = !context(CSharp.Declarations.InExtensionBlock)
+   "void" Interface:CSharp.StaticInterfaceMembers.StaticInterfaceSpecifier
+   "operator" Checked:(CSharp.CheckedOperators.CheckedKeyword &CSharp.InstanceOperatorSyntax.CheckedInstanceOperator)?
+   Operator:(CSharp.InstanceOperatorSyntax.IncrementOperator / CSharp.InstanceOperatorSyntax.CompoundAssignmentOperator)
+   Parameters:CSharp.Attributes.ParameterList Body:CSharp.Declarations.MethodBody;
+
+ extend syntax CSharp.InstanceOperatorSyntax.InstanceOperatorContext
+ {
+  | OrdinaryInstanceOperatorContext = !context(CSharp.Declarations.InExtensionBlock) "void"
+ }
+
+ extend syntax CSharp.Declarations.MemberDeclarationExtension
+ {
+  | transparent ExplicitInterfaceInstanceOperatorMember = Value:ExplicitInterfaceInstanceOperatorDeclaration
+ }
+}

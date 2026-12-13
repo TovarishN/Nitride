@@ -17,7 +17,7 @@ syntax module CSharp.Unsafe
   | AddressExpression = CSharp.Expressions.BitAndOp Value:Expression precedence 170
   | PointerMemberExpression = Target:Expression "->" Name:CSharp.Lexical.Identifier precedence 180 left
   | SizeOfExtendedExpression = "sizeof" "(" Type:SizeOfExtendedType ")"
-  | StackAllocExpression = "stackalloc" Type:CSharp.NamesTypes.TypeBase "[" Size:Expression "]"
+  | StackAllocExpression = "stackalloc" Type:CSharp.NamesTypes.TypeBase "[" Size:with(CSharp.Expressions.BeforeSwitchArmArrow = false) with(CSharp.Expressions.InRelationalPatternOperand = false) Expression "]"
  }
  extend syntax CSharp.Declarations.Modifier { | UnsafeModifier = !CSharp.Lexical.Identifier "unsafe" }
  syntax FixedDeclarator = Name:CSharp.Lexical.Identifier "=" Value:CSharp.Expressions.Expression;

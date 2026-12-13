@@ -235,7 +235,8 @@ fn native_depth_facts_do_not_reject_lower_budget_interpreted_edits() {
             transparent: false,
             alias: false,
             owner: None,
-            origin: None,
+            reads: 0,
+            operand_arms: false,
             action: Action::None,
         }
     }
