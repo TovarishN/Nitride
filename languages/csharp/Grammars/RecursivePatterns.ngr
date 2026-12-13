@@ -70,6 +70,11 @@ syntax module CSharp.RecursivePatterns
  {
   | TupleSwitchStatement = "switch" Value:TupleSwitchValue "{" Sections:CSharp.Statements.SwitchSection* "}"
  }
+ // A pattern type followed by ? and a conditional arm leaves the ? to the conditional expression.
+ extend syntax RecursiveTypeExclusion
+ {
+  | ConditionalInsteadOfNullableType = CSharp.Expressions.ConditionalTypeOperand
+ }
  extensible syntax PropertyNameTail { }
  extensible syntax ExtendedPropertyHeadExclusion { }
 }

@@ -351,6 +351,9 @@ impl Builder {
             trivia: match f.get("trivia")? {
                 Node::Path(p) if tail(p) == "Nitrogen" => TriviaPolicy::Nitrogen,
                 Node::Path(p) if tail(p) == "Json" => TriviaPolicy::Json,
+                Node::Call(p, args) if tail(p) == "CSharp" && args.len() == 1 => {
+                    TriviaPolicy::CSharp(int(&args[0])?)
+                }
                 other => return Err(format!("generated table: bad trivia policy {other:?}")),
             },
             profile: match f.get("profile")? {

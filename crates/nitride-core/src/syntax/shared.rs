@@ -13,6 +13,14 @@ pub enum SnapshotMode {
     Strict(ParseOptions),
     Recovering(RecoveryOptions),
 }
+impl SnapshotMode {
+    pub fn conditional_symbols(&self) -> &'static [&'static str] {
+        match self {
+            Self::Strict(options) => options.conditional_symbols,
+            Self::Recovering(options) => options.conditional_symbols,
+        }
+    }
+}
 /// Counters for the parse/edit operation that produced this snapshot. Explicit
 /// later materialization does not mutate these immutable operation counters.
 /// If full_parse_fallbacks is nonzero, copy counters
@@ -76,7 +84,12 @@ pub struct BorrowedParseSnapshot<'g> {
     pub(crate) tables: Option<Arc<crate::parser::shared::LanguageTables<'g>>>,
     pub(crate) dispatch: Option<Arc<crate::parser::shared::dispatch::Dispatch<'g>>>,
     pub(crate) language: &'g Language<'g>,
+    /// The text the parser read: for a preprocessing trivia policy, the
+    /// masked source (see [`crate::preprocess`]).
     pub(crate) source: SourceText,
+    /// The authored source, when preprocessing masked some of it. Masking
+    /// keeps offsets, so node spans index both.
+    pub(crate) original: Option<SourceText>,
     pub(crate) arena: PublishedArena<'g>,
     pub(crate) root: SubtreeId,
     pub(crate) start: u32,
@@ -120,6 +133,7 @@ impl<'g> BorrowedParseSnapshot<'g> {
             maintenance_base: arena.payload_bytes(),
             language,
             source,
+            original: None,
             arena,
             root,
             start,
@@ -130,6 +144,36 @@ impl<'g> BorrowedParseSnapshot<'g> {
             recognitions: Default::default(),
             ambiguous: false,
         }
+    }
+    /// The authored source.
+    pub(crate) fn text(&self) -> &SourceText {
+        self.original.as_ref().unwrap_or(&self.source)
+    }
+    /// Takes `source`, of which the snapshot parsed `preprocessed`'s text,
+    /// as its authored text, and its preprocessing diagnostics in place of
+    /// any earlier ones.
+    pub(crate) fn adopt(
+        &mut self,
+        source: SourceText,
+        preprocessed: &crate::preprocess::Preprocessed,
+    ) {
+        self.original = preprocessed.masked.is_some().then_some(source);
+        let earlier = self
+            .diagnostics()
+            .iter()
+            .any(|d| d.category == crate::preprocess::CATEGORY);
+        if !earlier && preprocessed.diagnostics.is_empty() {
+            return;
+        }
+        let mut all: Vec<_> = self
+            .diagnostics()
+            .iter()
+            .filter(|d| d.category != crate::preprocess::CATEGORY)
+            .cloned()
+            .collect();
+        all.extend(preprocessed.diagnostics.iter().cloned());
+        all.sort_by_key(|d| d.span[0]);
+        self.diagnostics = Arc::new(DiagnosticStore::new(all, None));
     }
     /// Appends one error diagnostic per Ambiguous node occurrence, in source
     /// order, after the diagnostics already present, and records whether any
@@ -434,7 +478,7 @@ impl<'g> BorrowedParseSnapshot<'g> {
         let indexed = self.indexed(u64::MAX)?;
         let tree = SyntaxTree {
             language: self.language,
-            source: self.source.slice([0, self.source.len()])?.into_owned(),
+            source: self.text().slice([0, self.source.len()])?.into_owned(),
             nodes: indexed.nodes,
             edges: indexed.edges,
             root: indexed.root,
@@ -486,7 +530,7 @@ impl<'a, 'g> BorrowedNodeView<'a, 'g> {
     }
     pub fn text(&self) -> Cow<'a, str> {
         self.snapshot
-            .source
+            .text()
             .slice(self.span())
             .expect("validated syntax span")
     }

@@ -2,6 +2,10 @@ syntax module CSharp.AlternateVerbatimInterpolation
 {
  token AlternateVerbatimWhole = "@$\"" CSharp.InterpolatedStrings.VerbatimElement* "\"";
  token AlternateVerbatimOpen = "@$\"" CSharp.InterpolatedStrings.VerbatimElement* "{";
+ extend syntax CSharp.Expressions.AdditionalCastFollower
+ {
+  | AlternateVerbatimCastFollower = "@$\""
+ }
  extend syntax CSharp.Expressions.Expression
  {
   | AlternateInterpolatedVerbatimText = Value:AlternateVerbatimWhole

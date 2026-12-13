@@ -1,5 +1,7 @@
 syntax module CSharp.Queries
 {
+ // Query contextual keywords cannot be pattern designations inside a query.
+ context InQuery;
  token From = "from" !CSharp.Lexical.IdPart;
  token Let = "let" !CSharp.Lexical.IdPart;
  token Where = "where" !CSharp.Lexical.IdPart;
@@ -29,6 +31,7 @@ syntax module CSharp.Queries
  syntax QueryBody = Clauses:BodyClause* Result:(SelectClause / GroupClause) Continuation:Continuation?;
  extend syntax CSharp.Expressions.Expression
  {
-  | QueryExpression = !context(CSharp.Expressions.InRelationalPatternOperand) From:FromClause Body:QueryBody
+  | QueryExpression = !context(CSharp.Expressions.InRelationalPatternOperand) From:with(InQuery = true) FromClause
+    Body:with(InQuery = true) QueryBody
  }
 }

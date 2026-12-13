@@ -5,6 +5,7 @@ pub mod host;
 #[doc(hidden)]
 pub mod lexical;
 pub mod parser;
+pub mod preprocess;
 #[cfg(feature = "census")]
 pub use parser::shared::census::{Census, DecisionKind, DecisionStats, census_begin, census_take};
 pub mod recovery;

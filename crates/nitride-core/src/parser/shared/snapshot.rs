@@ -8,13 +8,15 @@ pub fn parse_snapshot(
     mode: SnapshotMode,
 ) -> Result<ParseSnapshot, Diagnostic> {
     crate::cancellation::checkpoint([0, 0])?;
-    parse_borrowed_with_tables(
-        language,
-        source,
-        limits,
-        mode,
-        Some(LanguageTables::of(language)),
-    )
+    preprocessed(language, source, mode, |text| {
+        parse_borrowed_with_tables(
+            language,
+            text,
+            limits,
+            mode,
+            Some(LanguageTables::of(language)),
+        )
+    })
 }
 pub fn parse_borrowed_snapshot<'g>(
     language: &'g Language<'g>,
@@ -22,7 +24,32 @@ pub fn parse_borrowed_snapshot<'g>(
     limits: Limits,
     mode: SnapshotMode,
 ) -> Result<BorrowedParseSnapshot<'g>, Diagnostic> {
-    parse_borrowed_with_tables(language, source, limits, mode, None)
+    preprocessed(language, source, mode, |text| {
+        parse_borrowed_with_tables(language, text, limits, mode, None)
+    })
+}
+/// `parse` of the text `language`'s trivia policy preprocesses `source` to:
+/// the snapshot reads the masked text and shows the authored one. A strict
+/// parse fails on a preprocessing error; a recovering one reports it.
+fn preprocessed<'g>(
+    language: &'g Language<'g>,
+    source: &str,
+    mode: SnapshotMode,
+    parse: impl FnOnce(&str) -> Result<BorrowedParseSnapshot<'g>, Diagnostic>,
+) -> Result<BorrowedParseSnapshot<'g>, Diagnostic> {
+    let Some(preprocessed) =
+        crate::preprocess::for_trivia(language.trivia, source, mode.conditional_symbols())
+    else {
+        return parse(source);
+    };
+    if let (SnapshotMode::Strict(_), Some(error)) = (mode, preprocessed.diagnostics.first()) {
+        return Err(error.clone());
+    }
+    let mut snapshot = parse(preprocessed.text(source))?;
+    if preprocessed.masked.is_some() || !preprocessed.diagnostics.is_empty() {
+        snapshot.adopt(SourceText::new(source)?, &preprocessed);
+    }
+    Ok(snapshot)
 }
 fn parse_borrowed_with_tables<'g>(
     language: &'g Language<'g>,
@@ -111,7 +138,9 @@ pub fn parse_snapshot_compiled(
     limits: Limits,
     mode: SnapshotMode,
 ) -> Result<ParseSnapshot, Diagnostic> {
-    parse_snapshot_specialized(lexers, None, source, limits, mode)
+    preprocessed(lexers.language, source, mode, |text| {
+        parse_snapshot_specialized(lexers, None, text, limits, mode)
+    })
 }
 /// Use generated structural syntax bodies and lexical scanners for cold input.
 /// Tree construction, ranking and recovery semantics remain in the runtime.
@@ -121,7 +150,9 @@ pub fn parse_snapshot_generated(
     limits: Limits,
     mode: SnapshotMode,
 ) -> Result<ParseSnapshot, Diagnostic> {
-    parse_snapshot_specialized(compiled.lexers, Some(compiled), source, limits, mode)
+    preprocessed(compiled.lexers.language, source, mode, |text| {
+        parse_snapshot_specialized(compiled.lexers, Some(compiled), text, limits, mode)
+    })
 }
 fn parse_snapshot_specialized(
     lexers: &'static crate::lexical::CompiledLexers,
@@ -191,6 +222,35 @@ fn parse_snapshot_specialized(
 }
 impl<'g> BorrowedParseSnapshot<'g> {
     pub fn edit(&self, edit: &TextEdit, limits: Limits) -> Result<Self, Diagnostic> {
+        if !matches!(self.language.trivia, crate::TriviaPolicy::CSharp(_)) {
+            return self.edit_text(edit, limits);
+        }
+        // Preprocess the edited authored text again, and edit the parsed
+        // text by the change to its masking: the authored edit, widened to
+        // every masked line that came or went.
+        crate::cancellation::checkpoint(edit.range)?;
+        let original = self.text().replace(edit)?;
+        let authored = original.slice([0, original.len()])?;
+        let preprocessed = crate::preprocess::for_trivia(
+            self.language.trivia,
+            &authored,
+            self.mode.conditional_symbols(),
+        )
+        .expect("a C# policy preprocesses");
+        if let (SnapshotMode::Strict(_), Some(error)) =
+            (self.mode, preprocessed.diagnostics.first())
+        {
+            return Err(error.clone());
+        }
+        let old = self.source.slice([0, self.source.len()])?;
+        let new = preprocessed.text(&authored);
+        let masked = masked_edit(&old, new, edit);
+        let mut snapshot = self.edit_text(&masked, limits)?;
+        drop(authored);
+        snapshot.adopt(original, &preprocessed);
+        Ok(snapshot)
+    }
+    fn edit_text(&self, edit: &TextEdit, limits: Limits) -> Result<Self, Diagnostic> {
         crate::cancellation::checkpoint(edit.range)?;
         let text = self.source.replace(edit)?;
         let delta = edit.replacement.len() as i64 - i64::from(edit.range[1] - edit.range[0]);
@@ -254,6 +314,42 @@ impl<'g> BorrowedParseSnapshot<'g> {
                 )
             }
         }
+    }
+}
+/// The edit that turns the parsed text `old` into `new`: from the first to
+/// past the last byte that differs, and at least the authored `edit`.
+fn masked_edit(old: &str, new: &str, edit: &TextEdit) -> TextEdit {
+    let (old, new) = (old.as_bytes(), new.as_bytes());
+    let mut start = old
+        .iter()
+        .zip(new)
+        .take_while(|(a, b)| a == b)
+        .count()
+        .min(edit.range[0] as usize);
+    let suffix = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count()
+        .min(old.len() - edit.range[1] as usize)
+        .min(old.len() - start)
+        .min(new.len() - start);
+    // Edits split text at character boundaries; masking keeps them aligned.
+    let inside = |at: usize| new.get(at).is_some_and(|b| b & 0xc0 == 0x80);
+    while start > 0 && inside(start) {
+        start -= 1;
+    }
+    let mut old_end = old.len() - suffix;
+    let mut new_end = new.len() - suffix;
+    while inside(new_end) {
+        old_end += 1;
+        new_end += 1;
+    }
+    TextEdit {
+        range: [start as u32, old_end as u32],
+        replacement: String::from_utf8(new[start..new_end].to_vec())
+            .expect("edit bounds lie on character boundaries"),
     }
 }
 fn parse_with_spill<'a, 'g>(

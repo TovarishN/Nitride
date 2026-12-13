@@ -982,10 +982,23 @@ pub fn generate(input: &str) -> Result<String, String> {
         }
     }
     let trivia = match data.get("trivia") {
-        None => "Nitrogen",
-        Some(Value::String(name)) if name == "nitrogen" => "Nitrogen",
-        Some(Value::String(name)) if name == "json" => "Json",
-        _ => return Err("unknown trivia policy; expected nitrogen or json".into()),
+        None => "Nitrogen".to_owned(),
+        Some(Value::String(name)) => match nitride_core::TriviaPolicy::named(name) {
+            Some(nitride_core::TriviaPolicy::CSharp(major)) => format!("CSharp({major})"),
+            Some(policy) => format!("{policy:?}"),
+            None => {
+                return Err(format!(
+                    "unknown trivia policy; expected {}",
+                    nitride_core::TriviaPolicy::NAMES
+                ));
+            }
+        },
+        _ => {
+            return Err(format!(
+                "unknown trivia policy; expected {}",
+                nitride_core::TriviaPolicy::NAMES
+            ));
+        }
     };
     let lexers = lexical::generate(rules, &ids)?;
     let parser = syntax::generate(rules, &ids, &aliases)?;

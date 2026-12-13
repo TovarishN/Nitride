@@ -61,6 +61,7 @@ fn compiled_csharp_lexers_activate_and_preserve_modes_unicode_and_exclusions() {
                 strict_comments: bits & 1 != 0,
                 token_children: bits & 2 != 0,
                 alias_nodes: bits & 4 != 0,
+                conditional_symbols: &[],
             };
             if let Some(snapshot) = compare(source, options, Limits::default()) {
                 if options.token_children {
@@ -345,6 +346,7 @@ fn ascii_fusion_keeps_format_escape_unicode_and_limit_behavior() {
                     strict_comments: bits & 1 != 0,
                     token_children: bits & 2 != 0,
                     alias_nodes: bits & 4 != 0,
+                    conditional_symbols: &[],
                 },
                 Limits::default(),
             );

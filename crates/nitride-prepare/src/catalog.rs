@@ -144,6 +144,7 @@ fn syntax(source: &Source) -> Result<SyntaxTree<'static>, PrepareError> {
             strict_comments: true,
             token_children: false,
             alias_nodes: true,
+            conditional_symbols: &[],
         },
     )
     .map_err(|e| source.error(e.span.map(|v| v as usize), e.message))

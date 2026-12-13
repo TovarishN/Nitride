@@ -83,6 +83,7 @@ fn shared_parser_preserves_all_parse_modes() {
             strict_comments: bits & 1 != 0,
             token_children: bits & 2 != 0,
             alias_nodes: bits & 4 != 0,
+            conditional_symbols: &[],
         };
         let old = parse_with_options(language, source, Limits::default(), options).unwrap();
         let snapshot = parse_snapshot(
@@ -195,6 +196,7 @@ fn shared_parser_reads_the_grammar_self_source_in_every_mode() {
             strict_comments: bits & 1 != 0,
             token_children: bits & 2 != 0,
             alias_nodes: bits & 4 != 0,
+            conditional_symbols: &[],
         };
         let old = parse_with_options(language, source, Limits::default(), options).unwrap();
         let shared = parse_snapshot(

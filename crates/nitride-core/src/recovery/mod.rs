@@ -13,7 +13,32 @@ pub fn parse_recovering<'g>(
     limits: Limits,
     options: RecoveryOptions,
 ) -> RecoveredParse<'g> {
-    match parse_with_options(
+    let Some(preprocessed) =
+        crate::preprocess::for_trivia(language.trivia, source, options.conditional_symbols)
+    else {
+        return recover_preprocessed(language, source, limits, options);
+    };
+    let mut parse = recover_preprocessed(language, preprocessed.text(source), limits, options);
+    if preprocessed.masked.is_some() {
+        // Masking keeps every offset: the tree reads the authored text.
+        parse.tree.source = source.to_owned();
+    }
+    if !preprocessed.diagnostics.is_empty() {
+        let mut diagnostics = preprocessed.diagnostics;
+        diagnostics.append(&mut parse.diagnostics);
+        diagnostics.sort_by_key(|d| d.span[0]);
+        parse.diagnostics = diagnostics;
+    }
+    parse
+}
+
+fn recover_preprocessed<'g>(
+    language: &'g Language<'g>,
+    source: &str,
+    limits: Limits,
+    options: RecoveryOptions,
+) -> RecoveredParse<'g> {
+    match crate::parser::parse_preprocessed(
         language,
         source,
         limits,

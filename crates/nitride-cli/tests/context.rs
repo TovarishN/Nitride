@@ -22,6 +22,7 @@ const STRICT: SnapshotMode = SnapshotMode::Strict(ParseOptions {
     strict_comments: false,
     token_children: false,
     alias_nodes: false,
+    conditional_symbols: &[],
 });
 
 #[test]

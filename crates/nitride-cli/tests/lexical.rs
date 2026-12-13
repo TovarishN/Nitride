@@ -34,6 +34,7 @@ const STRICT: SnapshotMode = SnapshotMode::Strict(ParseOptions {
     strict_comments: false,
     token_children: false,
     alias_nodes: false,
+    conditional_symbols: &[],
 });
 
 fn generated(source: &str, mode: SnapshotMode) -> SyntaxTree<'static> {
