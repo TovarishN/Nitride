@@ -102,6 +102,9 @@ pub const CSHARP_TYPE_KIND_SCANS: [(&str, &str, ScanFinder); 7] = [
         csharp_union_keyword,
     ),
 ];
+/// Accepts a switch label whose value is a plain dotted name: `case A.B:`.
+pub const CSHARP_CONSTANT_CASE_LABEL: &str =
+    "CSNitrogen.Syntax.CaseLabelBoundary.FindConstantNameLabel";
 /// Finds a variable's name, followed by `=`, `;` or `,`, after a type.
 pub const CSHARP_VARIABLE_NAME: &str = "CSNitrogen.Syntax.LocalFunctionBoundary.FindVariableName";
 
@@ -115,6 +118,7 @@ pub fn scan_finder(name: &str) -> Option<ScanFinder> {
         CSHARP_LOCAL_FUNCTION_NAME => Some(csharp_local_function_name),
         CSHARP_VARIABLE_NAME => Some(csharp_variable_name),
         CSHARP_PARAMS_KEYWORD => Some(csharp_params_keyword),
+        CSHARP_CONSTANT_CASE_LABEL => Some(csharp_constant_case_label),
         _ => CSHARP_TYPE_KIND_SCANS
             .iter()
             .find(|(scan, _, _)| *scan == name)
@@ -133,6 +137,7 @@ pub fn scan_finder_path(name: &str) -> Option<&'static str> {
         CSHARP_LOCAL_FUNCTION_NAME => Some("nitride_core::boundary::csharp_local_function_name"),
         CSHARP_VARIABLE_NAME => Some("nitride_core::boundary::csharp_variable_name"),
         CSHARP_PARAMS_KEYWORD => Some("nitride_core::boundary::csharp_params_keyword"),
+        CSHARP_CONSTANT_CASE_LABEL => Some("nitride_core::boundary::csharp_constant_case_label"),
         _ => CSHARP_TYPE_KIND_SCANS
             .iter()
             .find(|(scan, _, _)| *scan == name)
@@ -150,6 +155,7 @@ pub fn scan_names() -> &'static [&'static str] {
         CSHARP_LOCAL_FUNCTION_NAME,
         CSHARP_VARIABLE_NAME,
         CSHARP_PARAMS_KEYWORD,
+        CSHARP_CONSTANT_CASE_LABEL,
         CSHARP_TYPE_KIND_SCANS[0].0,
         CSHARP_TYPE_KIND_SCANS[1].0,
         CSHARP_TYPE_KIND_SCANS[2].0,
@@ -277,6 +283,154 @@ pub fn csharp_union_keyword(text: &dyn Text, start: usize) -> Option<usize> {
 /// is `params`.
 pub fn csharp_params_keyword(text: &dyn Text, start: usize) -> Option<usize> {
     declaration::find_params(text, start)
+}
+
+/// Words that never name a constant in a `case` label, or that a pattern can
+/// start with: the reserved keywords and the contextual words patterns use.
+const CASE_REJECTED_WORDS: [&str; 89] = [
+    "abstract",
+    "as",
+    "base",
+    "bool",
+    "break",
+    "byte",
+    "case",
+    "catch",
+    "char",
+    "checked",
+    "class",
+    "const",
+    "continue",
+    "decimal",
+    "default",
+    "delegate",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "event",
+    "explicit",
+    "extern",
+    "false",
+    "finally",
+    "fixed",
+    "float",
+    "for",
+    "foreach",
+    "goto",
+    "if",
+    "implicit",
+    "in",
+    "int",
+    "interface",
+    "internal",
+    "is",
+    "lock",
+    "long",
+    "namespace",
+    "new",
+    "null",
+    "object",
+    "operator",
+    "out",
+    "override",
+    "params",
+    "private",
+    "protected",
+    "public",
+    "readonly",
+    "ref",
+    "return",
+    "sbyte",
+    "sealed",
+    "short",
+    "sizeof",
+    "stackalloc",
+    "static",
+    "string",
+    "struct",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "uint",
+    "ulong",
+    "unchecked",
+    "unsafe",
+    "ushort",
+    "using",
+    "virtual",
+    "void",
+    "volatile",
+    "while",
+    "var",
+    "not",
+    "and",
+    "or",
+    "when",
+    "_",
+    "nameof",
+    "dynamic",
+    "nint",
+    "nuint",
+    "scoped",
+    "global",
+];
+
+/// Accepts `case`, then ASCII names joined by `.`, then a `:` that is not
+/// `::`. No pattern label parses that: a declaration pattern needs a
+/// designation, a guarded constant needs `when`, a type pattern rejects a name
+/// that could be a constant, and every other pattern needs a combinator or a
+/// bracket before the `:`. Whatever it rejects parses as before.
+pub fn csharp_constant_case_label(text: &dyn Text, start: usize) -> Option<usize> {
+    use lambda::skip_trivia;
+    let word_end = |mut at: usize| {
+        while text
+            .get(at)
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            at += 1;
+        }
+        at
+    };
+    let mut at = skip_trivia(text, start)?;
+    let end = word_end(at);
+    if !is_case_word(text, at, end, "case") {
+        return None;
+    }
+    at = end;
+    loop {
+        at = skip_trivia(text, at)?;
+        if !text
+            .get(at)
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        {
+            return None;
+        }
+        let end = word_end(at);
+        if CASE_REJECTED_WORDS
+            .iter()
+            .any(|word| is_case_word(text, at, end, word))
+        {
+            return None;
+        }
+        at = skip_trivia(text, end)?;
+        match text.get(at)? {
+            '.' => at += 1,
+            ':' if text.get(at + 1) != Some(':') => return Some(at + 1),
+            _ => return None,
+        }
+    }
+}
+
+fn is_case_word(text: &dyn Text, start: usize, end: usize, word: &str) -> bool {
+    word.len() == end - start
+        && word
+            .bytes()
+            .enumerate()
+            .all(|(i, b)| text.get(start + i) == Some(b as char))
 }
 
 const TYPE_KEYWORDS: [&str; 7] = [
@@ -1027,9 +1181,9 @@ mod declaration {
     #[cfg(test)]
     mod tests {
         use super::super::{
-            csharp_async_modifier, csharp_class_keyword, csharp_enum_keyword,
-            csharp_params_keyword, csharp_record_keyword, csharp_struct_keyword,
-            csharp_type_keyword,
+            csharp_async_modifier, csharp_class_keyword, csharp_constant_case_label,
+            csharp_enum_keyword, csharp_params_keyword, csharp_record_keyword,
+            csharp_struct_keyword, csharp_type_keyword,
         };
 
         #[test]
@@ -1070,6 +1224,52 @@ mod declaration {
                 "int a",
             ] {
                 assert_eq!(ends(csharp_params_keyword, source), None, "{source}");
+            }
+        }
+
+        #[test]
+        fn accepts_only_case_labels_that_are_plain_dotted_names() {
+            // The scan ends just after the label's own colon.
+            for (source, label) in [
+                ("case A: break;", "case A:"),
+                ("case A.B.C: break;", "case A.B.C:"),
+                (
+                    "case A /* : */ . B // x\n : break;",
+                    "case A /* : */ . B // x\n :",
+                ),
+                ("case _A1.B_2: case C:", "case _A1.B_2:"),
+            ] {
+                assert_eq!(
+                    ends(csharp_constant_case_label, source),
+                    Some(label.len()),
+                    "{source}"
+                );
+            }
+            for source in [
+                "case int:",
+                "case string:",
+                "case A.B x:",
+                "case var x:",
+                "case A when b:",
+                "case A or B:",
+                "case not null:",
+                "case > 5:",
+                "case A.B { }:",
+                "case A.B():",
+                "case (1, 2):",
+                "case [1, ..]:",
+                "case @int:",
+                "case 1:",
+                "case global::A:",
+                "case A::B:",
+                "case A<int>.B:",
+                "case A.int:",
+                "case _:",
+                "caseA:",
+                "default:",
+                "case A",
+            ] {
+                assert_eq!(ends(csharp_constant_case_label, source), None, "{source}");
             }
         }
 
