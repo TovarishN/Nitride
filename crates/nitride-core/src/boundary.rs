@@ -51,11 +51,17 @@ pub type ScanFinder = fn(&dyn Text, usize) -> Option<usize>;
 /// CSNitrogen's lambda arrow test: whether a lambda's `=>` can follow a head
 /// starting here.
 pub const CSHARP_LAMBDA_ARROW: &str = "CSNitrogen.Syntax.LambdaBoundary.FindArrow";
+/// Finds a type keyword after attribute sections and modifier words.
+pub const CSHARP_TYPE_KEYWORD: &str = "CSNitrogen.Syntax.DeclarationBoundary.FindTypeKeyword";
+/// Finds `async` among the words after attribute sections.
+pub const CSHARP_ASYNC_MODIFIER: &str = "CSNitrogen.Syntax.DeclarationBoundary.FindAsyncModifier";
 
 /// The scan finder registered under `name`.
 pub fn scan_finder(name: &str) -> Option<ScanFinder> {
     match name {
         CSHARP_LAMBDA_ARROW => Some(csharp_lambda_arrow),
+        CSHARP_TYPE_KEYWORD => Some(csharp_type_keyword),
+        CSHARP_ASYNC_MODIFIER => Some(csharp_async_modifier),
         _ => None,
     }
 }
@@ -65,13 +71,19 @@ pub fn scan_finder(name: &str) -> Option<ScanFinder> {
 pub fn scan_finder_path(name: &str) -> Option<&'static str> {
     match name {
         CSHARP_LAMBDA_ARROW => Some("nitride_core::boundary::csharp_lambda_arrow"),
+        CSHARP_TYPE_KEYWORD => Some("nitride_core::boundary::csharp_type_keyword"),
+        CSHARP_ASYNC_MODIFIER => Some("nitride_core::boundary::csharp_async_modifier"),
         _ => None,
     }
 }
 
 /// Every registered scan finder name.
 pub fn scan_names() -> &'static [&'static str] {
-    &[CSHARP_LAMBDA_ARROW]
+    &[
+        CSHARP_LAMBDA_ARROW,
+        CSHARP_TYPE_KEYWORD,
+        CSHARP_ASYNC_MODIFIER,
+    ]
 }
 
 /// A port of CSNitrogen's `LambdaBoundary.FindArrow`: the end of the `=>`
@@ -87,6 +99,38 @@ pub fn scan_names() -> &'static [&'static str] {
 pub fn csharp_lambda_arrow(text: &dyn Text, start: usize) -> Option<usize> {
     lambda::find_arrow(text, start)
 }
+
+/// A port of CSNitrogen's `DeclarationBoundary.FindTypeKeyword`: the end of
+/// the first type keyword (`class`, `struct`, `interface`, `enum`, `delegate`,
+/// `record`, `union`) in a declaration header starting at `start`, or `None`.
+///
+/// A header is attribute sections, then words. The scan skips trivia, balanced
+/// `[…]` sections before the first word (their literals and comments whole),
+/// and words, and stops at anything else. A target matches a whole run of
+/// ASCII letters, digits and underscores; any other character a name may hold
+/// (non-ASCII, `@`, `\`) separates runs without ending the header, since
+/// whether a non-ASCII character is a space depends on the profile's Unicode
+/// policy. So the scan never rejects a header the grammar accepts.
+pub fn csharp_type_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+    declaration::find_header_word(text, start, &TYPE_KEYWORDS)
+}
+
+/// A port of CSNitrogen's `DeclarationBoundary.FindAsyncModifier`: the end of
+/// an `async` in a declaration header starting at `start`, or `None`; see
+/// [`csharp_type_keyword`].
+pub fn csharp_async_modifier(text: &dyn Text, start: usize) -> Option<usize> {
+    declaration::find_header_word(text, start, &["async"])
+}
+
+const TYPE_KEYWORDS: [&str; 7] = [
+    "class",
+    "struct",
+    "interface",
+    "enum",
+    "delegate",
+    "record",
+    "union",
+];
 
 /// CSNitrogen's raw interpolation hole: the code before the hole's first
 /// depth-zero `:` or `}`.
@@ -542,13 +586,13 @@ mod lambda {
 
     /// Identifier characters; any non-ASCII character counts, so Unicode
     /// names pass.
-    fn is_word(c: char) -> bool {
+    pub(super) fn is_word(c: char) -> bool {
         c.is_ascii_alphanumeric() || c == '_' || c == '\\' || c >= '\u{80}'
     }
 
     /// The offset after whitespace and comments; `None` inside an unclosed
     /// comment.
-    fn skip_trivia(text: &dyn Text, mut at: usize) -> Option<usize> {
+    pub(super) fn skip_trivia(text: &dyn Text, mut at: usize) -> Option<usize> {
         while let Some(c) = text.get(at) {
             if matches!(c, ' ' | '\t' | '\u{b}' | '\u{c}') || is_newline(c) {
                 at += c.len_utf8();
@@ -583,7 +627,7 @@ mod lambda {
     /// The end of the bracketed group opening at `at`, counting `( [ {`
     /// against `) ] }`; `None` when it does not close. A lambda head's groups
     /// nest properly, so the count ends where a matching stack would.
-    fn skip_group(text: &dyn Text, mut at: usize) -> Option<usize> {
+    pub(super) fn skip_group(text: &dyn Text, mut at: usize) -> Option<usize> {
         let mut depth = 1u32;
         at += 1;
         while depth > 0 {
@@ -728,6 +772,141 @@ mod lambda {
             assert_eq!(super::find_arrow(&text, 0), None);
             // It stopped at the `;` after the group, not at the later arrow.
             assert_eq!(text.1.get(), "F(a, b);".len());
+        }
+    }
+}
+
+mod declaration {
+    use super::Text;
+    use super::lambda::{is_word, skip_group, skip_trivia};
+
+    pub(super) fn find_header_word(
+        text: &dyn Text,
+        start: usize,
+        targets: &[&str],
+    ) -> Option<usize> {
+        let mut at = start;
+        let mut words = false;
+        loop {
+            at = skip_trivia(text, at)?;
+            let c = text.get(at)?;
+            if c == '[' && !words {
+                at = skip_group(text, at)?;
+                continue;
+            }
+            if !is_word(c) && c != '@' {
+                return None;
+            }
+            words = true;
+            if !is_ascii_word(c) {
+                at += c.len_utf8();
+                continue;
+            }
+            let word = at;
+            while text.get(at).is_some_and(is_ascii_word) {
+                at += 1;
+            }
+            if targets.iter().any(|target| is_text(text, word, at, target)) {
+                return Some(at);
+            }
+        }
+    }
+
+    fn is_ascii_word(c: char) -> bool {
+        c.is_ascii_alphanumeric() || c == '_'
+    }
+
+    fn is_text(text: &dyn Text, start: usize, end: usize, word: &str) -> bool {
+        word.len() == end - start
+            && word
+                .bytes()
+                .enumerate()
+                .all(|(i, b)| text.get(start + i) == Some(b as char))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::super::{csharp_async_modifier, csharp_type_keyword};
+
+        fn ends(find: fn(&dyn super::Text, usize) -> Option<usize>, source: &str) -> Option<usize> {
+            find(&source, 0)
+        }
+
+        #[test]
+        fn finds_the_type_keyword_after_every_header_form() {
+            for (source, keyword) in [
+                ("class D { }", "class"),
+                ("[A] public class D { }", "class"),
+                (
+                    "[A(\"]\")] [B(typeof(int[]))] internal sealed partial class D<T> { }",
+                    "class",
+                ),
+                (
+                    "[A(\"int x;\")] /* struct */ new public static class D { }",
+                    "class",
+                ),
+                ("[A] // [\n public class D { }", "class"),
+                ("[A('[')] public class D { }", "class"),
+                ("[A(@\"]\"\"\")] public class D { }", "class"),
+                ("[A(\"\"\" ] \"\"\")] public class D { }", "class"),
+                ("public\u{2000}sealed\u{3000}class\u{2000}D { }", "class"),
+                ("class\u{200b}C { }", "class"),
+                ("@partial class C { }", "class"),
+                ("public readonly ref partial struct S { }", "struct"),
+                ("public interface I { }", "interface"),
+                ("[Flags] internal enum E : byte { A }", "enum"),
+                ("public delegate void D(int x);", "delegate"),
+                ("public sealed record R(int X);", "record"),
+                ("public union U(int, string);", "union"),
+            ] {
+                let end = source.find(keyword).unwrap() + keyword.len();
+                assert_eq!(ends(csharp_type_keyword, source), Some(end), "{source}");
+            }
+        }
+
+        #[test]
+        fn rejects_headers_without_a_type_keyword() {
+            for source in [
+                "public int X;",
+                "public Class Value;",
+                "int classCount;",
+                "int[] values;",
+                "[A(\"class\")] public int X;",
+                "[A] public static void M() { }",
+                "public C() { }",
+                "~C() { }",
+                "public int this[int i] => i;",
+                "System.Collections.Generic.List<int> items;",
+                "public \\u0063lass D { }",
+                "[A(\"]\") public class D { }",
+                "/* class",
+            ] {
+                assert_eq!(ends(csharp_type_keyword, source), None, "{source}");
+            }
+        }
+
+        #[test]
+        fn finds_async_only_among_header_words() {
+            assert_eq!(
+                ends(csharp_async_modifier, "public async Task M() { }"),
+                Some(12)
+            );
+            assert_eq!(
+                ends(csharp_async_modifier, "[A] static async void M() { }"),
+                Some(16)
+            );
+            assert_eq!(
+                ends(csharp_async_modifier, "[A(\"async\")] public void M() { }"),
+                None
+            );
+            assert_eq!(
+                ends(csharp_async_modifier, "public Task M(async x) { }"),
+                None
+            );
+            assert_eq!(
+                ends(csharp_async_modifier, "public Task asyncM() { }"),
+                None
+            );
         }
     }
 }

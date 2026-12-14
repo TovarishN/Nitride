@@ -1,12 +1,13 @@
 syntax module CSharp.RecordDeclarations
 {
+ boundary TypeKeyword = CSNitrogen.Syntax.DeclarationBoundary.FindTypeKeyword;
  token RecordKeyword = "record" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
 
  syntax AdditionalRecordBases = "," Types:(CSharp.NamesTypes.TypeReference; ",")+;
  syntax RecordBase = ":" Type:CSharp.NamesTypes.TypeReference Arguments:CSharp.Expressions.Arguments?
    Additional:AdditionalRecordBases?;
  syntax RecordBody = "{" Members:CSharp.Declarations.ClassMember* "}" ";"? / ";";
- syntax RecordDeclaration = Attributes:CSharp.Attributes.AttributeSection* Modifiers:CSharp.Declarations.Modifier*
+ syntax RecordDeclaration = scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:CSharp.Declarations.Modifier*
    Keyword:RecordKeyword KindKeyword:ExplicitRecordKind? Name:CSharp.Lexical.Identifier TypeParameters:CSharp.Declarations.TypeParameters?
    Parameters:CSharp.Attributes.ParameterList? Base:RecordBase? Constraints:CSharp.Declarations.TypeConstraints?
    Body:RecordBody;
@@ -17,7 +18,7 @@ syntax module CSharp.RecordDeclarations
  }
  extend syntax CSharp.Declarations.ContextualTypeDeclarationStart
  {
-  | RecordDeclarationStart = CSharp.Attributes.AttributeSection* CSharp.Declarations.Modifier*
+  | RecordDeclarationStart = scan(TypeKeyword) CSharp.Attributes.AttributeSection* CSharp.Declarations.Modifier*
     CSharp.NamesTypes.ReferenceModifier? RecordKeyword
  }
  extend syntax CSharp.Declarations.TypeDeclaration

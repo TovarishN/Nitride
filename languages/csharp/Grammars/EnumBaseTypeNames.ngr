@@ -2,10 +2,11 @@
 // baseline EnumDeclaration owner; whether the name resolves to an integral type is semantic.
 syntax module CSharp.EnumBaseTypeNames
 {
+ boundary TypeKeyword = CSNitrogen.Syntax.DeclarationBoundary.FindTypeKeyword;
  syntax NamedEnumBase = ":" NamePrefix:CSharp.NamesTypes.TypeNamePrefix? Name:CSharp.NamesTypes.QualifiedName NameExtension:CSharp.NamesTypes.TypeNameSuffix?;
- syntax NamedBaseEnumDeclaration = Attributes:CSharp.Attributes.AttributeSection* Modifiers:CSharp.Declarations.Modifier* "enum" Name:CSharp.Lexical.Identifier Base:NamedEnumBase
+ syntax NamedBaseEnumDeclaration = scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:CSharp.Declarations.Modifier* "enum" Name:CSharp.Lexical.Identifier Base:NamedEnumBase
    &"{" with(CSharp.Declarations.BracedTypeBody = true) ("{"? Members:((CSharp.Declarations.EnumMember; ",")+ ","?)? ("}" / !context(CSharp.Declarations.BracedTypeBody) CSharp.Declarations.SemicolonTypeBody) ";"?) /
-   Attributes:CSharp.Attributes.AttributeSection* Modifiers:CSharp.Declarations.Modifier* "enum" Name:CSharp.Lexical.Identifier Base:NamedEnumBase
+   scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:CSharp.Declarations.Modifier* "enum" Name:CSharp.Lexical.Identifier Base:NamedEnumBase
    &CSharp.Declarations.SemicolonTypeBody with(CSharp.Declarations.BracedTypeBody = false) ("{"? Members:((CSharp.Declarations.EnumMember; ",")+ ","?)? ("}" / !context(CSharp.Declarations.BracedTypeBody) CSharp.Declarations.SemicolonTypeBody) ";"?);
  extend syntax CSharp.Declarations.TypeDeclaration
  {

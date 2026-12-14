@@ -1,7 +1,8 @@
 # Design: native lookahead for C# lambda heads
 
-Status: implemented, 2026-12-14: TovarishN/Nitrogen#97 (merged), TovarishN/CSNitrogen#282 and this
-repository's port. Memoized attribute sections, measured in the prototype, are not part of it.
+Status: implemented, 2026-12-14: TovarishN/Nitrogen#97, TovarishN/CSNitrogen#282 and
+TovarishN/Nitride#74; declaration-header scans follow (below). Memoized attribute sections, measured
+in the prototype, are not part of it.
 
 ## Problem
 
@@ -136,20 +137,60 @@ is still open (below).
 - **Parity:** the corpus above, and CSNitrogen's Oracle (5,368), CSharp5,
   CSharp6 and CSharp15 Roslyn oracle suites.
 
+## Follow-up: declaration headers
+
+After the lambda scan, on the tenth of the corpus 33% of work was still in
+failed attempts, and declarations held most of it: `TypeDeclaration` (37.6 M
+failed work), `StandardClassMember` (33.8 M) and the braced-or-semicolon choice
+of each type kind (14.6 M for classes). Each member is tried as each kind of
+type first, and each attempt parses the member's attributes and modifiers again
+before its keyword rejects it.
+
+Two more scan finders, `DeclarationBoundary.FindTypeKeyword` and
+`FindAsyncModifier` (`boundary::csharp_type_keyword` and
+`csharp_async_modifier` here), share the lambda finder's trivia and group
+skipping. Each skips attribute sections before the first word and then words,
+and accepts at a target keyword. A target matches only a whole run of ASCII word
+characters; any non-ASCII character, `@` or `\` separates runs, because whether
+a non-ASCII character is a space depends on the profile's Unicode policy
+(`class` U+2000 `C` declares a class). The scans gate:
+
+- each type kind's rule (class, struct, interface, enum, delegate, record,
+  union, and enums with a named base), and the record and union start tests of
+  `ContextualTypeDeclarationStart`, with `scan(TypeKeyword)`;
+- `AsyncHeader`, with `scan(AsyncModifier)`.
+
+The gates sit at the start of each kind's own rule, not on `TypeDeclaration`'s
+alternatives or on `StandardClassMember`: an alternative of one labeled
+reference is collapsed into its child, and a transparent alternative must be one
+element, so a prefix there would add a node to every tree.
+
+Results on all 3,391 files, the same setup as above:
+
+| | Lambda scan only | With declaration scans |
+|---|---:|---:|
+| Nitride generated parser | 16.3 s, 9.8 MB/s | **15.4 s, 10.3 MB/s (−5%)** |
+| Parser work | 1.00 | 0.91 |
+| Failed work, tenth of the corpus | 33% | 21% |
+| CSNitrogen (.NET, best of 3) | 15.29 s | **14.26 s (−7%)** |
+| Trees identical | — | 3,391 / 3,391 in both |
+
+The saving is smaller than the failed work removed: the member rules now parse
+the header that the failed type attempts used to leave memoized. Every type kind
+is still tried for a real type declaration, since `TypeDeclaration` takes the
+longest match, so a file of nothing but empty classes
+(`T_1247520.cs`, 837 KB) parses 8% slower, from the scans' reads.
+
 ## Remaining waste
 
-On the tenth of the corpus with the prototype, failed attempts were still 30%
-of work. The next targets, by failed work:
+On the tenth of the corpus failed attempts are now 21% of work. The next
+targets, by failed work:
 
-- `TypeDeclaration` prefix (27.8 M) and `ClassDeclaration` choice (14.0 M):
-  members try each type kind in turn, and each kind now has two alternatives
-  (braced and semicolon bodies). Dispatching on the type keyword after
-  attributes and modifiers would remove most of it.
-- `StandardClassMember` choice (24.0 M): members parsed as type declarations
-  first.
-- `StandardStatement` and `LocalFunctionDeclaration` (8.7 M and 3.5 M):
+- `Expression` prefix (21.0 M): 70 alternatives.
+- `StandardStatement` and `LocalFunctionDeclaration` (8.6 M and 3.5 M):
   statements that start like local functions.
-- Attribute sections: declaration headers read them once per type-declaration
-  attempt. Wrapping them in a memoized extension point (`MemoAttributeSection*`
-  with one transparent alternative) gave 4.5% in the prototype with identical
-  trees.
+- `TypeDeclaration` (5.0 M): every kind is tried for each type declaration.
+- Attribute sections: wrapping them in a memoized extension point
+  (`MemoAttributeSection*` with one transparent alternative) gave 4.5% in the
+  first prototype with identical trees; part of that overlaps the declaration
+  scans.

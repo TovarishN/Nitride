@@ -1,9 +1,10 @@
 syntax module CSharp.AsyncFunctions
 {
+ boundary AsyncModifier = CSNitrogen.Syntax.DeclarationBoundary.FindAsyncModifier;
  token AsyncKeyword = "async" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
  extend syntax CSharp.Declarations.AsyncMemberStart
  {
-  | AsyncHeader = CSharp.Attributes.AttributeSection* (!AsyncKeyword CSharp.Declarations.Modifier)* AsyncKeyword &(with(CSharp.Core.AsyncMethod = true) (CSharp.Declarations.Modifier* CSharp.Declarations.MethodDeclaration))
+  | AsyncHeader = scan(AsyncModifier) CSharp.Attributes.AttributeSection* (!AsyncKeyword CSharp.Declarations.Modifier)* AsyncKeyword &(with(CSharp.Core.AsyncMethod = true) (CSharp.Declarations.Modifier* CSharp.Declarations.MethodDeclaration))
  }
  extend syntax CSharp.Declarations.Modifier
  {
