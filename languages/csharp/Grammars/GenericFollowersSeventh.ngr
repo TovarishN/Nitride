@@ -1,0 +1,13 @@
+syntax module CSharp.GenericFollowersSeventh
+{
+ extend syntax CSharp.Generics.AdditionalGenericFollower
+ {
+  | LogicalGenericFollower = "&&" / "||"
+  | BitAndGenericFollower = CSharp.Expressions.BitAndOp
+  | ElementAccessGenericFollower = "["
+  | RelationalGenericFollower = "<=" / ">=" / CSharp.Expressions.LessOp
+  | TypeOperatorGenericFollower = TypeOperator
+ }
+
+ token TypeOperator = ("is" / "as") !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
+}
