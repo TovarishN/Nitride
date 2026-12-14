@@ -1,6 +1,6 @@
 {
   "source": "TovarishN/CSNitrogen",
-  "commit": "88889efecc5fe2252d8720a24d42d080ba6671eb",
+  "commit": "40f60919b6732d8428f7597a8a37b42ab15e2020",
   "manifest": "src/CSNitrogen.Syntax/nitrogen.json",
   "profiles": {
     "CSharp1": {
@@ -1517,7 +1517,7 @@
     "Grammars/FieldKeyword.ngr": "3378208da2aeb4682774da2a7f9116d33197f15edf2c917e334620a0bf253f0f",
     "Grammars/FileLocalTypes.ngr": "29eaa88f2d62ecbf5b042265359cfd5d419afa06ce1c12fa5d8e4582fbf46f5d",
     "Grammars/FileScopedNamespaces.ngr": "307456cbc32f3b5d0b408ca461b8456ffd0246c44cac4bd0575a4bb7654b048e",
-    "Grammars/FixedBuffers.ngr": "fccd0af24edf2c2574a270b8d37a30c0c6a071ec02c1f73b5c4ed643c30f903e",
+    "Grammars/FixedBuffers.ngr": "fe13b0e66d31bae70cac7956d9d45fa2a3f1e5b6308683cbcb16884baa667927",
     "Grammars/FunctionPointers.ngr": "09368403f535614f2327bc7a9e886003fa7412171f9bb8dc827222bd6f0a0a69",
     "Grammars/GenericFollowersFourth.ngr": "74cab733e02b04ff50342ae275b75ec00af9e8d37df4810863d4186b128e333f",
     "Grammars/GenericFollowersSeventh.ngr": "fe2b6451c8cdcaf33738d3cf0a7868bf8d7be192df98d74582ed681fb666c689",
@@ -1545,7 +1545,7 @@
     "Grammars/Lexical.ngr": "51b7055119338dad29666b541e72edf930ca4cc909ca6741a66797df15990cff",
     "Grammars/ListPatterns.ngr": "26b5c127092f12462324a3f6da8442309e509fe0c7c2c9c3cf760159ce2a3521",
     "Grammars/LocalFunctionAttributes.ngr": "32a5724829d46a3fe31ba6d2cb719689c5ea00933731f290e7ce4013fe38d012",
-    "Grammars/LocalFunctions.ngr": "f1a7e6ca71c969225af576fd5e7278b99fa1f993a110c952a2e0b99a44a6f05d",
+    "Grammars/LocalFunctions.ngr": "86fd33b6cb93906863027751714e1b597870a2b400b756daf8f10a3c8a950a8b",
     "Grammars/LogicalPatterns.ngr": "d56e789508c913dd8e057b68d821e22b380fb66b3ea341a520ca3cf33ba2a262",
     "Grammars/MixedDeconstruction.ngr": "427e32d56dbbadb77828fb81102b47b4d1a7782f3cadcb217810e0d4d0d3d859",
     "Grammars/NamedArguments.ngr": "846548055dcb2f3ba4d29673110a6d29033c3ed841ae69cc97101e39ad3cd6d6",

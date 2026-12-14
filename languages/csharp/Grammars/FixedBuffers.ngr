@@ -1,8 +1,9 @@
 syntax module CSharp.FixedBuffers
 {
+ boundary FixedKeyword = CSNitrogen.Syntax.DeclarationBoundary.FindFixedKeyword;
  syntax FixedBufferDeclarator = Name:CSharp.Lexical.Identifier "[" Size:CSharp.Expressions.Expression "]";
  extend syntax CSharp.Declarations.ClassMember
  {
-  | FixedBufferMember = Attributes:CSharp.Attributes.AttributeSection* Modifiers:CSharp.Declarations.Modifier* "fixed" Type:CSharp.NamesTypes.TypeReference Variables:(FixedBufferDeclarator; ",")+ ";"
+  | FixedBufferMember = scan(FixedKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:CSharp.Declarations.Modifier* "fixed" Type:CSharp.NamesTypes.TypeReference Variables:(FixedBufferDeclarator; ",")+ ";"
  }
 }
