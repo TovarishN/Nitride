@@ -1173,11 +1173,111 @@ impl<'a, 'g> Parser<'a, 'g> {
         if let Some(prior) = prior {
             self.prior_nodes.push(prior);
         }
-        let result = self.match_contents(id, minimum, depth, mark, start);
+        let result = if self.optimize_recognition
+            && self.in_token == 0
+            && matches!(rule.expr, Expr::Lexical(_))
+        {
+            self.lexical_block_cached(id, minimum, depth, mark, start)
+        } else {
+            self.match_contents(id, minimum, depth, mark, start)
+        };
         if prior.is_some() {
             self.prior_nodes.pop();
         }
         result
+    }
+    /// `match_contents` for a rule whose body is a lexical block, memoized:
+    /// a lexical block often parses again what an alternative beside it has
+    /// just parsed, as `"""…"""u8` lexes the raw string that the plain raw
+    /// string alternative lexed. Like the memoized Pratt points, an entry
+    /// records its own reads, depth and failure reach, so a replay observes
+    /// exactly what the recognition did.
+    fn lexical_block_cached(
+        &mut self,
+        id: u16,
+        minimum: u32,
+        depth: u32,
+        mark: Mark,
+        start: usize,
+    ) -> Result<Option<Handle>, Diagnostic> {
+        // Pratt's context byte is 0..=2 and lexical tokens use 0x80; lexical
+        // blocks, matched only outside tokens, take 0x40.
+        let key = MemoKey::new(id, start as u32, minimum, 0x40)
+            .with_flags(self.language.context_key(id, self.context));
+        if let Some(entry) = self.memo.iter().find_map(|m| m.get(&key)).copied() {
+            self.stats.memo_hits += 1;
+            let (observed, relative_depth) = entry.replay();
+            let maximum = depth.saturating_add(relative_depth);
+            self.max_depth = self.max_depth.max(maximum);
+            if maximum > self.limits.parser_frames {
+                return Err(Diagnostic::new(
+                    "limit",
+                    [start as u32; 2],
+                    "parser depth/work limit exceeded",
+                ));
+            }
+            self.source.observe(observed);
+            return match entry {
+                Memo::Fail { furthest, .. } => {
+                    self.furthest = self.furthest.max(furthest);
+                    self.restore(mark);
+                    Ok(None)
+                }
+                Memo::Hit {
+                    end,
+                    furthest,
+                    root,
+                    ..
+                } => {
+                    self.arena.clone_temporary(root.node);
+                    self.position = end;
+                    self.census_consumed();
+                    self.furthest = self.furthest.max(furthest);
+                    Ok(Some(root))
+                }
+                Memo::Scanned { .. } => unreachable!("lexical block keys hold no lexical scans"),
+            };
+        }
+        let saved_observed = self.source.replace_observed(start as u64);
+        let saved_depth = std::mem::replace(&mut self.max_depth, depth);
+        let saved_furthest = std::mem::replace(&mut self.furthest, 0);
+        let result = self.match_contents(id, minimum, depth, mark, start);
+        let observed = self.source.replace_observed(saved_observed);
+        self.source.observe(observed);
+        let local_depth = std::mem::replace(&mut self.max_depth, saved_depth);
+        self.max_depth = self.max_depth.max(local_depth);
+        let furthest = std::mem::replace(&mut self.furthest, saved_furthest);
+        self.furthest = self.furthest.max(furthest);
+        let result = result?;
+        let weight = result.map_or(0, |root| self.arena.weight(root.node));
+        if weight > 8192 * 64 {
+            return Ok(result);
+        }
+        let cost = weight as usize + 256;
+        if self.memo_cost[0] + cost > 2 * 1024 * 1024 || self.memo[0].len() >= self.memo_capacity {
+            self.rotate_memo();
+        }
+        let relative_depth = local_depth.saturating_sub(depth);
+        let entry = match result {
+            None => Memo::Fail {
+                furthest,
+                observed,
+                depth: relative_depth,
+            },
+            Some(root) => {
+                self.arena.retain_cache(root.node);
+                Memo::Hit {
+                    end: self.position,
+                    furthest,
+                    root,
+                    observed,
+                    depth: relative_depth,
+                }
+            }
+        };
+        self.memo[0].insert(key, entry);
+        self.memo_cost[0] += cost;
+        Ok(result)
     }
     pub(super) fn match_contents(
         &mut self,

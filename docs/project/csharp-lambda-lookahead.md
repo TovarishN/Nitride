@@ -181,12 +181,41 @@ is still tried for a real type declaration, since `TypeDeclaration` takes the
 longest match, so a file of nothing but empty classes
 (`T_1247520.cs`, 837 KB) parses 8% slower, from the scans' reads.
 
+## Follow-up: memoized lexical blocks
+
+A per-alternative breakdown of the `Expression` prefix showed its largest
+failed alternative was not a lookahead problem: `Utf8RawStringExpression`
+(13.1 M failed work on the tenth). It is a lexical block,
+`parse(RawPlain) Suffix`, so each raw string was lexed twice, once by
+`RawStringExpression` and again by the `u8` alternative, which then fails at the
+missing suffix. Nitride memoizes rule results only at repeated elements, for
+incremental reuse, so the second lexing was never a hit.
+
+A rule whose body is a lexical block is now memoized outside tokens, by rule,
+position, minimum precedence and the rule's context flags, as the memoized Pratt
+points are. Each entry records its own reads, depth and failure reach, so a
+replay observes exactly what the recognition read, and incremental reuse stays
+exact. No grammar or tree changes.
+
+| | Without | With the memo |
+|---|---:|---:|
+| Nitride, current grammar | 15.5 s | **14.5 s (−6%)** |
+| Nitride, grammar before the declaration scans | 16.4 s | 15.4 s (−6%) |
+| Trees identical | — | 3,391 / 3,391 |
+
+Dropping the `u8` alternative altogether would have saved 6.8%, so the memo
+recovers nearly all of it.
+
 ## Remaining waste
 
-On the tenth of the corpus failed attempts are now 21% of work. The next
-targets, by failed work:
+On the tenth of the corpus failed attempts were 21% of work after the
+declaration scans. The next targets, by failed work:
 
-- `Expression` prefix (21.0 M): 70 alternatives.
+- `Expression` prefix (21.0 M before the memo, of which the `u8` raw string
+  was 13.1 M). Across all Pratt points the next failed alternatives are
+  pattern and switch-label forms (about 10 M together, few attempts but costly
+  ones), nullable and array type names (4.6 M) and `FixedBufferMember` (1.4 M),
+  which parses every member's header again like the type kinds did.
 - `StandardStatement` and `LocalFunctionDeclaration` (8.6 M and 3.5 M):
   statements that start like local functions.
 - `TypeDeclaration` (5.0 M): every kind is tried for each type declaration.
