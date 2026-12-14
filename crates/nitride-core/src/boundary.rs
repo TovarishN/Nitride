@@ -55,6 +55,12 @@ pub const CSHARP_LAMBDA_ARROW: &str = "CSNitrogen.Syntax.LambdaBoundary.FindArro
 pub const CSHARP_TYPE_KEYWORD: &str = "CSNitrogen.Syntax.DeclarationBoundary.FindTypeKeyword";
 /// Finds `async` among the words after attribute sections.
 pub const CSHARP_ASYNC_MODIFIER: &str = "CSNitrogen.Syntax.DeclarationBoundary.FindAsyncModifier";
+/// Finds the `fixed` of a fixed-size buffer among the words after attribute
+/// sections.
+pub const CSHARP_FIXED_KEYWORD: &str = "CSNitrogen.Syntax.DeclarationBoundary.FindFixedKeyword";
+/// Finds a local function's name, followed by `(` or `<`, after a return type.
+pub const CSHARP_LOCAL_FUNCTION_NAME: &str =
+    "CSNitrogen.Syntax.LocalFunctionBoundary.FindLocalFunctionName";
 
 /// The scan finder registered under `name`.
 pub fn scan_finder(name: &str) -> Option<ScanFinder> {
@@ -62,6 +68,8 @@ pub fn scan_finder(name: &str) -> Option<ScanFinder> {
         CSHARP_LAMBDA_ARROW => Some(csharp_lambda_arrow),
         CSHARP_TYPE_KEYWORD => Some(csharp_type_keyword),
         CSHARP_ASYNC_MODIFIER => Some(csharp_async_modifier),
+        CSHARP_FIXED_KEYWORD => Some(csharp_fixed_keyword),
+        CSHARP_LOCAL_FUNCTION_NAME => Some(csharp_local_function_name),
         _ => None,
     }
 }
@@ -73,6 +81,8 @@ pub fn scan_finder_path(name: &str) -> Option<&'static str> {
         CSHARP_LAMBDA_ARROW => Some("nitride_core::boundary::csharp_lambda_arrow"),
         CSHARP_TYPE_KEYWORD => Some("nitride_core::boundary::csharp_type_keyword"),
         CSHARP_ASYNC_MODIFIER => Some("nitride_core::boundary::csharp_async_modifier"),
+        CSHARP_FIXED_KEYWORD => Some("nitride_core::boundary::csharp_fixed_keyword"),
+        CSHARP_LOCAL_FUNCTION_NAME => Some("nitride_core::boundary::csharp_local_function_name"),
         _ => None,
     }
 }
@@ -83,6 +93,8 @@ pub fn scan_names() -> &'static [&'static str] {
         CSHARP_LAMBDA_ARROW,
         CSHARP_TYPE_KEYWORD,
         CSHARP_ASYNC_MODIFIER,
+        CSHARP_FIXED_KEYWORD,
+        CSHARP_LOCAL_FUNCTION_NAME,
     ]
 }
 
@@ -120,6 +132,31 @@ pub fn csharp_type_keyword(text: &dyn Text, start: usize) -> Option<usize> {
 /// [`csharp_type_keyword`].
 pub fn csharp_async_modifier(text: &dyn Text, start: usize) -> Option<usize> {
     declaration::find_header_word(text, start, &["async"])
+}
+
+/// A port of CSNitrogen's `DeclarationBoundary.FindFixedKeyword`: the end of
+/// a `fixed` in a declaration header starting at `start`, or `None`; see
+/// [`csharp_type_keyword`].
+pub fn csharp_fixed_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+    declaration::find_header_word(text, start, &["fixed"])
+}
+
+/// A port of CSNitrogen's `LocalFunctionBoundary.FindLocalFunctionName`: the
+/// end of the `(` or `<` after a local function's name, when a statement
+/// starting at `start` can be a local function, or `None`.
+///
+/// The scan reads words, `< > , . : ? *` and balanced `[…]` and `(…)` groups.
+/// It accepts at a word followed by `(` or `<` when the token before the word
+/// can end a return type: a word other than a statement keyword such as
+/// `return`, or `> ? * ) ]`. It rejects at a word followed by `(` that cannot
+/// be such a name, as a call `Foo(a)` or `if (x)`, unless the word is a
+/// modifier that a tuple return type may follow; at a `(` that cannot open a
+/// tuple type; and at any other character. A non-ASCII character, a `\`
+/// escape or a `#` ends the scan with acceptance, since whether it is a space
+/// or part of a name depends on the profile. So the scan never rejects a
+/// header a local function grammar accepts.
+pub fn csharp_local_function_name(text: &dyn Text, start: usize) -> Option<usize> {
+    local_function::find_name(text, start)
 }
 
 const TYPE_KEYWORDS: [&str; 7] = [
@@ -905,6 +942,192 @@ mod declaration {
             );
             assert_eq!(
                 ends(csharp_async_modifier, "public Task asyncM() { }"),
+                None
+            );
+        }
+    }
+}
+
+mod local_function {
+    use super::Text;
+    use super::lambda::{skip_group, skip_trivia};
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Last {
+        Start,
+        Modifier,
+        TypeEnd,
+        Other,
+    }
+
+    const MODIFIERS: [&str; 6] = ["static", "async", "unsafe", "extern", "ref", "readonly"];
+    /// Reserved words a statement may put before a call but that cannot end a
+    /// type.
+    const STATEMENT_WORDS: [&str; 10] = [
+        "return", "throw", "new", "case", "goto", "else", "is", "as", "in", "out",
+    ];
+
+    pub(super) fn find_name(text: &dyn Text, start: usize) -> Option<usize> {
+        let mut at = start;
+        let mut last = Last::Start;
+        loop {
+            at = skip_trivia(text, at)?;
+            let c = text.get(at)?;
+            if c >= '\u{80}' || c == '\\' || c == '#' {
+                return Some(at + c.len_utf8());
+            }
+            if is_ascii_word(c) || c == '@' {
+                let verbatim = c == '@';
+                let word = if verbatim { at + 1 } else { at };
+                at += 1;
+                while text.get(at).is_some_and(is_ascii_word) {
+                    at += 1;
+                }
+                if let Some(joined) = text.get(at).filter(|&j| j >= '\u{80}' || j == '\\') {
+                    return Some(at + joined.len_utf8());
+                }
+                let next = skip_trivia(text, at)?;
+                let after = text.get(next)?;
+                if matches!(after, '(' | '<') && matches!(last, Last::TypeEnd | Last::Modifier) {
+                    return Some(next + 1);
+                }
+                let modifier = !verbatim && is_one_of(text, word, at, &MODIFIERS);
+                if after == '(' && !modifier {
+                    return None;
+                }
+                last = if modifier {
+                    Last::Modifier
+                } else if !verbatim && is_one_of(text, word, at, &STATEMENT_WORDS) {
+                    Last::Other
+                } else {
+                    Last::TypeEnd
+                };
+                at = next;
+                continue;
+            }
+            match c {
+                '(' if last == Last::TypeEnd => return None,
+                '(' | '[' => {
+                    at = skip_group(text, at)?;
+                    last = Last::TypeEnd;
+                }
+                '>' | '?' | '*' => {
+                    last = Last::TypeEnd;
+                    at += 1;
+                }
+                '<' | ',' | '.' | ':' => {
+                    last = Last::Other;
+                    at += 1;
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    fn is_ascii_word(c: char) -> bool {
+        c.is_ascii_alphanumeric() || c == '_'
+    }
+
+    fn is_one_of(text: &dyn Text, start: usize, end: usize, words: &[&str]) -> bool {
+        words.iter().any(|word| {
+            word.len() == end - start
+                && word
+                    .bytes()
+                    .enumerate()
+                    .all(|(i, b)| text.get(start + i) == Some(b as char))
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::super::{csharp_fixed_keyword, csharp_local_function_name};
+
+        #[test]
+        fn accepts_every_local_function_header_at_its_name() {
+            for (source, name) in [
+                ("int F() => 1;", "F("),
+                ("void F<T>() where T : new() { }", "F<"),
+                ("static int F(int x) => x;", "F("),
+                ("static (int, int) F() => (1, 2);", "F("),
+                ("(int a, string b) F() => default;", "F("),
+                ("(int, int)? F() => null;", "F("),
+                ("async Task F() { await G(); }", "F("),
+                ("static async Task<(int, int)> F() => default;", "F("),
+                ("ref int F(ref int x) => ref x;", "F("),
+                ("ref readonly int F(in int x) => ref x;", "F("),
+                ("static ref (int, int) F(ref (int, int) x) => ref x;", "F("),
+                ("List<Func<int>> F() => null;", "F("),
+                ("Dictionary<int, (string a, int b)> F() => null;", "F("),
+                ("int[] F() => null;", "F("),
+                ("int[,][] F() => null;", "F("),
+                ("int? F() => null;", "F("),
+                ("unsafe int* F() => null;", "F("),
+                ("unsafe delegate*<int, void> F() => null;", "F("),
+                ("global::System.Int32 F() => 0;", "F("),
+                ("@return F() => null;", "F("),
+                ("static extern int F();", "F("),
+                ("A<B>.C F() => null;", "F("),
+                ("int /* c */ F /* d */ () => 1;", "("),
+            ] {
+                // A modifier before a word and '(' or '<' accepts there already, as
+                // at `Task<` after `async`.
+                let end = csharp_local_function_name(&source, 0).expect(source);
+                assert!(end <= source.find(name).unwrap() + name.len(), "{source}");
+            }
+            // Non-ASCII and escapes end the scan with acceptance.
+            for source in [
+                "int\u{2000}F() => 1;",
+                "in\\u0074 F() => 1;",
+                "#if X\nint F() => 1;",
+            ] {
+                assert!(csharp_local_function_name(&source, 0).is_some(), "{source}");
+            }
+        }
+
+        #[test]
+        fn rejects_statements_that_are_not_local_functions() {
+            for source in [
+                "G();",
+                "a.B(c);",
+                "a.B<int>(c => { return c; });",
+                "var x = G();",
+                "int x = 1, y;",
+                "var (a, b) = (1, 2);",
+                "return;",
+                "return G(x);",
+                "throw new Exception();",
+                "yield return G(x);",
+                "if (a) G();",
+                "x++;",
+                "(a as B).C();",
+                "a?.B();",
+                "a[0] = G();",
+                "using (var d = G()) { }",
+                "List<int> items = new();",
+                "\"a\".G();",
+                "",
+            ] {
+                assert_eq!(csharp_local_function_name(&source, 0), None, "{source}");
+            }
+        }
+
+        #[test]
+        fn rejects_a_call_before_reading_its_arguments() {
+            // The scan stops at the '(' after a name that cannot follow a type.
+            let source = "a.B(\"unclosed";
+            assert_eq!(csharp_local_function_name(&source, 0), None);
+        }
+
+        #[test]
+        fn finds_fixed_only_among_header_words() {
+            assert_eq!(csharp_fixed_keyword(&"public fixed int B[4];", 0), Some(12));
+            assert_eq!(
+                csharp_fixed_keyword(&"[A(\"]\")] unsafe fixed char B[8];", 0),
+                Some(21)
+            );
+            assert_eq!(csharp_fixed_keyword(&"public int fixedCount;", 0), None);
+            assert_eq!(
+                csharp_fixed_keyword(&"[A(\"fixed\")] public int X;", 0),
                 None
             );
         }

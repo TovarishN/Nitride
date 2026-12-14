@@ -1,5 +1,7 @@
 syntax module CSharp.LocalFunctions
 {
+ // Whether a name followed by '(' or '<' can come after a return type here; see LocalFunctionBoundary.
+ boundary LocalFunctionName = CSNitrogen.Syntax.LocalFunctionBoundary.FindLocalFunctionName;
  extensible syntax LocalFunctionModifier {}
  extensible syntax SplitLocalFunctionModifiers {}
  extensible syntax ExternalAsyncModifier {}
@@ -17,7 +19,7 @@ syntax module CSharp.LocalFunctions
  }
  extend syntax CSharp.Statements.Statement
  {
-  | LocalFunctionStatement = !(context(CSharp.Statements.TopLevelStatement) with(CSharp.Statements.TopLevelStatement = false) CSharp.Declarations.ContextualTypeDeclarationStart)
+  | LocalFunctionStatement = scan(LocalFunctionName) !(context(CSharp.Statements.TopLevelStatement) with(CSharp.Statements.TopLevelStatement = false) CSharp.Declarations.ContextualTypeDeclarationStart)
     Value:with(CSharp.Statements.TopLevelStatement = false) LocalFunctionDeclaration
  }
 }
