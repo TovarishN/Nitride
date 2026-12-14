@@ -109,14 +109,21 @@ pub fn checkpoint(span: [u32; 2]) -> Result<(), Diagnostic> {
 }
 
 /// Capture once per operation; only consult tokens after a batch of work.
+///
+/// Once a check has reported cancellation, every later check reports it too.
+/// A caller that treats a failed lookahead as "no answer" may drop that first
+/// report; the next check, at the next unit of work, must not wait for another
+/// batch, or a cancelled parse runs on to its end.
 pub(crate) struct Poll {
     next: Cell<u64>,
+    cancelled: Cell<bool>,
     context: Context,
 }
 impl Poll {
     pub(crate) fn new() -> Self {
         Self {
             next: Cell::new(0),
+            cancelled: Cell::new(false),
             context: Context::capture(),
         }
     }
@@ -125,11 +132,18 @@ impl Poll {
         if self.context.0.is_none() {
             return Ok(());
         }
-        if work >= self.next.get() {
+        if self.cancelled.get() || work >= self.next.get() {
             self.next.set(work.saturating_add(1024));
-            self.context.check(span)?;
+            self.poll(span)?;
         }
         Ok(())
+    }
+    #[cold]
+    #[inline(never)]
+    fn poll(&self, span: [u32; 2]) -> Result<(), Diagnostic> {
+        let result = self.context.check(span);
+        self.cancelled.set(result.is_err());
+        result
     }
     pub(crate) fn enabled(&self) -> bool {
         self.context.0.is_some()
@@ -139,8 +153,8 @@ impl Poll {
     /// or speculative rewinds. Work zero checks the entry boundary.
     #[inline]
     pub(crate) fn check_unit(&self, work: u64, span: [u32; 2]) -> Result<(), Diagnostic> {
-        if work & 1023 == 0 {
-            self.context.check(span)?;
+        if self.cancelled.get() || work & 1023 == 0 {
+            self.poll(span)?;
         }
         Ok(())
     }
@@ -471,5 +485,23 @@ mod tests {
             )
         });
         assert_eq!(result.err().unwrap().category, "cancelled");
+    }
+
+    /// A lookahead may treat a failed check as "no answer" and go on; the next
+    /// check must still report the cancellation rather than wait a batch.
+    #[test]
+    fn a_poll_reports_cancellation_at_every_check_after_the_first() {
+        let token = CancellationToken::new();
+        with_cancellation(&token, || {
+            let poll = Poll::new();
+            assert!(poll.check(0, [0; 2]).is_ok());
+            token.cancel();
+            assert!(poll.check(1024, [0; 2]).is_err());
+            // Dropped by its caller; the parser goes on one unit of work.
+            assert!(poll.check(1025, [0; 2]).is_err());
+            assert!(poll.check_unit(1026, [0; 2]).is_err());
+            poll.rewind(1026, 0);
+            assert!(poll.check(1, [0; 2]).is_err());
+        });
     }
 }
