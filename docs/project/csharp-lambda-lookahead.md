@@ -1,7 +1,8 @@
 # Design: native lookahead for C# lambda heads
 
 Status: implemented, 2026-12-14: TovarishN/Nitrogen#97, TovarishN/CSNitrogen#282 and
-TovarishN/Nitride#74; declaration-header scans follow (below). Memoized attribute sections, measured
+TovarishN/Nitride#74; declaration-header scans, memoized lexical blocks and statement-header
+scans follow (below). Memoized attribute sections, measured
 in the prototype, are not part of it.
 
 ## Problem
@@ -206,18 +207,44 @@ exact. No grammar or tree changes.
 Dropping the `u8` alternative altogether would have saved 6.8%, so the memo
 recovers nearly all of it.
 
+## Follow-up: statement headers
+
+With the memo in, failed attempts were 17% of work on the tenth of the corpus.
+Two choices tried every statement as something it rarely is:
+
+- `Statement`'s prefix tried each statement as a local function first
+  (`LocalFunctionStatement`, 4.6 M failed work, with `SynchronousLocalFunction`
+  inside it), parsing a return type before the missing name rejected it.
+- `StandardStatement`'s body tried each one as a variable declaration before
+  its embedded forms (the largest part of its 8.6 M), so every call
+  `a.B(c);` parsed `a.B` as a type first.
+
+Both headers are a type followed by a name, and they differ only in what
+follows the name: `(` or `<` for a local function, `=`, `;` or `,` for a
+variable. One scan, `LocalFunctionBoundary`, serves both
+(`scan(LocalFunctionName)` and `scan(VariableName)`). It reads words,
+`< > , . : ? *` and balanced groups, accepts at a word followed by a follower
+when the token before it can end a type (a word other than `return`, `new` and
+the like, or `> ? * ) ]`), and rejects at a word followed by `(` that cannot be
+the name, so a call is rejected at its first `(` without reading its arguments.
+It accepts anything it cannot decide (non-ASCII text, `\` escapes, `#`), so it
+never rejects a header the grammar accepts. `FixedBufferMember` (1.4 M) gained
+`scan(FixedKeyword)`, the header-word scan of the type declarations.
+
+| Roslyn compilers corpus | Before | After |
+|---|---:|---:|
+| Local-function and fixed-buffer scans (TovarishN/CSNitrogen#285, TovarishN/Nitride#77) | 14.28 s | 13.67 s (−4.3%), work −2.1% |
+| Variable-declaration scan (TovarishN/CSNitrogen#286) | 14.03 s | 13.47 s (−4.0%), work −2.3% |
+| Trees identical | — | 3,391 / 3,391 each |
+
 ## Remaining waste
 
-On the tenth of the corpus failed attempts were 21% of work after the
-declaration scans. The next targets, by failed work:
+The targets left after the statement-header scans, by failed work on the
+tenth of the corpus before them:
 
-- `Expression` prefix (21.0 M before the memo, of which the `u8` raw string
-  was 13.1 M). Across all Pratt points the next failed alternatives are
-  pattern and switch-label forms (about 10 M together, few attempts but costly
-  ones), nullable and array type names (4.6 M) and `FixedBufferMember` (1.4 M),
-  which parses every member's header again like the type kinds did.
-- `StandardStatement` and `LocalFunctionDeclaration` (8.6 M and 3.5 M):
-  statements that start like local functions.
+- Pattern and switch-label forms (about 10 M together): few attempts but
+  costly ones, mostly in large `switch` statements.
+- Nullable and array type names (4.6 M) tried as prefixes of expressions.
 - `TypeDeclaration` (5.0 M): every kind is tried for each type declaration.
 - Attribute sections: wrapping them in a memoized extension point
   (`MemoAttributeSection*` with one transparent alternative) gave 4.5% in the

@@ -1,5 +1,7 @@
 syntax module CSharp.Statements
 {
+ // Whether a name followed by '=', ';' or ',' can come after a type here; see LocalFunctionBoundary.
+ boundary VariableName = CSNitrogen.Syntax.LocalFunctionBoundary.FindVariableName;
  context TopLevelStatement;
  syntax VariableInitializer = CSharp.Expressions.ArrayInitializer / CSharp.Expressions.Expression;
  syntax VariableDeclarator = Name:CSharp.Lexical.Identifier Initializer:("=" VariableInitializer)?;
@@ -41,7 +43,7 @@ syntax module CSharp.Statements
  extensible syntax Statement
  {
   | StandardStatement = !(context(TopLevelStatement) with(TopLevelStatement = false) CSharp.Declarations.ContextualTypeDeclarationStart)
-    Body:with(TopLevelStatement = false) (ConstantDeclaration ";" / VariableDeclaration ";" / LabeledStatement / EmbeddedStatement)
+    Body:with(TopLevelStatement = false) (ConstantDeclaration ";" / scan(VariableName) VariableDeclaration ";" / LabeledStatement / EmbeddedStatement)
  }
  syntax StatementFragment = Value:Statement;
 }
