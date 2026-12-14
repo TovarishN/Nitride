@@ -1331,6 +1331,10 @@ impl<'a, 'g> Parser<'a, 'g> {
                 }
             }
             Expr::Context(flag) => self.context & (1 << flag) != 0,
+            Expr::Scan { find, .. } => {
+                let at = self.position;
+                find(&crate::syntax::text::Tracked::new(&mut self.source), at).is_some()
+            }
             Expr::Scope { flag, value, inner } => {
                 let saved = self.context;
                 if *value {

@@ -184,6 +184,25 @@ impl SourceText {
     }
 }
 
+/// A reader as a scan finder's [`crate::boundary::Text`]: every offset the
+/// finder reads is observed, so a node is not reused after an edit there.
+pub(crate) struct Tracked<'r, 'a>(std::cell::RefCell<&'r mut Reader<'a>>);
+impl<'r, 'a> Tracked<'r, 'a> {
+    pub(crate) fn new(reader: &'r mut Reader<'a>) -> Self {
+        Self(std::cell::RefCell::new(reader))
+    }
+}
+impl crate::boundary::Text for Tracked<'_, '_> {
+    fn get(&self, at: usize) -> Option<char> {
+        let mut reader = self.0.borrow_mut();
+        let length = reader.len();
+        match reader.character(at) {
+            None if at < length => Some(crate::boundary::INSIDE),
+            found => found,
+        }
+    }
+}
+
 /// Cached contiguous piece access keeps ordinary scanning independent of piece count.
 pub(crate) struct Reader<'a> {
     source: &'a SourceText,

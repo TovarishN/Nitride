@@ -179,7 +179,7 @@ fn shared_choice(mut e: &Value) -> bool {
     fn no_node(e: &Value) -> bool {
         match e["kind"].as_str() {
             Some("label" | "scope") => no_node(&e["inner"]),
-            Some("predicate" | "context") => true,
+            Some("predicate" | "context" | "scan") => true,
             _ => false,
         }
     }

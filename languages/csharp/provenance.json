@@ -1,6 +1,6 @@
 {
   "source": "TovarishN/CSNitrogen",
-  "commit": "d6e93ce6955eae0ac634b28753bc8879ab459db3",
+  "commit": "e0fc5ea0b5aa72ce9585da81b179d419625bd466",
   "manifest": "src/CSNitrogen.Syntax/nitrogen.json",
   "profiles": {
     "CSharp1": {
@@ -1527,7 +1527,7 @@
     "Grammars/Iterators.ngr": "865a8b068c2273ec5960496b428a04294236e00ba57c465bf5a3a59fd251e91c",
     "Grammars/LabeledLoopControl.ngr": "85e7c4af5bdbecd4120e284ba0ab54f3fb32b9c4ce5cca4c782dbb498581590e",
     "Grammars/LambdaOptionalParameters.ngr": "4046eeb94580d0493ddbf2a5c9e63ba75f2f2a12c5327a6226ad9cea9f19e2f5",
-    "Grammars/Lambdas.ngr": "659e1eb11e56d6dfbdd041b08b37e67a9c47ab00c9626cb7a36c96abc7d89b20",
+    "Grammars/Lambdas.ngr": "e32c7eb20371572ca4e206b8c4b1ee4141fe8c46bd5a1c7a98875bec02987bd6",
     "Grammars/LeadingDigitSeparators.ngr": "729d1bad9317aabc9f1e743a235aa2c59f485c23b7adb8cd16ee3d46820cf747",
     "Grammars/Lexical.ngr": "51b7055119338dad29666b541e72edf930ca4cc909ca6741a66797df15990cff",
     "Grammars/ListPatterns.ngr": "26b5c127092f12462324a3f6da8442309e509fe0c7c2c9c3cf760159ce2a3521",

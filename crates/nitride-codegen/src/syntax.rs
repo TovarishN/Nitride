@@ -22,7 +22,7 @@ fn most_children(e: &Value) -> u8 {
             (Some(1), inner) => inner,
             _ => 2,
         },
-        "predicate" | "context" | "literal" | "class" | "any" => 0,
+        "predicate" | "context" | "scan" | "literal" | "class" | "any" => 0,
         _ => 2,
     }
 }
@@ -233,6 +233,12 @@ fn emit(
             )
         }
         "context" => format!("c.context({})", flag_bit(e)?),
+        "scan" => {
+            let boundary = text(&e["boundary"])?;
+            let find = nitride_core::boundary::scan_finder_path(boundary)
+                .ok_or_else(|| format!("unknown scan finder {boundary}"))?;
+            format!("c.scan({find})")
+        }
         "scope" => {
             let inner = emit(&e["inner"], ids, points, owner, next, serial)?;
             format!(

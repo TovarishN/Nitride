@@ -939,9 +939,10 @@ impl<'g> Analysis<'_, 'g> {
                 }
                 Some(result)
             }
-            Expr::Repeat { max: 0, .. } | Expr::Predicate { .. } | Expr::Context(_) => {
-                Some(Found::EMPTY)
-            }
+            Expr::Repeat { max: 0, .. }
+            | Expr::Predicate { .. }
+            | Expr::Context(_)
+            | Expr::Scan { .. } => Some(Found::EMPTY),
             Expr::Repeat { inner, min, max } => {
                 let inner = self.lead(inner, leads, depth + 1)?;
                 let mut found = Found {
@@ -1041,6 +1042,7 @@ fn checks_inline(expr: &Expr, depth: usize) -> bool {
     match expr {
         Expr::Predicate { .. }
         | Expr::Context(_)
+        | Expr::Scan { .. }
         | Expr::Lexical(_)
         | Expr::Capture { .. }
         | Expr::Run { .. }
@@ -1225,7 +1227,7 @@ fn first(
             nullable: false,
             ..Start::UNKNOWN
         },
-        Expr::Predicate { .. } | Expr::Context(_) => Start {
+        Expr::Predicate { .. } | Expr::Context(_) | Expr::Scan { .. } => Start {
             nullable: true,
             ..Start::default()
         },

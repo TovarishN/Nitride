@@ -88,6 +88,8 @@ impl<'g> Grammar<'g> {
                         Instruction::Predicate(expr, positive.then(|| get(inner)))
                     }
                     Expr::Context(flag) => Instruction::Context(*flag),
+                    // The probe parser runs the finder; a failed scan is not repaired.
+                    Expr::Scan { .. } => Instruction::Predicate(expr, None),
                     Expr::Scope { flag, value, inner } => Instruction::Scope {
                         flag: *flag,
                         value: *value,

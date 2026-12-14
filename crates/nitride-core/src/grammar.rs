@@ -74,6 +74,13 @@ pub enum Expr<'g> {
     /// `context(Flag)`: succeeds without consuming input when the parse
     /// context flag with this bit index is set.
     Context(u8),
+    /// `scan(B)`: succeeds without consuming input where scan finder `find`
+    /// (registered as `boundary`) reports an end from the cursor. Everything
+    /// it reads counts as read by the enclosing rule.
+    Scan {
+        boundary: &'g str,
+        find: crate::boundary::ScanFinder,
+    },
     /// `with(Flag = value) inner`: parses `inner` with one flag replaced.
     Scope {
         flag: u8,

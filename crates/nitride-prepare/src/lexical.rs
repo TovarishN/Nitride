@@ -248,6 +248,11 @@ impl Lowering<'_> {
                 json!({"kind":"bounded","boundary":target,
                     "inner":self.expand(&e["inner"], stack, in_text)?})
             }
+            "scan" => {
+                return Err(self
+                    .source
+                    .error(at, "scan tests are not supported inside a lexical block"));
+            }
             "lexical" => return Err(self.source.error(at, "a lexical block cannot nest")),
             _ => {
                 let mut out = e.clone();

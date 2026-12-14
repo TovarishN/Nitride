@@ -241,6 +241,7 @@ fn span(value: &Value) -> [usize; 2] {
 
 /// Expands every grammar function call in the modules' rule bodies.
 pub fn expand(modules: &mut [Module], sources: &[Source]) -> Result<(), PrepareError> {
+    scan_tests(modules, sources)?;
     let has_calls = modules.iter().any(|m| {
         !m.functions.is_empty()
             || m.rules.iter().any(|r| rule_has(r, "call"))
@@ -277,6 +278,93 @@ pub fn expand(modules: &mut [Module], sources: &[Source]) -> Result<(), PrepareE
                         "this expression can appear only in a grammar function",
                     ));
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Nitrogen's `scan(B)` test: a call of `scan` with one bare name, where no
+/// grammar function named `scan` is visible from the calling module, becomes
+/// a scan of boundary `B` with its finder resolved. Without such a function
+/// the call could not expand, so a grammar that defines `scan` keeps its
+/// meaning. Calls in function bodies stay calls.
+fn scan_tests(modules: &mut [Module], sources: &[Source]) -> Result<(), PrepareError> {
+    let defining: HashSet<String> = modules
+        .iter()
+        .filter(|m| m.functions.iter().any(|f| f.name == "scan"))
+        .map(|m| m.name.clone())
+        .collect();
+    for module in modules.iter_mut() {
+        if defining.contains(&module.name) || module.imports.iter().any(|m| defining.contains(m)) {
+            continue;
+        }
+        let source = &sources[module.source];
+        let boundaries = &module.boundaries;
+        for rule in module
+            .rules
+            .iter_mut()
+            .chain(module.extensions.iter_mut().flat_map(|(_, a)| a.iter_mut()))
+        {
+            scan_rule(rule, boundaries, source)?;
+        }
+    }
+    Ok(())
+}
+
+fn scan_rule(
+    rule: &mut crate::parser::Rule,
+    boundaries: &[(String, String, [usize; 2])],
+    source: &Source,
+) -> Result<(), PrepareError> {
+    scan_expr(&mut rule.body, rule.lexical, boundaries, source)?;
+    for alternative in rule.alternatives.iter_mut().flatten() {
+        scan_rule(alternative, boundaries, source)?;
+    }
+    Ok(())
+}
+
+fn scan_expr(
+    expr: &mut Value,
+    token: bool,
+    boundaries: &[(String, String, [usize; 2])],
+    source: &Source,
+) -> Result<(), PrepareError> {
+    if expr["kind"] == "call" && expr["name"] == "scan" {
+        if let Some([argument]) = expr["args"].as_array().map(Vec::as_slice) {
+            if argument["v"] == "name" {
+                let at = span(expr);
+                let name = argument["name"].as_str().unwrap_or_default();
+                let Some((_, target, _)) = boundaries.iter().find(|(n, _, _)| n == name) else {
+                    return Err(source.error(at, format!("unknown boundary '{name}'")));
+                };
+                if token {
+                    return Err(source.error(at, "scan tests require syntax rules"));
+                }
+                if nitride_core::boundary::scan_finder(target).is_none() {
+                    return Err(source.error(
+                        at,
+                        format!(
+                            "scan finder {target} is not built into Nitride (built in: {})",
+                            nitride_core::boundary::scan_names().join(", ")
+                        ),
+                    ));
+                }
+                *expr = json!({"kind":"scan","boundary":target,"_span":expr["_span"]});
+                return Ok(());
+            }
+        }
+    }
+    if let Some(object) = expr.as_object_mut() {
+        for value in object.values_mut() {
+            match value {
+                Value::Array(items) => {
+                    for item in items.iter_mut().filter(|i| i.is_object()) {
+                        scan_expr(item, token, boundaries, source)?;
+                    }
+                }
+                Value::Object(_) => scan_expr(value, token, boundaries, source)?,
+                _ => {}
             }
         }
     }

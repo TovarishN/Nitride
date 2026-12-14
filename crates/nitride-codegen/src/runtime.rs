@@ -620,6 +620,14 @@ impl Builder {
                         rule: int(f.get("rule")?)?,
                         inner: self.reference(f.get("inner")?, Self::expr)?,
                     },
+                    "Scan" => {
+                        let boundary = self.str(f.get("boundary")?)?;
+                        let find =
+                            nitride_core::boundary::scan_finder(boundary).ok_or_else(|| {
+                                format!("generated table: unknown scan finder {boundary}")
+                            })?;
+                        Expr::Scan { boundary, find }
+                    }
                     "Bounded" => {
                         let boundary = self.str(f.get("boundary")?)?;
                         if nitride_core::boundary::finder(boundary).is_none() {
