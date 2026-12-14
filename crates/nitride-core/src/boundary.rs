@@ -11,6 +11,83 @@
 /// `(source, start) -> end`, in UTF-8 byte offsets.
 pub type Finder = fn(&str, usize) -> Option<usize>;
 
+/// Text a scan finder reads by UTF-8 byte offset: the character starting at
+/// `at`, [`INSIDE`] for an offset inside a multi-byte character, and `None`
+/// past the end. A parser records every offset read for incremental reuse.
+pub trait Text {
+    fn get(&self, at: usize) -> Option<char>;
+}
+
+/// What [`Text::get`] reads at an offset inside a multi-byte character.
+pub const INSIDE: char = '\u{1}';
+
+impl Text for str {
+    #[inline]
+    fn get(&self, at: usize) -> Option<char> {
+        if at >= self.len() {
+            return None;
+        }
+        if !self.is_char_boundary(at) {
+            return Some(INSIDE);
+        }
+        self[at..].chars().next()
+    }
+}
+
+/// A contiguous source as a `&dyn Text`.
+impl Text for &str {
+    #[inline]
+    fn get(&self, at: usize) -> Option<char> {
+        Text::get(*self, at)
+    }
+}
+
+/// A `scan(B)` test's finder: `(text, start) -> end`, where `end` is any
+/// offset from `start` to the end of the text when the test passes, and
+/// `None` when it fails. Unlike a [`Finder`] it reads through [`Text`], so
+/// its reads are recorded exactly, on failure as on success.
+pub type ScanFinder = fn(&dyn Text, usize) -> Option<usize>;
+
+/// CSNitrogen's lambda arrow test: whether a lambda's `=>` can follow a head
+/// starting here.
+pub const CSHARP_LAMBDA_ARROW: &str = "CSNitrogen.Syntax.LambdaBoundary.FindArrow";
+
+/// The scan finder registered under `name`.
+pub fn scan_finder(name: &str) -> Option<ScanFinder> {
+    match name {
+        CSHARP_LAMBDA_ARROW => Some(csharp_lambda_arrow),
+        _ => None,
+    }
+}
+
+/// The Rust path of the scan finder registered under `name`, for generated
+/// parsers.
+pub fn scan_finder_path(name: &str) -> Option<&'static str> {
+    match name {
+        CSHARP_LAMBDA_ARROW => Some("nitride_core::boundary::csharp_lambda_arrow"),
+        _ => None,
+    }
+}
+
+/// Every registered scan finder name.
+pub fn scan_names() -> &'static [&'static str] {
+    &[CSHARP_LAMBDA_ARROW]
+}
+
+/// A port of CSNitrogen's `LambdaBoundary.FindArrow`: the end of the `=>`
+/// a lambda head starting at `start` can reach, or `None`.
+///
+/// The scan is conservative: it never rejects a head a lambda grammar
+/// accepts, and may accept text the grammar then rejects. It skips trivia;
+/// words (identifiers, keywords, any non-ASCII character, `\\u` escapes);
+/// `. : ? * @`; `< >`, with a `,` only inside them; and balanced `(…)` and
+/// `[…]` groups, whose literals and comments it skips whole. After a
+/// parenthesized group only `=>`, another group, or the `?`, `[` or `*` of a
+/// tuple return type may follow.
+pub fn csharp_lambda_arrow(text: &dyn Text, start: usize) -> Option<usize> {
+    lambda::find_arrow(text, start)
+}
+
 /// CSNitrogen's raw interpolation hole: the code before the hole's first
 /// depth-zero `:` or `}`.
 pub const CSHARP_INTERPOLATION_HOLE: &str =
@@ -73,11 +150,10 @@ mod csharp {
         depth: u32,
     }
 
-    /// Stands for a byte inside a multi-byte character.
-    const INSIDE: char = '\u{1}';
+    use super::{INSIDE, Text};
 
-    struct Scanner<'a> {
-        source: &'a str,
+    struct Scanner<'a, T: Text + ?Sized> {
+        source: &'a T,
         start: usize,
     }
 
@@ -117,25 +193,35 @@ mod csharp {
         Some(scanner.scan(body, scanner.create_frame(body, opening), allow_raw))
     }
 
-    fn is_newline(c: char) -> bool {
+    /// The interpolated, verbatim-interpolated or raw string literal opening
+    /// at `at` in `source`, and whether it is closed; `None` when none opens
+    /// there. CSNitrogen's `InterpolatedStringBoundary.TrackedLiteral`.
+    pub(super) fn literal<T: Text + ?Sized>(source: &T, at: usize) -> Option<(usize, bool)> {
+        let scanner = Scanner { source, start: 0 };
+        if !scanner.starts_opening(at, true) {
+            return None;
+        }
+        let opening = scanner.find_opening(at, true);
+        if opening.length == 0 {
+            return None;
+        }
+        let body = at + opening.length;
+        Some(scanner.scan(body, scanner.create_frame(body, opening), true))
+    }
+
+    pub(super) fn is_newline(c: char) -> bool {
         matches!(c, '\r' | '\n' | '\u{85}' | '\u{2028}' | '\u{2029}')
     }
 
-    impl Scanner<'_> {
+    impl<T: Text + ?Sized> Scanner<'_, T> {
         fn get(&self, at: usize) -> Option<char> {
-            if at >= self.source.len() {
-                return None;
-            }
-            if !self.source.is_char_boundary(at) {
-                return Some(INSIDE);
-            }
-            self.source[at..].chars().next()
+            self.source.get(at)
         }
         fn read(&self, at: usize) -> char {
             self.get(at).unwrap_or('\0')
         }
         fn run_end(&self, mut at: usize, character: u8) -> usize {
-            while self.source.as_bytes().get(at) == Some(&character) {
+            while self.get(at) == Some(character as char) {
                 at += 1;
             }
             at
@@ -383,6 +469,265 @@ mod csharp {
         fn reports_no_end_when_the_hole_is_open() {
             assert_eq!(end("{a + (b"), None);
             assert_eq!(end("{a /* :"), None);
+        }
+    }
+}
+
+/// CSNitrogen's `LambdaBoundary`, from UTF-16 to UTF-8 offsets. Every
+/// delimiter it tests is ASCII; words step a whole character at a time.
+mod lambda {
+    use super::Text;
+    use super::csharp::{is_newline, literal};
+
+    pub(super) fn find_arrow(text: &dyn Text, start: usize) -> Option<usize> {
+        let mut at = start;
+        // Open `<` of a generic return type: only there may a `,` appear.
+        let mut angles = 0u32;
+        let mut after_parens = false;
+        // The last token was a word other than a modifier: another word may
+        // not follow, since a return type is followed by its parameter list.
+        let mut after_name = false;
+        loop {
+            at = skip_trivia(text, at)?;
+            let c = text.get(at)?;
+            if after_parens && !matches!(c, '=' | '(' | '[' | '?' | '*') {
+                return None;
+            }
+            match c {
+                '=' => return (text.get(at + 1) == Some('>')).then_some(at + 2),
+                _ if is_word(c) => {
+                    if after_name {
+                        return None;
+                    }
+                    let word = at;
+                    while let Some(part) = text.get(at).filter(|&part| is_word(part)) {
+                        at += part.len_utf8();
+                    }
+                    after_name = !is_modifier(text, word, at);
+                    continue;
+                }
+                '(' => {
+                    at = skip_group(text, at)?;
+                    after_parens = true;
+                }
+                '[' => at = skip_group(text, at)?,
+                '<' => {
+                    angles += 1;
+                    at += 1;
+                }
+                '>' if angles > 0 => {
+                    angles -= 1;
+                    at += 1;
+                }
+                ',' if angles > 0 => at += 1,
+                '.' | ':' | '?' | '*' | '@' => at += 1,
+                _ => return None,
+            }
+            after_name = false;
+        }
+    }
+
+    /// Whether the word in `[start, end)` is a modifier that may precede
+    /// another word in a lambda head.
+    fn is_modifier(text: &dyn Text, start: usize, end: usize) -> bool {
+        const MODIFIERS: [&str; 5] = ["async", "static", "ref", "readonly", "scoped"];
+        MODIFIERS.iter().any(|modifier| {
+            modifier.len() == end - start
+                && modifier
+                    .chars()
+                    .enumerate()
+                    .all(|(i, c)| text.get(start + i) == Some(c))
+        })
+    }
+
+    /// Identifier characters; any non-ASCII character counts, so Unicode
+    /// names pass.
+    fn is_word(c: char) -> bool {
+        c.is_ascii_alphanumeric() || c == '_' || c == '\\' || c >= '\u{80}'
+    }
+
+    /// The offset after whitespace and comments; `None` inside an unclosed
+    /// comment.
+    fn skip_trivia(text: &dyn Text, mut at: usize) -> Option<usize> {
+        while let Some(c) = text.get(at) {
+            if matches!(c, ' ' | '\t' | '\u{b}' | '\u{c}') || is_newline(c) {
+                at += c.len_utf8();
+                continue;
+            }
+            if c != '/' {
+                break;
+            }
+            match text.get(at + 1) {
+                Some('/') => {
+                    while let Some(comment) = text.get(at).filter(|&c| !is_newline(c)) {
+                        at += comment.len_utf8().max(1);
+                    }
+                }
+                Some('*') => {
+                    at += 2;
+                    loop {
+                        let comment = text.get(at)?;
+                        if comment == '*' && text.get(at + 1) == Some('/') {
+                            break;
+                        }
+                        at += 1;
+                    }
+                    at += 2;
+                }
+                _ => break,
+            }
+        }
+        Some(at)
+    }
+
+    /// The end of the bracketed group opening at `at`, counting `( [ {`
+    /// against `) ] }`; `None` when it does not close. A lambda head's groups
+    /// nest properly, so the count ends where a matching stack would.
+    fn skip_group(text: &dyn Text, mut at: usize) -> Option<usize> {
+        let mut depth = 1u32;
+        at += 1;
+        while depth > 0 {
+            at = skip_trivia(text, at)?;
+            let c = text.get(at)?;
+            match c {
+                '(' | '[' | '{' => {
+                    depth += 1;
+                    at += 1;
+                }
+                ')' | ']' | '}' => {
+                    depth -= 1;
+                    at += 1;
+                }
+                '@' if text.get(at + 1) == Some('"') => at = skip_verbatim(text, at + 2)?,
+                '@' | '$' => at = skip_literal(text, at)?,
+                '"' if is_raw_opening(text, at) => at = skip_literal(text, at)?,
+                '"' | '\'' => at = skip_quoted(text, at, c)?,
+                _ => at += 1,
+            }
+        }
+        Some(at)
+    }
+
+    /// Past the interpolated or raw literal opening at `at`, or past `at`
+    /// when none opens there; `None` when the literal does not close.
+    fn skip_literal(text: &dyn Text, at: usize) -> Option<usize> {
+        match literal(text, at) {
+            Some((end, true)) => Some(end),
+            Some((_, false)) => None,
+            None => Some(at + 1),
+        }
+    }
+
+    fn is_raw_opening(text: &dyn Text, at: usize) -> bool {
+        text.get(at + 1) == Some('"') && text.get(at + 2) == Some('"')
+    }
+
+    /// The end of the verbatim string whose body starts at `at`; `None` when
+    /// unclosed.
+    fn skip_verbatim(text: &dyn Text, mut at: usize) -> Option<usize> {
+        loop {
+            match text.get(at)? {
+                '"' if text.get(at + 1) == Some('"') => at += 2,
+                '"' => return Some(at + 1),
+                _ => at += 1,
+            }
+        }
+    }
+
+    /// The end of the regular string or character literal opening at `at`;
+    /// `None` when unclosed.
+    fn skip_quoted(text: &dyn Text, mut at: usize, quote: char) -> Option<usize> {
+        at += 1;
+        loop {
+            match text.get(at)? {
+                '\\' => at += 2,
+                c if is_newline(c) => return None,
+                c if c == quote => return Some(at + 1),
+                _ => at += 1,
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        fn arrow(source: &str) -> Option<&str> {
+            super::find_arrow(&source, 0).map(|end| &source[..end])
+        }
+
+        #[test]
+        fn finds_the_arrow_after_every_head_form() {
+            for head in [
+                "x =>",
+                "() =>",
+                "(x, y) =>",
+                "(int x, string y) =>",
+                "@class =>",
+                "名前 =>",
+                "\\u0078 =>",
+                "x /* ) */ =>",
+                "(x // )\n) =>",
+                "(string s = \")=>(\") =>",
+                "(string s = @\"\"\")\") =>",
+                "(string s = @\")\" + \"\"\"\n)\n\"\"\") =>",
+                "(string s = $@\"{(1)})\") =>",
+                "(string s = \"\"\" ) \"\"\") =>",
+                "(string s = $\"{(1)}\") =>",
+                "(char c = ')') =>",
+                "(char c = '\\'') =>",
+                "([A(\")\")] int a) =>",
+                "[return: A(\"]\")] int () =>",
+                "int[,]? () =>",
+                "System.Collections.Generic.Dictionary<int, string> () =>",
+                "global::System.Int32 () =>",
+                "(int, int)? () =>",
+                "(int, int)[] () =>",
+                "ref readonly int () =>",
+                "async static x =>",
+                "static async x =>",
+                "async () =>",
+                "(scoped ref int x) =>",
+            ] {
+                assert_eq!(arrow(&format!("{head} body")), Some(head), "{head}");
+            }
+        }
+
+        #[test]
+        fn rejects_heads_no_arrow_follows() {
+            for source in [
+                "F(a, b);",
+                "(a) + b",
+                "a < b, c",
+                "a > b",
+                "x[0];",
+                "F(\"=>\")",
+                "F(/* => */ a)",
+                "(a) == b",
+                "A.B or C.D or E =>",
+                "int x =>",
+                "x y =>",
+                "(\"unclosed) => x",
+                "(a /* unclosed",
+                "x",
+                "",
+            ] {
+                assert_eq!(arrow(source), None, "{source}");
+            }
+        }
+
+        #[test]
+        fn reads_through_text_without_a_contiguous_source() {
+            // A text that records the furthest offset read.
+            struct Recorded<'a>(&'a str, std::cell::Cell<usize>);
+            impl super::Text for Recorded<'_> {
+                fn get(&self, at: usize) -> Option<char> {
+                    self.1.set(self.1.get().max(at + 1));
+                    super::Text::get(self.0, at)
+                }
+            }
+            let text = Recorded("F(a, b); x => x", std::cell::Cell::new(0));
+            assert_eq!(super::find_arrow(&text, 0), None);
+            // It stopped at the `;` after the group, not at the later arrow.
+            assert_eq!(text.1.get(), "F(a, b);".len());
         }
     }
 }

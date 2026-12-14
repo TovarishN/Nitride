@@ -1,5 +1,7 @@
 syntax module CSharp.Lambdas
 {
+ // Rejects a lambda attempt where no '=>' can follow its head (see LambdaBoundary.cs).
+ boundary LambdaArrow = CSNitrogen.Syntax.LambdaBoundary.FindArrow;
  syntax LambdaEmptySignature = "(" ")";
  syntax LambdaSingleSignature = Name:CSharp.Lexical.Identifier;
  syntax LambdaImplicitSignature = "(" Items:(CSharp.Lexical.Identifier; ",")+ ")";
@@ -17,10 +19,10 @@ syntax module CSharp.Lambdas
  {
   | LambdaExpression =
     (!context(CSharp.Expressions.InRelationalPatternOperand) !context(CSharp.Expressions.BeforeSwitchArmArrow)
-      Attributes:LambdaAttributes? &CSharp.AnonymousMethods.AsyncMarker with(CSharp.Core.Await = true)
+      scan(LambdaArrow) Attributes:LambdaAttributes? &CSharp.AnonymousMethods.AsyncMarker with(CSharp.Core.Await = true)
       (Async:CSharp.AnonymousMethods.AsyncMarker? Return:LambdaReturnType? Parameters:LambdaSignature "=>" Body:LambdaBody)) /
     (!context(CSharp.Expressions.InRelationalPatternOperand) !context(CSharp.Expressions.BeforeSwitchArmArrow)
-      Attributes:LambdaAttributes? !CSharp.AnonymousMethods.AsyncMarker
+      scan(LambdaArrow) Attributes:LambdaAttributes? !CSharp.AnonymousMethods.AsyncMarker
       (Async:CSharp.AnonymousMethods.AsyncMarker? Return:LambdaReturnType? Parameters:LambdaSignature "=>" Body:LambdaBody))
     precedence 10 right
  }

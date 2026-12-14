@@ -1157,6 +1157,7 @@ impl<'g> Parser<'g, '_> {
                 }
             }
             Expr::Context(flag) => self.context & (1 << flag) != 0,
+            Expr::Scan { find, .. } => find(&self.source, self.position).is_some(),
             Expr::Scope { flag, value, inner } => {
                 let saved = self.context;
                 if *value {

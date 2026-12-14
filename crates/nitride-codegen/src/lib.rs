@@ -1268,6 +1268,12 @@ fn emit_expr_with(e: &Value, ids: &HashMap<&str, u16>, memoize: bool) -> Result<
         ),
         "ref" => format!("Expr::Ref({})", lookup(ids, text(&e["name"])?)?),
         "context" => format!("Expr::Context({})", flag_bit(e)?),
+        "scan" => {
+            let boundary = text(&e["boundary"])?;
+            let find = nitride_core::boundary::scan_finder_path(boundary)
+                .ok_or_else(|| format!("unknown scan finder {boundary}"))?;
+            format!("Expr::Scan {{boundary:{},find:{find}}}", quoted(boundary))
+        }
         "scope" => format!(
             "Expr::Scope {{flag:{},value:{},inner:&{}}}",
             flag_bit(e)?,
@@ -1417,7 +1423,7 @@ fn flag_bit(e: &Value) -> Result<u8, String> {
 fn nullable(e: &Value, empty: &[bool], ids: &HashMap<&str, u16>) -> bool {
     match e["kind"].as_str().unwrap_or("") {
         "literal" => e["text"] == "",
-        "predicate" | "context" => true,
+        "predicate" | "context" | "scan" => true,
         "scope" | "lexical" | "node" | "spaced" | "bounded" => nullable(&e["inner"], empty, ids),
         "ref" => ids
             .get(e["name"].as_str().unwrap_or(""))

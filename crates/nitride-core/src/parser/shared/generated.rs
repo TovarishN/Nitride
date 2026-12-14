@@ -107,6 +107,17 @@ impl<'p, 's, 'g> SyntaxContext<'p, 's, 'g> {
     pub fn context(&self, flag: u8) -> bool {
         self.parser.context & (1 << flag) != 0
     }
+    /// `scan(B)`: whether scan finder `find` reports an end from the cursor.
+    /// Its reads count as the enclosing rule's.
+    #[inline]
+    pub fn scan(&mut self, find: crate::boundary::ScanFinder) -> bool {
+        let at = self.parser.position;
+        find(
+            &crate::syntax::text::Tracked::new(&mut self.parser.source),
+            at,
+        )
+        .is_some()
+    }
     /// Enters `with(Flag = value)`; returns the context to restore.
     #[inline]
     pub fn enter_scope(&mut self, flag: u8, value: bool) -> u64 {
