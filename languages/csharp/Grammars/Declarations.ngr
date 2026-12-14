@@ -1,5 +1,8 @@
 syntax module CSharp.Declarations
 {
+ // Members are tried as each kind of type first: the scan rejects a header with no type keyword
+ // before the attempt parses its attributes and modifiers again.
+ boundary TypeKeyword = CSNitrogen.Syntax.DeclarationBoundary.FindTypeKeyword;
  context StructModifiers;
  context InExtensionBlock;
  context InPropertyFieldContext;
@@ -16,24 +19,24 @@ syntax module CSharp.Declarations
  // The next token selects a braced or semicolon body, so a braced body is parsed once.
  // The context keeps a semicolon from closing a body that opened with a brace.
  context BracedTypeBody;
- syntax ClassDeclaration = Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "class" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? PrimaryConstructor:ClassPrimaryConstructor? Bases:Bases? Constraints:TypeConstraints?
+ syntax ClassDeclaration = scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "class" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? PrimaryConstructor:ClassPrimaryConstructor? Bases:Bases? Constraints:TypeConstraints?
    &"{" with(BracedTypeBody = true) ("{"? Members:ClassMember* ("}" / !context(BracedTypeBody) SemicolonTypeBody) ";"?) /
-   Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "class" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? PrimaryConstructor:ClassPrimaryConstructor? Bases:Bases? Constraints:TypeConstraints?
+   scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "class" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? PrimaryConstructor:ClassPrimaryConstructor? Bases:Bases? Constraints:TypeConstraints?
    &SemicolonTypeBody with(BracedTypeBody = false) ("{"? Members:ClassMember* ("}" / !context(BracedTypeBody) SemicolonTypeBody) ";"?);
- syntax StructDeclaration = Attributes:CSharp.Attributes.AttributeSection* Modifiers:with(CSharp.Declarations.StructModifiers = true) Modifier* "struct" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? PrimaryConstructor:StructPrimaryConstructor? Bases:Bases? Constraints:TypeConstraints?
+ syntax StructDeclaration = scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:with(CSharp.Declarations.StructModifiers = true) Modifier* "struct" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? PrimaryConstructor:StructPrimaryConstructor? Bases:Bases? Constraints:TypeConstraints?
    &"{" with(BracedTypeBody = true) ("{"? Members:ClassMember* ("}" / !context(BracedTypeBody) SemicolonTypeBody) ";"?) /
-   Attributes:CSharp.Attributes.AttributeSection* Modifiers:with(CSharp.Declarations.StructModifiers = true) Modifier* "struct" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? PrimaryConstructor:StructPrimaryConstructor? Bases:Bases? Constraints:TypeConstraints?
+   scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:with(CSharp.Declarations.StructModifiers = true) Modifier* "struct" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? PrimaryConstructor:StructPrimaryConstructor? Bases:Bases? Constraints:TypeConstraints?
    &SemicolonTypeBody with(BracedTypeBody = false) ("{"? Members:ClassMember* ("}" / !context(BracedTypeBody) SemicolonTypeBody) ";"?);
- syntax InterfaceDeclaration = Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "interface" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? Bases:Bases? Constraints:TypeConstraints?
+ syntax InterfaceDeclaration = scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "interface" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? Bases:Bases? Constraints:TypeConstraints?
    &"{" with(BracedTypeBody = true) ("{"? Members:InterfaceMember* ("}" / !context(BracedTypeBody) SemicolonTypeBody) ";"?) /
-   Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "interface" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? Bases:Bases? Constraints:TypeConstraints?
+   scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "interface" Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? Bases:Bases? Constraints:TypeConstraints?
    &SemicolonTypeBody with(BracedTypeBody = false) ("{"? Members:InterfaceMember* ("}" / !context(BracedTypeBody) SemicolonTypeBody) ";"?);
  syntax EnumMember = Attributes:CSharp.Attributes.AttributeSection* Name:CSharp.Lexical.Identifier Value:("=" CSharp.Expressions.Expression)?;
- syntax EnumDeclaration = Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "enum" Name:CSharp.Lexical.Identifier Base:(":" CSharp.NamesTypes.BuiltinType)?
+ syntax EnumDeclaration = scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "enum" Name:CSharp.Lexical.Identifier Base:(":" CSharp.NamesTypes.BuiltinType)?
    &"{" with(BracedTypeBody = true) ("{"? Members:((EnumMember; ",")+ ","?)? ("}" / !context(BracedTypeBody) SemicolonTypeBody) ";"?) /
-   Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "enum" Name:CSharp.Lexical.Identifier Base:(":" CSharp.NamesTypes.BuiltinType)?
+   scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "enum" Name:CSharp.Lexical.Identifier Base:(":" CSharp.NamesTypes.BuiltinType)?
    &SemicolonTypeBody with(BracedTypeBody = false) ("{"? Members:((EnumMember; ",")+ ","?)? ("}" / !context(BracedTypeBody) SemicolonTypeBody) ";"?);
- syntax DelegateDeclaration = Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "delegate" Ref:CSharp.NamesTypes.ReferenceModifier? Return:CSharp.NamesTypes.ReturnType Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? Parameters:CSharp.Attributes.ParameterList Constraints:TypeConstraints? ";";
+ syntax DelegateDeclaration = scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection* Modifiers:Modifier* "delegate" Ref:CSharp.NamesTypes.ReferenceModifier? Return:CSharp.NamesTypes.ReturnType Name:CSharp.Lexical.Identifier TypeParameters:TypeParameters? Parameters:CSharp.Attributes.ParameterList Constraints:TypeConstraints? ";";
  extensible syntax ContextualTypeDeclarationStart { }
  extensible syntax ContextualMemberModifier { }
  extensible syntax TypeDeclaration
