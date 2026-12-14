@@ -1,6 +1,6 @@
 {
   "source": "TovarishN/CSNitrogen",
-  "commit": "56afb20ba1524444143ae618d7ab15f991e4ffea",
+  "commit": "88889efecc5fe2252d8720a24d42d080ba6671eb",
   "manifest": "src/CSNitrogen.Syntax/nitrogen.json",
   "profiles": {
     "CSharp1": {
