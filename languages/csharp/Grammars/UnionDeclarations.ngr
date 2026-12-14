@@ -1,12 +1,12 @@
 syntax module CSharp.UnionDeclarations
 {
- boundary TypeKeyword = CSNitrogen.Syntax.DeclarationBoundary.FindTypeKeyword;
+ boundary UnionHeader = CSNitrogen.Syntax.DeclarationBoundary.FindUnionKeyword;
  token UnionKeyword = "union" !(CSharp.Lexical.IdPart / CSharp.Lexical.ScalarPart / CSharp.Lexical.UnicodePart);
 
  syntax UnionCaseList = "(" Types:(CSharp.NamesTypes.TypeReference; ",")+ ")";
  syntax BracedUnionBody = "{" Members:CSharp.Declarations.ClassMember* "}" ";"?;
  syntax UnionBody = BracedUnionBody / ";";
- syntax UnionDeclaration = scan(TypeKeyword) Attributes:CSharp.Attributes.AttributeSection*
+ syntax UnionDeclaration = scan(UnionHeader) Attributes:CSharp.Attributes.AttributeSection*
     Modifiers:with(CSharp.Declarations.StructModifiers = true) CSharp.Declarations.Modifier*
     Keyword:UnionKeyword Name:CSharp.Lexical.Identifier TypeParameters:CSharp.Declarations.TypeParameters?
     Cases:UnionCaseList? Interfaces:CSharp.Declarations.Bases? Constraints:CSharp.Declarations.TypeConstraints?
@@ -18,7 +18,7 @@ syntax module CSharp.UnionDeclarations
  }
  extend syntax CSharp.Declarations.ContextualTypeDeclarationStart
  {
-  | UnionDeclarationStart = scan(TypeKeyword) CSharp.Attributes.AttributeSection*
+  | UnionDeclarationStart = scan(UnionHeader) CSharp.Attributes.AttributeSection*
       with(CSharp.Declarations.StructModifiers = true) CSharp.Declarations.Modifier*
       UnionKeyword CSharp.Lexical.Identifier
  }

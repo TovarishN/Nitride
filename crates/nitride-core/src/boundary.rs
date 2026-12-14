@@ -61,6 +61,47 @@ pub const CSHARP_FIXED_KEYWORD: &str = "CSNitrogen.Syntax.DeclarationBoundary.Fi
 /// Finds a local function's name, followed by `(` or `<`, after a return type.
 pub const CSHARP_LOCAL_FUNCTION_NAME: &str =
     "CSNitrogen.Syntax.LocalFunctionBoundary.FindLocalFunctionName";
+/// Finds `params` in a parameter list.
+pub const CSHARP_PARAMS_KEYWORD: &str = "CSNitrogen.Syntax.ParameterBoundary.FindParamsKeyword";
+/// The per-kind type declaration scans: each accepts only when the header's
+/// first type keyword is its own.
+pub const CSHARP_TYPE_KIND_SCANS: [(&str, &str, ScanFinder); 7] = [
+    (
+        "CSNitrogen.Syntax.DeclarationBoundary.FindClassKeyword",
+        "nitride_core::boundary::csharp_class_keyword",
+        csharp_class_keyword,
+    ),
+    (
+        "CSNitrogen.Syntax.DeclarationBoundary.FindStructKeyword",
+        "nitride_core::boundary::csharp_struct_keyword",
+        csharp_struct_keyword,
+    ),
+    (
+        "CSNitrogen.Syntax.DeclarationBoundary.FindInterfaceKeyword",
+        "nitride_core::boundary::csharp_interface_keyword",
+        csharp_interface_keyword,
+    ),
+    (
+        "CSNitrogen.Syntax.DeclarationBoundary.FindEnumKeyword",
+        "nitride_core::boundary::csharp_enum_keyword",
+        csharp_enum_keyword,
+    ),
+    (
+        "CSNitrogen.Syntax.DeclarationBoundary.FindDelegateKeyword",
+        "nitride_core::boundary::csharp_delegate_keyword",
+        csharp_delegate_keyword,
+    ),
+    (
+        "CSNitrogen.Syntax.DeclarationBoundary.FindRecordKeyword",
+        "nitride_core::boundary::csharp_record_keyword",
+        csharp_record_keyword,
+    ),
+    (
+        "CSNitrogen.Syntax.DeclarationBoundary.FindUnionKeyword",
+        "nitride_core::boundary::csharp_union_keyword",
+        csharp_union_keyword,
+    ),
+];
 /// Finds a variable's name, followed by `=`, `;` or `,`, after a type.
 pub const CSHARP_VARIABLE_NAME: &str = "CSNitrogen.Syntax.LocalFunctionBoundary.FindVariableName";
 
@@ -73,7 +114,11 @@ pub fn scan_finder(name: &str) -> Option<ScanFinder> {
         CSHARP_FIXED_KEYWORD => Some(csharp_fixed_keyword),
         CSHARP_LOCAL_FUNCTION_NAME => Some(csharp_local_function_name),
         CSHARP_VARIABLE_NAME => Some(csharp_variable_name),
-        _ => None,
+        CSHARP_PARAMS_KEYWORD => Some(csharp_params_keyword),
+        _ => CSHARP_TYPE_KIND_SCANS
+            .iter()
+            .find(|(scan, _, _)| *scan == name)
+            .map(|&(_, _, find)| find),
     }
 }
 
@@ -87,7 +132,11 @@ pub fn scan_finder_path(name: &str) -> Option<&'static str> {
         CSHARP_FIXED_KEYWORD => Some("nitride_core::boundary::csharp_fixed_keyword"),
         CSHARP_LOCAL_FUNCTION_NAME => Some("nitride_core::boundary::csharp_local_function_name"),
         CSHARP_VARIABLE_NAME => Some("nitride_core::boundary::csharp_variable_name"),
-        _ => None,
+        CSHARP_PARAMS_KEYWORD => Some("nitride_core::boundary::csharp_params_keyword"),
+        _ => CSHARP_TYPE_KIND_SCANS
+            .iter()
+            .find(|(scan, _, _)| *scan == name)
+            .map(|&(_, path, _)| path),
     }
 }
 
@@ -100,6 +149,14 @@ pub fn scan_names() -> &'static [&'static str] {
         CSHARP_FIXED_KEYWORD,
         CSHARP_LOCAL_FUNCTION_NAME,
         CSHARP_VARIABLE_NAME,
+        CSHARP_PARAMS_KEYWORD,
+        CSHARP_TYPE_KIND_SCANS[0].0,
+        CSHARP_TYPE_KIND_SCANS[1].0,
+        CSHARP_TYPE_KIND_SCANS[2].0,
+        CSHARP_TYPE_KIND_SCANS[3].0,
+        CSHARP_TYPE_KIND_SCANS[4].0,
+        CSHARP_TYPE_KIND_SCANS[5].0,
+        CSHARP_TYPE_KIND_SCANS[6].0,
     ]
 }
 
@@ -171,6 +228,55 @@ pub fn csharp_local_function_name(text: &dyn Text, start: usize) -> Option<usize
 /// `<`, so a call `a.B(c);` is rejected at its first `(`.
 pub fn csharp_variable_name(text: &dyn Text, start: usize) -> Option<usize> {
     local_function::find(text, start, |c| matches!(c, '=' | ';' | ','))
+}
+
+/// A port of CSNitrogen's `DeclarationBoundary.FindClassKeyword` and its
+/// siblings: the end of the header's first type keyword when it is `keyword`,
+/// or `None`. A header's first type keyword says its kind (`record struct` is a
+/// record), so every other kind's attempt would fail at it.
+fn first_type_keyword(text: &dyn Text, start: usize, keyword: &str) -> Option<usize> {
+    let (end, found) = declaration::find_header_word_index(text, start, &TYPE_KEYWORDS)?;
+    (TYPE_KEYWORDS[found] == keyword).then_some(end)
+}
+
+/// See [`first_type_keyword`].
+pub fn csharp_class_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+    first_type_keyword(text, start, "class")
+}
+/// See [`first_type_keyword`].
+pub fn csharp_struct_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+    first_type_keyword(text, start, "struct")
+}
+/// See [`first_type_keyword`].
+pub fn csharp_interface_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+    first_type_keyword(text, start, "interface")
+}
+/// See [`first_type_keyword`].
+pub fn csharp_enum_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+    first_type_keyword(text, start, "enum")
+}
+/// See [`first_type_keyword`].
+pub fn csharp_delegate_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+    first_type_keyword(text, start, "delegate")
+}
+/// See [`first_type_keyword`].
+pub fn csharp_record_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+    first_type_keyword(text, start, "record")
+}
+/// See [`first_type_keyword`].
+pub fn csharp_union_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+    first_type_keyword(text, start, "union")
+}
+
+/// A port of CSNitrogen's `ParameterBoundary.FindParamsKeyword`: the end of a
+/// `params` at the level of the parameter list starting at `start`, or `None`
+/// at the list's closing bracket. Every parameter array form starts, after its
+/// attribute sections, with that word, so a list without it is parsed once,
+/// as fixed parameters. The scan skips trivia, balanced groups and literals
+/// whole, and accepts at a run of ASCII letters, digits and underscores that
+/// is `params`.
+pub fn csharp_params_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+    declaration::find_params(text, start)
 }
 
 const TYPE_KEYWORDS: [&str; 7] = [
@@ -693,14 +799,23 @@ mod lambda {
                     depth -= 1;
                     at += 1;
                 }
-                '@' if text.get(at + 1) == Some('"') => at = skip_verbatim(text, at + 2)?,
-                '@' | '$' => at = skip_literal(text, at)?,
-                '"' if is_raw_opening(text, at) => at = skip_literal(text, at)?,
-                '"' | '\'' => at = skip_quoted(text, at, c)?,
-                _ => at += 1,
+                _ => at = skip_literal_or_char(text, at, c)?,
             }
         }
         Some(at)
+    }
+
+    /// Past the string or character literal opening at `at`, whole, or past
+    /// the single character `c` there when no literal opens; `None` when a
+    /// literal does not close.
+    pub(super) fn skip_literal_or_char(text: &dyn Text, at: usize, c: char) -> Option<usize> {
+        match c {
+            '@' if text.get(at + 1) == Some('"') => skip_verbatim(text, at + 2),
+            '@' | '$' => skip_literal(text, at),
+            '"' if is_raw_opening(text, at) => skip_literal(text, at),
+            '"' | '\'' => skip_quoted(text, at, c),
+            _ => Some(at + c.len_utf8()),
+        }
     }
 
     /// Past the interpolated or raw literal opening at `at`, or past `at`
@@ -829,13 +944,22 @@ mod lambda {
 
 mod declaration {
     use super::Text;
-    use super::lambda::{is_word, skip_group, skip_trivia};
+    use super::lambda::{is_word, skip_group, skip_literal_or_char, skip_trivia};
 
     pub(super) fn find_header_word(
         text: &dyn Text,
         start: usize,
         targets: &[&str],
     ) -> Option<usize> {
+        find_header_word_index(text, start, targets).map(|(end, _)| end)
+    }
+
+    /// The end of the first target among the header's words, and which one.
+    pub(super) fn find_header_word_index(
+        text: &dyn Text,
+        start: usize,
+        targets: &[&str],
+    ) -> Option<(usize, usize)> {
         let mut at = start;
         let mut words = false;
         loop {
@@ -857,8 +981,33 @@ mod declaration {
             while text.get(at).is_some_and(is_ascii_word) {
                 at += 1;
             }
-            if targets.iter().any(|target| is_text(text, word, at, target)) {
-                return Some(at);
+            if let Some(found) = targets
+                .iter()
+                .position(|target| is_text(text, word, at, target))
+            {
+                return Some((at, found));
+            }
+        }
+    }
+
+    pub(super) fn find_params(text: &dyn Text, start: usize) -> Option<usize> {
+        let mut at = start;
+        loop {
+            at = skip_trivia(text, at)?;
+            let c = text.get(at)?;
+            match c {
+                '(' | '[' | '{' => at = skip_group(text, at)?,
+                ')' | ']' | '}' => return None,
+                _ if is_ascii_word(c) => {
+                    let word = at;
+                    while text.get(at).is_some_and(is_ascii_word) {
+                        at += 1;
+                    }
+                    if is_text(text, word, at, "params") {
+                        return Some(at);
+                    }
+                }
+                _ => at = skip_literal_or_char(text, at, c)?,
             }
         }
     }
@@ -877,7 +1026,52 @@ mod declaration {
 
     #[cfg(test)]
     mod tests {
-        use super::super::{csharp_async_modifier, csharp_type_keyword};
+        use super::super::{
+            csharp_async_modifier, csharp_class_keyword, csharp_enum_keyword,
+            csharp_params_keyword, csharp_record_keyword, csharp_struct_keyword,
+            csharp_type_keyword,
+        };
+
+        #[test]
+        fn each_kind_accepts_only_its_own_first_keyword() {
+            let class = "[A(\"struct\")] public sealed class D { }";
+            assert_eq!(ends(csharp_class_keyword, class), Some(class.len() - 6));
+            assert_eq!(ends(csharp_struct_keyword, class), None);
+            let record = "public readonly record struct P(int X);";
+            assert_eq!(ends(csharp_record_keyword, record), Some(22));
+            assert_eq!(ends(csharp_struct_keyword, record), None);
+            assert_eq!(ends(csharp_enum_keyword, "enum E { }"), Some(4));
+            assert_eq!(ends(csharp_class_keyword, "enum E { }"), None);
+            assert_eq!(ends(csharp_class_keyword, "public int X;"), None);
+        }
+
+        #[test]
+        fn finds_params_at_the_level_of_the_list() {
+            for source in [
+                "params int[] xs)",
+                "int a, [B(\")\")] params int[] xs)",
+                "string s = \")\", params object[] xs)",
+                "char c = ')', params object[] xs)",
+                "string s = @\")\"\"\", params object[] xs)",
+                "string s = $\"{(1)})\", params object[] xs)",
+                "int a /* ) */, params int[] xs)",
+                "int i, params int[] rest]",
+            ] {
+                let end = source.find("params").unwrap() + 6;
+                assert_eq!(ends(csharp_params_keyword, source), Some(end), "{source}");
+            }
+            for source in [
+                ")",
+                "int a, int b)",
+                "int b, string s = \"params\")",
+                "[Params] int a)",
+                "int paramsCount)",
+                "Func<int> f = () => { params; })",
+                "int a",
+            ] {
+                assert_eq!(ends(csharp_params_keyword, source), None, "{source}");
+            }
+        }
 
         fn ends(find: fn(&dyn super::Text, usize) -> Option<usize>, source: &str) -> Option<usize> {
             find(&source, 0)

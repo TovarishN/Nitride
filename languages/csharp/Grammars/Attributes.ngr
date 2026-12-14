@@ -17,9 +17,11 @@ syntax module CSharp.Attributes
  extensible syntax PostModeReceiver {}
  syntax FixedParameter = Attributes:AttributeSection* Receiver:ParameterReceiver? Scope:ScopedAnnotation? Mode:(PostModeReceiver / InputParameterMode / (!CSharp.Lexical.Identifier ("ref" / "out")))? Type:CSharp.NamesTypes.TypeReference Name:CSharp.Lexical.Identifier Default:ParameterDefault?;
  syntax ParameterArray = Attributes:AttributeSection* "params" Element:CSharp.NamesTypes.TypeBase Ranks:CSharp.NamesTypes.ArrayRank+ Name:CSharp.Lexical.Identifier;
- syntax Parameters = (FixedParameter ",")* (ParameterArray / AdditionalParameterArray) / (FixedParameter; ",")*;
+ // Whether the list holds a 'params'; see ParameterBoundary.
+ boundary ParameterArrayKeyword = CSNitrogen.Syntax.ParameterBoundary.FindParamsKeyword;
+ syntax Parameters = scan(ParameterArrayKeyword) (FixedParameter ",")* (ParameterArray / AdditionalParameterArray) / (FixedParameter; ",")*;
  syntax ParameterList = "(" Items:Parameters ")";
- syntax IndexerParameterList = "[" Items:((FixedParameter ",")* (ParameterArray / AdditionalParameterArray) / (FixedParameter; ",")+) "]";
+ syntax IndexerParameterList = "[" Items:(scan(ParameterArrayKeyword) (FixedParameter ",")* (ParameterArray / AdditionalParameterArray) / (FixedParameter; ",")+) "]";
  syntax AttributeFragment = Value:AttributeSection;
  syntax ParameterFragment = Value:ParameterList;
  extensible syntax AdditionalParameterArray { }
