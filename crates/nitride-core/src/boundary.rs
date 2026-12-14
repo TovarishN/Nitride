@@ -61,6 +61,8 @@ pub const CSHARP_FIXED_KEYWORD: &str = "CSNitrogen.Syntax.DeclarationBoundary.Fi
 /// Finds a local function's name, followed by `(` or `<`, after a return type.
 pub const CSHARP_LOCAL_FUNCTION_NAME: &str =
     "CSNitrogen.Syntax.LocalFunctionBoundary.FindLocalFunctionName";
+/// Finds a variable's name, followed by `=`, `;` or `,`, after a type.
+pub const CSHARP_VARIABLE_NAME: &str = "CSNitrogen.Syntax.LocalFunctionBoundary.FindVariableName";
 
 /// The scan finder registered under `name`.
 pub fn scan_finder(name: &str) -> Option<ScanFinder> {
@@ -70,6 +72,7 @@ pub fn scan_finder(name: &str) -> Option<ScanFinder> {
         CSHARP_ASYNC_MODIFIER => Some(csharp_async_modifier),
         CSHARP_FIXED_KEYWORD => Some(csharp_fixed_keyword),
         CSHARP_LOCAL_FUNCTION_NAME => Some(csharp_local_function_name),
+        CSHARP_VARIABLE_NAME => Some(csharp_variable_name),
         _ => None,
     }
 }
@@ -83,6 +86,7 @@ pub fn scan_finder_path(name: &str) -> Option<&'static str> {
         CSHARP_ASYNC_MODIFIER => Some("nitride_core::boundary::csharp_async_modifier"),
         CSHARP_FIXED_KEYWORD => Some("nitride_core::boundary::csharp_fixed_keyword"),
         CSHARP_LOCAL_FUNCTION_NAME => Some("nitride_core::boundary::csharp_local_function_name"),
+        CSHARP_VARIABLE_NAME => Some("nitride_core::boundary::csharp_variable_name"),
         _ => None,
     }
 }
@@ -95,6 +99,7 @@ pub fn scan_names() -> &'static [&'static str] {
         CSHARP_ASYNC_MODIFIER,
         CSHARP_FIXED_KEYWORD,
         CSHARP_LOCAL_FUNCTION_NAME,
+        CSHARP_VARIABLE_NAME,
     ]
 }
 
@@ -156,7 +161,16 @@ pub fn csharp_fixed_keyword(text: &dyn Text, start: usize) -> Option<usize> {
 /// or part of a name depends on the profile. So the scan never rejects a
 /// header a local function grammar accepts.
 pub fn csharp_local_function_name(text: &dyn Text, start: usize) -> Option<usize> {
-    local_function::find_name(text, start)
+    local_function::find(text, start, |c| matches!(c, '(' | '<'))
+}
+
+/// A port of CSNitrogen's `LocalFunctionBoundary.FindVariableName`: the end of
+/// the `=`, `;` or `,` after a variable's name, when a statement starting at
+/// `start` can be a variable declaration, or `None`. The scan is
+/// [`csharp_local_function_name`]'s with these followers in place of `(` and
+/// `<`, so a call `a.B(c);` is rejected at its first `(`.
+pub fn csharp_variable_name(text: &dyn Text, start: usize) -> Option<usize> {
+    local_function::find(text, start, |c| matches!(c, '=' | ';' | ','))
 }
 
 const TYPE_KEYWORDS: [&str; 7] = [
@@ -967,7 +981,9 @@ mod local_function {
         "return", "throw", "new", "case", "goto", "else", "is", "as", "in", "out",
     ];
 
-    pub(super) fn find_name(text: &dyn Text, start: usize) -> Option<usize> {
+    /// The end of the follower after a name preceded by a type, or `None`;
+    /// `follows` says which characters may follow the name.
+    pub(super) fn find(text: &dyn Text, start: usize, follows: fn(char) -> bool) -> Option<usize> {
         let mut at = start;
         let mut last = Last::Start;
         loop {
@@ -988,7 +1004,7 @@ mod local_function {
                 }
                 let next = skip_trivia(text, at)?;
                 let after = text.get(next)?;
-                if matches!(after, '(' | '<') && matches!(last, Last::TypeEnd | Last::Modifier) {
+                if follows(after) && matches!(last, Last::TypeEnd | Last::Modifier) {
                     return Some(next + 1);
                 }
                 let modifier = !verbatim && is_one_of(text, word, at, &MODIFIERS);
@@ -1040,7 +1056,56 @@ mod local_function {
 
     #[cfg(test)]
     mod tests {
-        use super::super::{csharp_fixed_keyword, csharp_local_function_name};
+        use super::super::{
+            csharp_fixed_keyword, csharp_local_function_name, csharp_variable_name,
+        };
+
+        #[test]
+        fn accepts_every_variable_declaration_after_its_name() {
+            for (source, name) in [
+                ("int x;", "x;"),
+                ("int x = 1, y;", "x ="),
+                ("var x = G();", "x ="),
+                ("List<int> items = new();", "items ="),
+                ("Dictionary<int, (string a, int b)> map = null;", "map ="),
+                ("(int, int) pair = (1, 2);", "pair ="),
+                ("(int a, string b)? pair = null;", "pair ="),
+                ("int[,][] grid = null;", "grid ="),
+                ("int* p = null;", "p ="),
+                ("delegate*<int, void> f = null;", "f ="),
+                ("global::System.Int32 n = 0;", "n ="),
+                ("@return value = null;", "value ="),
+                ("A<B>.C value = null;", "value ="),
+                ("int /* c */ x /* d */ = 1;", "="),
+            ] {
+                let end = csharp_variable_name(&source, 0).expect(source);
+                assert_eq!(end, source.find(name).unwrap() + name.len(), "{source}");
+            }
+            for source in ["int\u{2000}x = 1;", "in\\u0074 x = 1;"] {
+                assert!(csharp_variable_name(&source, 0).is_some(), "{source}");
+            }
+        }
+
+        #[test]
+        fn rejects_statements_without_a_declared_name() {
+            for source in [
+                "G();",
+                "a.B(c);",
+                "x = 1;",
+                "a.b = c;",
+                "a[0] = G();",
+                "x++;",
+                "return;",
+                "return x;",
+                "throw e;",
+                "var (a, b) = (1, 2);",
+                "(a, b) = (1, 2);",
+                "if (a) G();",
+                "break;",
+            ] {
+                assert_eq!(csharp_variable_name(&source, 0), None, "{source}");
+            }
+        }
 
         #[test]
         fn accepts_every_local_function_header_at_its_name() {
