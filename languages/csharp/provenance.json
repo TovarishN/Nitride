@@ -1,6 +1,6 @@
 {
   "source": "TovarishN/CSNitrogen",
-  "commit": "5d7dafa9ecffbc4fdfc49520629079644e7d0175",
+  "commit": "eb75dc9c88bfefdff52f50d02e67041be480ce70",
   "manifest": "src/CSNitrogen.Syntax/nitrogen.json",
   "profiles": {
     "CSharp1": {
@@ -1596,7 +1596,7 @@
     "Grammars/ScopedDeclarations.ngr": "af19762a6be121b74eb1f6db0f30392bf334d7aa582f133fb7820074530c1686",
     "Grammars/ScopedParamsCollections.ngr": "f0560bb4ac1f959bd41ebf83db668915f3f46d2fd1488ff2c9116d50e22cd415",
     "Grammars/StackAllocationInitializers.ngr": "7c03ea7d1169dc87b6ece2d74be58b702ea17019a766c0dafb45e40732cba8ba",
-    "Grammars/Statements.ngr": "fbb6970a818bea39b3747ae691fae13ac01477c9463c2f280d3e5d915f2b3fdb",
+    "Grammars/Statements.ngr": "d061f4e4f3f48d2bb8af6ec1ac5ad4c36efa95b360258ea743aabe1c4e1038d5",
     "Grammars/StaticAnonymousFunctions.ngr": "80ad2ad6ce32ccf7c8f3f5de81acab5d42937272fec88340293566cf0748a644",
     "Grammars/StaticInterfaceMembers.ngr": "255456879dd3ee1a74c3c01a45008e09f09c76a8929bd6c8bc46215325fc6181",
     "Grammars/StaticLocalFunctions.ngr": "63ebfb994cfd4b432f471a3335caeab92d313149555a6fe63898b15e6def94c9",

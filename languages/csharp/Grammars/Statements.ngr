@@ -20,7 +20,10 @@ syntax module CSharp.Statements
  syntax ForStatement = "for" "(" Initializer:(ForDeclarationExtension / VariableDeclaration / ForInitializerExtension / StatementExpressionList)? ";" Condition:CSharp.Expressions.Expression? ";" Iterator:StatementExpressionList? ")" Body:EmbeddedStatement;
  syntax ForeachStatement = "foreach" "(" Scope:CSharp.Attributes.ScopedAnnotation? Type:CSharp.NamesTypes.TypeReference Name:CSharp.Lexical.Identifier "in" Source:CSharp.Expressions.Expression ")" Body:EmbeddedStatement;
  extensible syntax SwitchLabelExtension {}
- syntax SwitchLabel = SwitchLabelExtension / "case" Value:CSharp.Expressions.Expression ":" / "default" ":";
+ // A plain constant name fails every pattern label; the scan sends it straight to the constant label,
+ // ahead of the extension, which stays a bare reference so a pattern label is not wrapped.
+ boundary ConstantCaseLabel = CSNitrogen.Syntax.CaseLabelBoundary.FindConstantNameLabel;
+ syntax SwitchLabel = scan(ConstantCaseLabel) "case" Value:CSharp.Expressions.Expression ":" / SwitchLabelExtension / "case" Value:CSharp.Expressions.Expression ":" / "default" ":";
  syntax SwitchSection = Labels:SwitchLabel+ Statements:Statement+;
  syntax SwitchStatement = "switch" "(" Value:CSharp.Expressions.Expression ")" "{" Sections:SwitchSection* "}";
  extensible syntax CatchFilter { }
