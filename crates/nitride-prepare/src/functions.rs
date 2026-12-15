@@ -9,6 +9,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 const MAX_DEPTH: usize = 200;
 const MAX_NODES: usize = 1_000_000;
@@ -87,14 +88,18 @@ impl CodeSet {
     fn unit(c: u16) -> Self {
         Self::of([(c as i64, c as i64)])
     }
-    fn of_class(expr: &Value) -> Self {
-        let set = Self::of(
+    /// A class's ranges as written, whether or not it is negated.
+    fn of_ranges(expr: &Value) -> Self {
+        Self::of(
             expr["ranges"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .map(|r| (r[0].as_i64().unwrap_or(0), r[1].as_i64().unwrap_or(0))),
-        );
+        )
+    }
+    fn of_class(expr: &Value) -> Self {
+        let set = Self::of_ranges(expr);
         if expr["negated"] == true {
             set.complement()
         } else {
@@ -146,7 +151,7 @@ enum Val {
     Char(u16),
     Text(Vec<u16>),
     Class(CodeSet),
-    Rule(Value),
+    Rule(Expr),
     RuleName(String),
 }
 
@@ -158,7 +163,7 @@ impl Val {
             Val::Char(c) => format!("c{c}"),
             Val::Text(t) => format!("s{}:{}", t.len(), String::from_utf16_lossy(t)),
             Val::Class(set) => format!("k{}", set.key()),
-            Val::Rule(rule) => format!("r{rule}"),
+            Val::Rule(rule) => format!("r{}", rule.to_value()),
             Val::RuleName(name) => format!("n{name}"),
         }
     }
@@ -250,15 +255,15 @@ pub fn expand(modules: &mut [Module], sources: &[Source]) -> Result<(), PrepareE
                 .any(|(_, a)| a.iter().any(|r| rule_has(r, "call")))
     });
     if has_calls {
-        let expansions = evaluate(modules, sources)?;
+        let mut expansions = evaluate(modules, sources)?;
         for (mi, module) in modules.iter_mut().enumerate() {
             for (ri, rule) in module.rules.iter_mut().enumerate() {
-                apply(rule, &expansions, (mi, Slot::Rule(ri)));
+                apply(rule, &mut expansions, (mi, Slot::Rule(ri)));
             }
             for (ei, (_, alternatives)) in module.extensions.iter_mut().enumerate() {
                 for (ai, alternative) in alternatives.iter_mut().enumerate() {
-                    if let Some(body) = expansions.get(&(mi, Slot::Extension(ei, ai))) {
-                        alternative.body = body.clone();
+                    if let Some(body) = expansions.remove(&(mi, Slot::Extension(ei, ai))) {
+                        alternative.body = body;
                     }
                 }
             }
@@ -380,16 +385,16 @@ enum Slot {
 
 fn apply(
     rule: &mut crate::parser::Rule,
-    expansions: &HashMap<(usize, Slot), Value>,
+    expansions: &mut HashMap<(usize, Slot), Value>,
     key: (usize, Slot),
 ) {
-    if let Some(body) = expansions.get(&key) {
-        rule.body = body.clone();
+    if let Some(body) = expansions.remove(&key) {
+        rule.body = body;
     }
     if let (Slot::Rule(ri), Some(alternatives)) = (key.1, rule.alternatives.as_mut()) {
         for (ai, alternative) in alternatives.iter_mut().enumerate() {
-            if let Some(body) = expansions.get(&(key.0, Slot::Alternative(ri, ai))) {
-                alternative.body = body.clone();
+            if let Some(body) = expansions.remove(&(key.0, Slot::Alternative(ri, ai))) {
+                alternative.body = body;
             }
         }
     }
@@ -491,6 +496,7 @@ fn evaluate(
         nodes: 0,
         steps: 0,
     };
+    let mut factoring = Factoring::default();
     let mut result = HashMap::new();
     for (mi, module) in modules.iter().enumerate() {
         let mut inline = |body: &Value, lexical: bool| -> Result<Option<Value>, PrepareError> {
@@ -498,7 +504,15 @@ fn evaluate(
                 return Ok(None);
             }
             let mut body = body.clone();
-            inline(&mut body, lexical, &mut evaluator, module, mi, sources)?;
+            inline(
+                &mut body,
+                lexical,
+                &mut evaluator,
+                &mut factoring,
+                module,
+                mi,
+                sources,
+            )?;
             Ok(Some(body))
         };
         for (ri, rule) in module.rules.iter().enumerate() {
@@ -522,12 +536,12 @@ fn evaluate(
     Ok(result)
 }
 
-/// Replaces each call in a rule body by its expansion, bottom-up.
 /// Replaces every call in `expr` with the expression it evaluates to.
 fn inline(
     expr: &mut Value,
     lexical: bool,
     evaluator: &mut Evaluator,
+    factoring: &mut Factoring,
     module: &Module,
     mi: usize,
     sources: &[Source],
@@ -550,8 +564,8 @@ fn inline(
         let built = evaluator.build(&call, &mut Vec::new(), mi);
         evaluator.stack.clear();
         *expr = match built {
-            Ok(result) if lexical => factor(&result),
-            Ok(result) => result,
+            Ok(result) if lexical => factoring.factor(&result).to_value(),
+            Ok(result) => result.to_value(),
             Err(Failure::Error(message)) => return Err(error(message)),
             Err(Failure::Reported) => return Err(error("the called function is invalid".into())),
         };
@@ -559,11 +573,11 @@ fn inline(
     }
     if let Some(items) = expr.get_mut("items").and_then(Value::as_array_mut) {
         for item in items {
-            inline(item, lexical, evaluator, module, mi, sources)?;
+            inline(item, lexical, evaluator, factoring, module, mi, sources)?;
         }
     }
     if let Some(inner) = expr.get_mut("inner") {
-        inline(inner, lexical, evaluator, module, mi, sources)?;
+        inline(inner, lexical, evaluator, factoring, module, mi, sources)?;
     }
     Ok(())
 }
@@ -911,9 +925,9 @@ impl Checker<'_, '_> {
 
 struct Evaluator<'r, 'a> {
     registry: &'r Registry<'a>,
-    // Results with their node counts: a reused result still counts toward
-    // MAX_NODES, since each reuse is copied into the expansion.
-    memo: HashMap<String, (Value, usize)>,
+    // A reused result still counts toward MAX_NODES, since each reuse is
+    // written out in the expansion.
+    memo: HashMap<String, Expr>,
     stack: Vec<String>,
     nodes: usize,
     steps: i64,
@@ -935,38 +949,88 @@ impl Elements {
     }
 }
 
-/// The number of expression nodes in an expansion.
-fn size(expr: &Value) -> usize {
-    1 + expr["items"]
-        .as_array()
-        .map_or(0, |items| items.iter().map(size).sum())
-        + expr.get("inner").map_or(0, size)
+/// An expansion under construction. Equal parts are shared: expansions of
+/// character sets repeat the same few thousand parts many times over, and only
+/// the final, factored expression is written out as a tree.
+#[derive(Debug)]
+struct Node {
+    shape: Shape,
+    /// The number of expression nodes, counting shared ones at each use.
+    size: usize,
 }
 
+type Expr = Rc<Node>;
+
+#[derive(Debug)]
+enum Shape {
+    /// A literal, class, reference or any character.
+    Leaf(Value),
+    Sequence(Vec<Expr>),
+    Choice(Vec<Expr>),
+    /// A label, repeat or predicate without its `inner`, and that expression.
+    Wrap(Value, Expr),
+}
+
+impl Node {
+    fn leaf(value: Value) -> Expr {
+        Rc::new(Node {
+            shape: Shape::Leaf(value),
+            size: 1,
+        })
+    }
+    fn wrap(value: Value, inner: Expr) -> Expr {
+        Rc::new(Node {
+            size: 1 + inner.size,
+            shape: Shape::Wrap(value, inner),
+        })
+    }
+    fn sequence(items: Vec<Expr>) -> Expr {
+        Rc::new(Node {
+            size: 1 + items.iter().map(|i| i.size).sum::<usize>(),
+            shape: Shape::Sequence(items),
+        })
+    }
+    fn choice(items: Vec<Expr>) -> Expr {
+        Rc::new(Node {
+            size: 1 + items.iter().map(|i| i.size).sum::<usize>(),
+            shape: Shape::Choice(items),
+        })
+    }
+    fn to_value(&self) -> Value {
+        // `json!` would copy the items it is given.
+        let list = |kind: &str, items: &[Expr]| {
+            let mut value = json!({"kind":kind});
+            value["items"] = items.iter().map(|i| i.to_value()).collect();
+            value
+        };
+        match &self.shape {
+            Shape::Leaf(value) => value.clone(),
+            Shape::Sequence(items) => list("sequence", items),
+            Shape::Choice(items) => list("choice", items),
+            Shape::Wrap(value, inner) => {
+                let mut value = value.clone();
+                value["inner"] = inner.to_value();
+                value
+            }
+        }
+    }
+}
+
+/// A literal, class or any-character expression without its source span.
 fn strip(expr: &Value) -> Value {
     let mut out = expr.clone();
     if let Some(object) = out.as_object_mut() {
         object.remove("_span");
     }
-    if let Some(items) = out.get_mut("items").and_then(Value::as_array_mut) {
-        for item in items.iter_mut() {
-            *item = strip(item);
-        }
-    }
-    if let Some(inner) = expr.get("inner") {
-        out["inner"] = strip(inner);
-    }
     out
 }
 
-fn sequence(mut items: Vec<Value>) -> Value {
-    items.retain(|i| {
-        !(i["kind"] == "sequence" && i["items"].as_array().is_some_and(|a| a.is_empty()))
-    });
+fn sequence(mut items: Vec<Expr>) -> Expr {
+    items.retain(|i| !matches!(&i.shape, Shape::Sequence(items) if items.is_empty()));
     if items.len() == 1 {
         items.pop().unwrap()
     } else {
-        json!({"kind":"sequence","items":items})
+        Node::sequence(items)
     }
 }
 
@@ -989,7 +1053,7 @@ impl<'a> Evaluator<'_, 'a> {
         mi: usize,
         function: &'a Function,
         mut arguments: Vec<Val>,
-    ) -> Outcome<Value> {
+    ) -> Outcome<Expr> {
         if !self.registry.valid.contains(&(mi, function.name.clone())) {
             return Err(Failure::Reported);
         }
@@ -1009,8 +1073,8 @@ impl<'a> Evaluator<'_, 'a> {
             function.name,
             arguments.iter().map(Val::key).collect::<Vec<_>>().join(",")
         );
-        if let Some((known, size)) = self.memo.get(&key) {
-            self.nodes += size;
+        if let Some(known) = self.memo.get(&key) {
+            self.nodes += known.size;
             if self.nodes > MAX_NODES {
                 return Err(self.error(format!("the expansion exceeds {MAX_NODES} nodes")));
             }
@@ -1028,7 +1092,7 @@ impl<'a> Evaluator<'_, 'a> {
         }
         let result = self.build(&function.body, &mut scope, mi)?;
         self.stack.pop();
-        self.memo.insert(key, (result.clone(), size(&result)));
+        self.memo.insert(key, result.clone());
         Ok(result)
     }
 
@@ -1038,13 +1102,13 @@ impl<'a> Evaluator<'_, 'a> {
             .map_err(|e| self.error(e))
     }
 
-    fn build(&mut self, expr: &Value, scope: &mut Scope<Val>, mi: usize) -> Outcome<Value> {
+    fn build(&mut self, expr: &Value, scope: &mut Scope<Val>, mi: usize) -> Outcome<Expr> {
         self.nodes += 1;
         if self.nodes > MAX_NODES {
             return Err(self.error(format!("the expansion exceeds {MAX_NODES} nodes")));
         }
         Ok(match expr["kind"].as_str() {
-            Some("literal" | "class" | "any") => strip(expr),
+            Some("literal" | "class" | "any") => Node::leaf(strip(expr)),
             Some("ref") => {
                 let name = expr["name"].as_str().unwrap_or("");
                 if let Some(value) = find(scope, name).cloned() {
@@ -1054,17 +1118,20 @@ impl<'a> Evaluator<'_, 'a> {
                     .registry
                     .resolve_rule(name, self.module(mi))
                     .ok_or_else(|| self.error(format!("unknown rule '{name}'")))?;
-                json!({"kind":"ref","name":qualified})
+                Node::leaf(json!({"kind":"ref","name":qualified}))
             }
-            Some("label") => {
-                json!({"kind":"label","label":expr["label"],"inner":self.build(&expr["inner"], scope, mi)?})
-            }
-            Some("repeat") => {
-                json!({"kind":"repeat","min":expr["min"],"max":expr["max"],"inner":self.build(&expr["inner"], scope, mi)?})
-            }
-            Some("predicate") => {
-                json!({"kind":"predicate","positive":expr["positive"],"inner":self.build(&expr["inner"], scope, mi)?})
-            }
+            Some("label") => Node::wrap(
+                json!({"kind":"label","label":expr["label"]}),
+                self.build(&expr["inner"], scope, mi)?,
+            ),
+            Some("repeat") => Node::wrap(
+                json!({"kind":"repeat","min":expr["min"],"max":expr["max"]}),
+                self.build(&expr["inner"], scope, mi)?,
+            ),
+            Some("predicate") => Node::wrap(
+                json!({"kind":"predicate","positive":expr["positive"]}),
+                self.build(&expr["inner"], scope, mi)?,
+            ),
             Some("sequence") => {
                 let mut items = Vec::new();
                 for item in expr["items"].as_array().into_iter().flatten() {
@@ -1126,17 +1193,17 @@ impl<'a> Evaluator<'_, 'a> {
                 if set.is_empty() {
                     return Err(self.error("an empty class matches nothing"));
                 }
-                set.to_class()
+                Node::leaf(set.to_class())
             }
             _ => return Err(self.error("this expression cannot appear in a grammar function")),
         })
     }
 
-    fn choice(&self, mut items: Vec<Value>) -> Outcome<Value> {
+    fn choice(&self, mut items: Vec<Expr>) -> Outcome<Expr> {
         match items.len() {
             0 => Err(self.error("'choice' produced no alternatives")),
             1 => Ok(items.pop().unwrap()),
-            _ => Ok(json!({"kind":"choice","items":items})),
+            _ => Ok(Node::choice(items)),
         }
     }
 
@@ -1155,12 +1222,7 @@ impl<'a> Evaluator<'_, 'a> {
     }
 
     /// The block's rule, or None when its `where` condition is false.
-    fn block(
-        &mut self,
-        block: &Value,
-        scope: &mut Scope<Val>,
-        mi: usize,
-    ) -> Outcome<Option<Value>> {
+    fn block(&mut self, block: &Value, scope: &mut Scope<Val>, mi: usize) -> Outcome<Option<Expr>> {
         let depth = scope.len();
         let result = (|| {
             for pair in block["lets"].as_array().into_iter().flatten() {
@@ -1214,7 +1276,7 @@ impl<'a> Evaluator<'_, 'a> {
             }
             Some("block") => Val::Rule(
                 self.block(&value["block"], scope, mi)?
-                    .unwrap_or_else(|| json!({"kind":"sequence","items":[]})),
+                    .unwrap_or_else(|| Node::sequence(Vec::new())),
             ),
             Some("class") => {
                 Val::Class(self.items(&value["items"], value["negated"] == true, scope, mi)?)
@@ -1476,18 +1538,20 @@ impl<'a> Evaluator<'_, 'a> {
         }
     }
 
-    fn as_rule(&self, value: &Val) -> Outcome<Value> {
-        match value {
-            Val::Rule(rule) => Ok(rule.clone()),
-            Val::RuleName(name) => Ok(json!({"kind":"ref","name":name})),
-            Val::Char(c) => Ok(CodeSet::unit(*c).to_class()),
-            Val::Class(set) if set.is_empty() => Err(self.error("an empty class matches nothing")),
-            Val::Class(set) => Ok(set.to_class()),
-            Val::Text(text) if text.is_empty() => Ok(json!({"kind":"sequence","items":[]})),
-            Val::Text(text) => Ok(json!({"kind":"literal","text":String::from_utf16(text)
+    fn as_rule(&self, value: &Val) -> Outcome<Expr> {
+        Ok(match value {
+            Val::Rule(rule) => rule.clone(),
+            Val::RuleName(name) => Node::leaf(json!({"kind":"ref","name":name})),
+            Val::Char(c) => Node::leaf(CodeSet::unit(*c).to_class()),
+            Val::Class(set) if set.is_empty() => {
+                return Err(self.error("an empty class matches nothing"));
+            }
+            Val::Class(set) => Node::leaf(set.to_class()),
+            Val::Text(text) if text.is_empty() => Node::sequence(Vec::new()),
+            Val::Text(text) => Node::leaf(json!({"kind":"literal","text":String::from_utf16(text)
                 .map_err(|_| self.error("unpaired UTF-16 surrogate in text"))?})),
-            _ => Err(self.error(format!("expected {RULE}"))),
-        }
+            _ => return Err(self.error(format!("expected {RULE}"))),
+        })
     }
 }
 
@@ -1510,137 +1574,131 @@ fn case(c: u16, upper: bool) -> u16 {
 /// Nitrogen's token-expansion factoring: `[a] S / [b] S` becomes `[ab] S` when
 /// `S` is structurally equal and every alternative between them starts with
 /// characters disjoint from `[b]`. Nested sequences and choices flatten first.
-fn factor(expr: &Value) -> Value {
-    match expr["kind"].as_str() {
-        Some("sequence") => {
-            let items = flat(
-                expr["items"].as_array().unwrap().iter().map(factor),
-                "sequence",
-            );
-            if items.len() == 1 {
-                items.into_iter().next().unwrap()
-            } else {
-                json!({"kind":"sequence","items":items})
+/// Each shared part is factored and identified once; the maps hold the parts
+/// they are keyed by, so an address stays one part's.
+#[derive(Default)]
+struct Factoring {
+    factored: HashMap<*const Node, (Expr, Expr)>,
+    identities: HashMap<*const Node, (Expr, u32)>,
+    /// Structural identities, written over the identities of their parts.
+    interned: HashMap<String, u32>,
+}
+
+impl Factoring {
+    fn factor(&mut self, expr: &Expr) -> Expr {
+        if matches!(expr.shape, Shape::Leaf(_)) {
+            return expr.clone();
+        }
+        if let Some((_, known)) = self.factored.get(&Rc::as_ptr(expr)) {
+            return known.clone();
+        }
+        let result = match &expr.shape {
+            Shape::Leaf(_) => unreachable!("returned above"),
+            Shape::Sequence(items) => {
+                let mut flat = Vec::new();
+                for item in items {
+                    let item = self.factor(item);
+                    match &item.shape {
+                        Shape::Sequence(nested) => flat.extend(nested.iter().cloned()),
+                        _ => flat.push(item),
+                    }
+                }
+                if flat.len() == 1 {
+                    flat.pop().unwrap()
+                } else {
+                    Node::sequence(flat)
+                }
             }
-        }
-        Some("choice") => group(flat(
-            expr["items"].as_array().unwrap().iter().map(factor),
-            "choice",
-        )),
-        Some("label") => {
-            json!({"kind":"label","label":expr["label"],"inner":factor(&expr["inner"])})
-        }
-        Some("repeat") => {
-            json!({"kind":"repeat","min":expr["min"],"max":expr["max"],"inner":factor(&expr["inner"])})
-        }
-        Some("predicate") => {
-            json!({"kind":"predicate","positive":expr["positive"],"inner":factor(&expr["inner"])})
-        }
-        _ => expr.clone(),
+            Shape::Choice(items) => {
+                let mut flat = Vec::new();
+                for item in items {
+                    let item = self.factor(item);
+                    match &item.shape {
+                        Shape::Choice(nested) => flat.extend(nested.iter().cloned()),
+                        _ => flat.push(item),
+                    }
+                }
+                self.group(flat)
+            }
+            Shape::Wrap(value, inner) => Node::wrap(value.clone(), self.factor(inner)),
+        };
+        self.factored
+            .insert(Rc::as_ptr(expr), (expr.clone(), result.clone()));
+        result
     }
-}
 
-fn flat(items: impl Iterator<Item = Value>, kind: &str) -> Vec<Value> {
-    items
-        .flat_map(|mut i| {
-            if i["kind"] == kind {
-                std::mem::take(i["items"].as_array_mut().unwrap())
-            } else {
-                vec![i]
-            }
-        })
-        .collect()
-}
-
-/// A structural identity ignoring how a class's ranges are written.
-fn identity(expr: &Value) -> String {
-    match expr["kind"].as_str() {
-        Some("class") => format!(
-            "C{}{}",
-            if expr["negated"] == true { "^" } else { "" },
-            CodeSet::of_class(&json!({"ranges":expr["ranges"]})).key()
-        ),
-        Some("literal") => format!("L{}", expr["text"]),
-        Some("any") => "A".into(),
-        Some("ref") => format!("R{}", expr["name"]),
-        Some("sequence") => format!(
-            "S({})",
-            expr["items"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(identity)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-        Some("choice") => format!(
-            "O({})",
-            expr["items"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(identity)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-        Some("label") => format!("B{}:{}", expr["label"], identity(&expr["inner"])),
-        Some("repeat") => format!(
-            "P{},{}:{}",
-            expr["min"],
-            expr["max"],
-            identity(&expr["inner"])
-        ),
-        Some("predicate") => format!("D{}:{}", expr["positive"], identity(&expr["inner"])),
-        _ => format!("X{expr}"),
+    fn intern(&mut self, identity: String) -> u32 {
+        let next = self.interned.len() as u32;
+        *self.interned.entry(identity).or_insert(next)
     }
-}
 
-fn split(alternative: &Value) -> Option<(CodeSet, Option<Value>)> {
-    match alternative["kind"].as_str() {
-        Some("class") if alternative["negated"] != true => {
-            Some((CodeSet::of_class(alternative), None))
+    /// A structural identity ignoring how a class's ranges are written.
+    fn identity(&mut self, expr: &Expr) -> u32 {
+        if let Some((_, known)) = self.identities.get(&Rc::as_ptr(expr)) {
+            return *known;
         }
-        Some("literal") => {
-            let units: Vec<u16> = alternative["text"].as_str()?.encode_utf16().collect();
-            (units.len() == 1).then(|| (CodeSet::unit(units[0]), None))
-        }
-        Some("sequence") => {
-            let items = alternative["items"].as_array()?;
-            let (head, tail) = split(items.first()?)?;
-            if tail.is_some() {
-                return None;
+        let identity = match &expr.shape {
+            Shape::Leaf(leaf) => {
+                let identity = match leaf["kind"].as_str() {
+                    Some("class") => format!(
+                        "C{}{}",
+                        if leaf["negated"] == true { "^" } else { "" },
+                        CodeSet::of_ranges(leaf).key()
+                    ),
+                    _ => format!("X{leaf}"),
+                };
+                self.intern(identity)
             }
-            let rest = if items.len() == 2 {
-                items[1].clone()
-            } else {
-                json!({"kind":"sequence","items":items[1..].to_vec()})
+            Shape::Sequence(items) => self.list_identity('S', items),
+            Shape::Choice(items) => self.list_identity('O', items),
+            Shape::Wrap(value, inner) => {
+                let inner = self.identity(inner);
+                self.intern(format!("W{inner}:{value}"))
+            }
+        };
+        self.identities
+            .insert(Rc::as_ptr(expr), (expr.clone(), identity));
+        identity
+    }
+
+    fn list_identity(&mut self, kind: char, items: &[Expr]) -> u32 {
+        let mut identity = String::from(kind);
+        for item in items {
+            identity.push_str(&self.identity(item).to_string());
+            identity.push(',');
+        }
+        self.intern(identity)
+    }
+
+    fn group(&mut self, alternatives: Vec<Expr>) -> Expr {
+        struct Entry {
+            head: Option<CodeSet>,
+            tail: Option<u32>,
+            original: Expr,
+        }
+        let mut entries: Vec<Entry> = Vec::new();
+        for alternative in alternatives {
+            let Some((head, tail)) = split(&alternative) else {
+                entries.push(Entry {
+                    head: None,
+                    tail: None,
+                    original: alternative,
+                });
+                continue;
             };
-            Some((head, Some(rest)))
-        }
-        _ => None,
-    }
-}
-
-fn group(alternatives: Vec<Value>) -> Value {
-    struct Entry {
-        head: Option<CodeSet>,
-        tail_id: Option<String>,
-        tail: Option<Value>,
-        original: Value,
-    }
-    let mut entries: Vec<Entry> = Vec::new();
-    for alternative in alternatives {
-        if let Some((head, tail)) = split(&alternative) {
-            let rest = tail.as_ref().map(identity);
+            let tail = tail.map(|items| match items {
+                [item] => self.identity(item),
+                _ => self.list_identity('S', items),
+            });
             let mut merged = None;
-            for k in (0..entries.len()).rev() {
-                if entries[k].head.is_some() && entries[k].tail_id == rest {
+            for (k, entry) in entries.iter().enumerate().rev() {
+                let Some(other) = &entry.head else { break };
+                if entry.tail == tail {
                     merged = Some(k);
                     break;
                 }
-                match &entries[k].head {
-                    Some(other) if other.intersect(&head).is_empty() => {}
-                    _ => break,
+                if !other.intersect(&head).is_empty() {
+                    break;
                 }
             }
             if let Some(k) = merged {
@@ -1650,37 +1708,58 @@ fn group(alternatives: Vec<Value>) -> Value {
             }
             entries.push(Entry {
                 head: Some(head),
-                tail_id: rest,
                 tail,
                 original: alternative,
             });
+        }
+        let mut result: Vec<Expr> = entries
+            .into_iter()
+            .map(|entry| {
+                let Some(head) = entry.head else {
+                    return entry.original;
+                };
+                let head = Node::leaf(head.to_class());
+                let Shape::Sequence(items) = &entry.original.shape else {
+                    return head;
+                };
+                // A lone nested sequence after the head joins the list.
+                let rest = match &items[1..] {
+                    [only] => match &only.shape {
+                        Shape::Sequence(nested) => nested,
+                        _ => &items[1..],
+                    },
+                    rest => rest,
+                };
+                Node::sequence(std::iter::once(head).chain(rest.iter().cloned()).collect())
+            })
+            .collect();
+        if result.len() == 1 {
+            result.pop().unwrap()
         } else {
-            entries.push(Entry {
-                head: None,
-                tail_id: None,
-                tail: None,
-                original: alternative,
-            });
+            Node::choice(result)
         }
     }
-    let mut result: Vec<Value> = entries
-        .into_iter()
-        .map(|e| match e.head {
-            None => e.original,
-            Some(head) => match e.tail {
-                None => head.to_class(),
-                Some(rest) if rest["kind"] == "sequence" => {
-                    let mut items = vec![head.to_class()];
-                    items.extend(rest["items"].as_array().unwrap().iter().cloned());
-                    json!({"kind":"sequence","items":items})
-                }
-                Some(rest) => json!({"kind":"sequence","items":[head.to_class(), rest]}),
-            },
-        })
-        .collect();
-    if result.len() == 1 {
-        result.pop().unwrap()
-    } else {
-        json!({"kind":"choice","items":result})
+}
+
+/// The characters `alternative` starts with, when it starts with exactly one
+/// of them, and what follows: nothing, or the items after the first.
+fn split(alternative: &Expr) -> Option<(CodeSet, Option<&[Expr]>)> {
+    match &alternative.shape {
+        Shape::Leaf(leaf) => match leaf["kind"].as_str() {
+            Some("class") if leaf["negated"] != true => Some((CodeSet::of_class(leaf), None)),
+            Some("literal") => {
+                let mut units = leaf["text"].as_str()?.encode_utf16();
+                let unit = units.next()?;
+                units.next().is_none().then(|| (CodeSet::unit(unit), None))
+            }
+            _ => None,
+        },
+        Shape::Sequence(items) => {
+            let (head, None) = split(items.first()?)? else {
+                return None;
+            };
+            Some((head, Some(&items[1..])))
+        }
+        _ => None,
     }
 }
