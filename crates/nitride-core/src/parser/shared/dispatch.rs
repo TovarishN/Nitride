@@ -70,19 +70,39 @@ impl Start {
     pub(super) fn nullable(self) -> bool {
         self.nullable
     }
+    /// The inputs that both this start and a lead's start allow.
+    pub(super) fn narrowed(self, lead: Self) -> Self {
+        if lead.nullable {
+            return self;
+        }
+        if self.nullable {
+            return lead;
+        }
+        Self {
+            ascii: [self.ascii[0] & lead.ascii[0], self.ascii[1] & lead.ascii[1]],
+            wide: self.wide && lead.wide,
+            nullable: false,
+        }
+    }
 }
 
 /// Eligibility routes retain ordering; uncertain/nullable alternatives appear in
 /// every route. The caller runs leading uncertain alternatives before peeking.
-/// Leads, when present, further exclude alternatives by their first token.
+/// Leads, when present, further exclude alternatives by their first tokens:
+/// their first characters narrow the routes, the rest is read as needed.
 pub(super) struct ChoicePlan {
-    routes: Option<Routes>,
+    routes: ChoiceRoutes,
     first: usize,
-    len: usize,
     leads: Box<[Lead]>,
 }
+enum ChoiceRoutes {
+    Table(Routes),
+    /// Too few alternatives to be worth a table.
+    Starts(Box<[Start]>),
+}
 impl ChoicePlan {
-    pub(super) fn new(starts: &[Start], leads: Box<[Lead]>) -> Option<Self> {
+    /// `routed` are `starts` narrowed by the leads.
+    pub(super) fn new(starts: &[Start], routed: &[Start], leads: Box<[Lead]>) -> Option<Self> {
         if starts.len() > 256 {
             return None;
         }
@@ -95,11 +115,14 @@ impl ChoicePlan {
         if starts.len() < 4 && leads.is_empty() {
             return None;
         }
-        let routes = (starts.len() >= 4).then(|| routes(starts));
+        let routes = if starts.len() >= 4 {
+            ChoiceRoutes::Table(routes(routed))
+        } else {
+            ChoiceRoutes::Starts(routed.into())
+        };
         Some(Self {
             routes,
             first,
-            len: starts.len(),
             leads,
         })
     }
@@ -111,7 +134,11 @@ impl ChoicePlan {
     }
     /// Requested bytes owned by this plan, excluding its shared allocation.
     pub(super) fn bytes(&self) -> usize {
-        self.routes.as_ref().map_or(0, Routes::bytes)
+        let routes = match &self.routes {
+            ChoiceRoutes::Table(routes) => routes.bytes(),
+            ChoiceRoutes::Starts(starts) => std::mem::size_of_val::<[Start]>(starts),
+        };
+        routes
             + std::mem::size_of_val::<[Lead]>(&self.leads)
             + self
                 .leads
@@ -121,19 +148,14 @@ impl ChoicePlan {
                 .sum::<usize>()
     }
     pub(super) fn candidates(&self, value: Option<char>, from: usize) -> ChoiceCandidates {
-        let mut words = if let Some(routes) = &self.routes {
-            routes.get(value)
-        } else {
-            let mut words = [0u64; 4];
-            for (index, word) in words.iter_mut().enumerate() {
-                let bits = self.len.saturating_sub(index * 64).min(64);
-                *word = if bits == 64 {
-                    u64::MAX
-                } else {
-                    (1 << bits) - 1
-                };
+        let mut words = match &self.routes {
+            ChoiceRoutes::Table(routes) => routes.get(value),
+            ChoiceRoutes::Starts(starts) => {
+                let bits = starts.iter().enumerate().fold(0, |bits, (index, start)| {
+                    bits | u64::from(start.allows(value)) << index
+                });
+                [bits, 0, 0, 0]
             }
-            words
         };
         if from >= 256 {
             words = [0; 4];
@@ -205,6 +227,17 @@ pub(super) struct PrattPlan<'g> {
     infix_routes: Routes,
     /// Ascending precedences with the infixes at or above each.
     floors: Box<[(u32, [u64; 4])]>,
+}
+fn pratt_plans<'g>(
+    language: &'g Language<'g>,
+    starts: &[Start],
+    tails: &[Option<Start>],
+) -> Vec<Option<Box<PrattPlan<'g>>>> {
+    language
+        .rules
+        .iter()
+        .map(|rule| PrattPlan::new(rule, language, starts, tails).map(Box::new))
+        .collect()
 }
 impl<'g> PrattPlan<'g> {
     fn new(
@@ -510,11 +543,7 @@ impl<'g> Dispatch<'g> {
                 sequence(tail, &starts, language, &mut budget, 0)
             })
             .collect();
-        let pratts = language
-            .rules
-            .iter()
-            .map(|rule| PrattPlan::new(rule, language, &starts, &tails[..]).map(Box::new))
-            .collect();
+        let pratts = pratt_plans(language, &starts, &tails);
         // Every grammar literal and lexical rule, so later choice leads find theirs.
         let mut terminals = Vec::new();
         for (id, rule) in language.rules.iter().enumerate() {
@@ -603,6 +632,19 @@ impl<'g> Dispatch<'g> {
         tail_leads.steps.shrink_to_fit();
         dispatch.leads = rule_leads;
         dispatch.tail_leads = tail_leads;
+        // Route operators by their leads' first characters too.
+        let ids = 0..language.rules.len() as u16;
+        let starts: Vec<_> = ids
+            .clone()
+            .map(|id| dispatch.narrowed(dispatch.start(id), dispatch.lead(id)))
+            .collect();
+        let tails: Vec<_> = ids
+            .map(|id| {
+                let tail = dispatch.tails[id as usize].filter(|tail| !tail.nullable());
+                Some(dispatch.narrowed(tail.unwrap_or(Start::UNKNOWN), dispatch.tail_lead(id)))
+            })
+            .collect();
+        dispatch.pratts = pratt_plans(language, &starts, &tails);
         dispatch
     }
     pub(super) fn terminal(&self, id: u16) -> Terminal<'g> {
@@ -610,6 +652,32 @@ impl<'g> Dispatch<'g> {
     }
     pub(super) fn keyword(&self, id: u16) -> bool {
         self.keywords[id as usize]
+    }
+    /// `start` without the characters no first token of `lead` can start with,
+    /// which `token_end` would reject without reading.
+    fn narrowed(&self, start: Start, lead: Option<&[Step]>) -> Start {
+        let Some(lead) = lead else {
+            return start;
+        };
+        start.narrowed(lead.iter().fold(Start::default(), |all, step| {
+            all.union(match self.terminal(step.first) {
+                Terminal::Literal(text) => {
+                    text.chars().next().map_or(Start::UNKNOWN, Start::character)
+                }
+                Terminal::Lexical(rule) => self.start(rule),
+            })
+        }))
+    }
+    /// A choice's plan from its alternatives' starts and leads, if useful.
+    pub(super) fn choice_plan(&self, starts: &[Start], leads: Box<[Lead]>) -> Option<ChoicePlan> {
+        let routed: Vec<_> = starts
+            .iter()
+            .enumerate()
+            .map(|(index, start)| {
+                self.narrowed(*start, leads.get(index).and_then(|lead| lead.as_deref()))
+            })
+            .collect();
+        ChoicePlan::new(starts, &routed, leads)
     }
     pub(super) const LEXICAL: u8 = 0x80;
     pub(super) const WIDE: u8 = 0x81;
@@ -1308,7 +1376,7 @@ mod tests {
         starts[127] = Start::character('λ');
         starts[128] = Start::character('z');
         starts[255] = Start::character('z');
-        let plan = ChoicePlan::new(&starts, Box::default()).unwrap();
+        let plan = ChoicePlan::new(&starts, &starts, Box::default()).unwrap();
         assert_eq!(
             plan.candidates(Some('z'), 0).collect::<Vec<_>>(),
             vec![0, 63, 64, 128, 255]
@@ -1324,7 +1392,7 @@ mod tests {
         assert_eq!(plan.candidates(None, 0).collect::<Vec<_>>(), vec![0, 64]);
         assert!(plan.candidates(Some('z'), 256).next().is_none());
         starts.push(Start::character('z'));
-        assert!(ChoicePlan::new(&starts, Box::default()).is_none());
+        assert!(ChoicePlan::new(&starts, &starts, Box::default()).is_none());
     }
     #[test]
     fn choice_selectors_leave_uncertain_or_zero_width_prefixes_eligible() {
@@ -1470,6 +1538,10 @@ mod tests {
         assert!(plan.starts[6].allows(None));
         assert!(plan.starts[7].allows(Some('!'))); // unproductive cycles stay unfiltered
     }
+    const NOT_Z: Expr = Expr::Predicate {
+        positive: false,
+        inner: &Expr::Literal("z"),
+    };
     fn leads_for(
         bodies: Vec<(bool, Expr<'static>)>,
     ) -> (Dispatch<'static>, &'static Language<'static>) {
@@ -1633,6 +1705,73 @@ mod tests {
             &[seq("a", token("b")), seq("a", token("c"))]
         );
         assert_eq!(seqs(&plan, 2).unwrap(), &[seq("q", Next::Open)]);
+    }
+    /// Alternatives behind a predicate have unknown starts; only their leads
+    /// tell which characters they can start with.
+    #[test]
+    fn choices_route_by_lead_characters() {
+        static PARTS: [Expr; 4] = [
+            Expr::Literal("a"),
+            Expr::Sequence(&[NOT_Z, Expr::Literal("q")]),
+            NOT_Z,
+            Expr::Sequence(&[NOT_Z, Expr::Literal("λ")]),
+        ];
+        let (dispatch, language) = leads_for(vec![(false, Expr::Choice(&PARTS))]);
+        // Three alternatives are tested one by one, four through a table.
+        for count in [3, 4] {
+            let parts = &PARTS[..count];
+            let starts: Vec<_> = parts
+                .iter()
+                .map(|part| dispatch.choice_start(part, language))
+                .collect();
+            assert!(starts[1].nullable());
+            let leads = parts
+                .iter()
+                .map(|part| dispatch.alternative_lead(part, language))
+                .collect();
+            let plan = dispatch.choice_plan(&starts, leads).unwrap();
+            assert_eq!(plan.first(), 0);
+            let routed = |c| plan.candidates(c, 0).collect::<Vec<_>>();
+            assert_eq!(routed(Some('a')), [0, 2]);
+            assert_eq!(routed(Some('q')), [1, 2]);
+            assert_eq!(routed(Some('x')), [2]);
+            assert_eq!(routed(None), [2]);
+            let wide: &[usize] = if count == 4 { &[2, 3] } else { &[2] };
+            assert_eq!(routed(Some('λ')), wide);
+            assert_eq!(plan.candidates(Some('a'), 1).collect::<Vec<_>>(), [2]);
+        }
+    }
+    #[test]
+    fn operators_route_by_lead_characters() {
+        const LEFT: Expr = Expr::Label("Left", &Expr::Ref(0));
+        let (dispatch, _) = leads_for(vec![
+            (
+                false,
+                Expr::Pratt {
+                    prefixes: &[1, 2],
+                    infixes: &[3, 4, 5],
+                    memoize: false,
+                },
+            ),
+            (false, Expr::Literal("a")),
+            (false, Expr::Sequence(&[NOT_Z, Expr::Literal("b")])),
+            (false, Expr::Sequence(&[LEFT, NOT_Z, Expr::Literal("+")])),
+            (false, Expr::Sequence(&[LEFT, Expr::Literal("-")])),
+            (false, Expr::Sequence(&[LEFT, NOT_Z])),
+        ]);
+        let plan = dispatch.pratt(0).unwrap();
+        let prefixes = |c| plan.prefix_candidates(c).collect::<Vec<_>>();
+        assert_eq!(prefixes(Some('a')), [0]);
+        assert_eq!(prefixes(Some('b')), [1]);
+        assert_eq!(prefixes(Some('x')), [0usize; 0]);
+        let infixes = |c| {
+            let (routed, excluded) = plan.infix_candidates(c, 0);
+            (routed.collect::<Vec<_>>(), excluded)
+        };
+        assert_eq!(infixes(Some('+')), (vec![0, 2], 1));
+        assert_eq!(infixes(Some('-')), (vec![1, 2], 1));
+        assert_eq!(infixes(Some('x')), (vec![2], 2));
+        assert_eq!(infixes(None), (vec![2], 2));
     }
     #[test]
     fn oversized_leads_keep_only_first_tokens() {
