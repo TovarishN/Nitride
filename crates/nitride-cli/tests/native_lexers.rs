@@ -401,3 +401,121 @@ fn ascii_fusion_read_reach_keeps_comment_boundary_edits_and_old_readers() {
     assert_eq!(next.stats().native_lexical_calls, 0);
     assert_eq!(next.stats().full_parse_fallbacks, 0);
 }
+
+/// Runs of plain ASCII characters in `text(…)` are matched together. Other
+/// characters of the class are matched one by one, so a text of them is the
+/// reference: it costs the same and stops at the same budget.
+#[test]
+fn plain_character_runs_cost_what_single_characters_do() {
+    use nitride_core::lexical::{CompiledLexers, LexicalContext};
+    fn plain(c: &mut LexicalContext<'_>, d: u32) -> Option<bool> {
+        c.enter(d)?;
+        c.step(d + 1)?;
+        Some(c.class([1 << 10, 1 << (b'~' - 64)], &[], true))
+    }
+    fn newline(c: &mut LexicalContext<'_>, d: u32) -> Option<bool> {
+        c.enter(d)?;
+        c.step(d + 1)?;
+        Some(c.class([1 << 10, 0], &[], false))
+    }
+    const fn rule(name: &'static str, expr: Expr<'static>, lexical: bool) -> Rule<'static> {
+        Rule {
+            name,
+            expr,
+            lexical,
+            except: &[],
+            precedence: 0,
+            right_associative: false,
+            transparent: false,
+            alias: false,
+            owner: None,
+            reads: 0,
+            operand_arms: false,
+            action: Action::None,
+        }
+    }
+    static LANGUAGE: Language = Language {
+        trivia: TriviaPolicy::Nitrogen,
+        profile: Profile::SyntaxOnly,
+        start: 0,
+        types: &[],
+        operations: &[],
+        handlers: &[],
+        checks: &[],
+        helpers: &[],
+        rule_checks: &[],
+        patterns: &[],
+        source_hash: "plain-run-test",
+        rules: &[
+            rule(
+                "Root",
+                Expr::Lexical(&Expr::Sequence(&[
+                    Expr::Literal("~"),
+                    Expr::Text {
+                        rule: 3,
+                        inner: &Expr::Repeat {
+                            inner: &Expr::Choice(&[Expr::Ref(1), Expr::Ref(2)]),
+                            min: 1,
+                            max: 40,
+                        },
+                    },
+                    Expr::Literal("~"),
+                ])),
+                false,
+            ),
+            rule("Plain", Expr::NotClass(&[('\n', '\n'), ('~', '~')]), true),
+            rule("NewLine", Expr::Class(&[('\n', '\n')]), true),
+            rule("Text", Expr::Any, true),
+        ],
+    };
+    static LEXERS: CompiledLexers =
+        CompiledLexers::new(&LANGUAGE, &[None, Some(plain), Some(newline), None]);
+    let parse = |source: &str, limits: Limits| {
+        parse_snapshot_compiled(
+            &LEXERS,
+            source,
+            limits,
+            SnapshotMode::Strict(ParseOptions::default()),
+        )
+    };
+    // Forty characters are the most the repeat takes.
+    for shape in [
+        "x",
+        "xx",
+        "\nx",
+        "xxxxxxxx",
+        "xxx\nxxxx\n\nx",
+        &"x".repeat(40),
+        &"x".repeat(41),
+    ] {
+        let runs = format!("~{shape}~");
+        let singles = runs.replace('x', "é");
+        let budgets = (0..400).map(|work| Limits {
+            work,
+            parser_work_per_byte: 0,
+            ..Limits::default()
+        });
+        for limits in budgets.chain([Limits::default()]) {
+            match (parse(&runs, limits), parse(&singles, limits)) {
+                (Ok(a), Ok(b)) => {
+                    let (a, b) = (a.stats(), b.stats());
+                    assert_eq!(a.work, b.work, "{shape:?}");
+                    assert_eq!(a.native_lexical_calls, b.native_lexical_calls, "{shape:?}");
+                    assert_eq!(a.native_lexical_work, b.native_lexical_work, "{shape:?}");
+                }
+                (Err(a), Err(b)) => assert_eq!(a.message, b.message, "{shape:?}"),
+                (a, b) => panic!("{shape:?}: {:?} but {:?}", a.err(), b.err()),
+            }
+        }
+        assert_eq!(parse(&runs, Limits::default()).is_ok(), shape.len() <= 40);
+    }
+    // An edit inside a run is seen.
+    let snapshot = parse("~xxxxxxxx~", Limits::default()).unwrap();
+    for (replacement, valid) in [("y", true), ("\n", true), ("~", false)] {
+        let edit = TextEdit {
+            range: [5, 6],
+            replacement: replacement.into(),
+        };
+        assert_eq!(snapshot.edit(&edit, Limits::default()).is_ok(), valid);
+    }
+}

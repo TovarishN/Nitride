@@ -78,8 +78,9 @@ output path, which otherwise is `target/reports/ascii-scanner-runs.json`. Preser
 completed report before rerunning. Both summarizers use the same report override
 as their runner and write Markdown beside the JSON report.
 
-The optional `nitride-core/ascii-runs` feature enables scalar batching of proven
-repeated one-byte ASCII traces in generated lexical scanners. The optional
+Generated lexical scanners always batch proven repeated one-byte ASCII traces,
+so `nitride-core/ascii-runs` no longer changes anything and the default and scalar
+builds above are the same. The optional
 `nitride-core/simd-ascii-runs` Cargo feature includes scalar batching and adds
 runtime AVX2 detection on x86-64; unsupported CPUs and other
 architectures keep scalar scanning. It does not require a native CPU build or

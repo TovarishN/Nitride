@@ -1,5 +1,10 @@
 # Optional ASCII run batching and AVX2 scanning
 
+> This report describes the original experiment. Scalar batching has since become
+> unconditional: runs also follow called rules and fixed lookahead, need no
+> minimum length, and the character that ends a run is decided in one step. Only
+> the AVX2 classifier is still optional.
+
 The generated lexer can batch repeated ASCII traces instead of replaying each grammar expression per byte. The final pinned 1 MiB string case takes 6.21 ms with batching disabled, 2.17 ms with scalar batching and 1.80 ms with AVX2: 3.45x faster than the default on this workload. This is a long-string result, not a general parser speedup.
 
 Both features are **off by default**. Mixed-code measurements include small regressions and timing variation, so the experiment does not justify a default cutover. The default method returns zero without replay, and the compiler removes the generated fast-path call. The default harness's PE text section is byte-identical to the frozen baseline (section hashes are in the report). All variants retain the same ordinary allocator, portable release flags and grammar.

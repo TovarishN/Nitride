@@ -114,6 +114,11 @@ impl Children {
     pub(crate) fn first_node(&self) -> Option<Handle> {
         self.first
     }
+    /// Counts `count` more children in a sink.
+    pub(super) fn skip(&mut self, count: usize) {
+        debug_assert!(self.sink);
+        self.len += count;
+    }
     pub(super) fn push(&mut self, edge: Edge, old_end: Option<u32>) -> usize {
         if self.sink {
             self.len += 1;

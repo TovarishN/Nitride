@@ -1,5 +1,12 @@
-//! Exact first-byte traces. Unknown suffixes and executed rule calls decline.
+//! Exact first-byte traces. Unknown suffixes decline.
 use serde_json::Value;
+use std::collections::HashMap;
+
+/// The rules a trace may call: the same ones the emitted scanners call.
+pub(super) struct Rules<'a> {
+    pub rules: &'a [Value],
+    pub ids: &'a HashMap<&'a str, u16>,
+}
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Decision {
@@ -17,23 +24,30 @@ impl Decision {
         Some(())
     }
 }
-pub(super) fn plan(expr: &Value) -> Option<[Decision; 128]> {
-    let entries = std::array::from_fn(|byte| {
-        trace(expr, byte as u8)
+pub(super) fn plan(expr: &Value, rules: &Rules) -> Option<[Decision; 128]> {
+    let entries: [Decision; 128] = std::array::from_fn(|byte| {
+        trace(expr, byte as u8, rules)
             .filter(|d| d.work >= 4)
             .unwrap_or_default()
     });
     entries.iter().any(|d| d.work != 0).then_some(entries)
 }
-/// Largest uniform group of successful single-byte traces. Rule calls and
-/// observations beyond that byte are never batched.
-pub(super) fn run_plan(expr: &Value) -> Option<([u64; 2], u16, u8)> {
-    let mut groups = std::collections::BTreeMap::<(u16, u8), [u64; 2]>::new();
+/// A repeat's batched iterations: the bytes that share one successful
+/// single-byte trace, and that trace.
+pub(super) struct Run {
+    pub mask: [u64; 2],
+    pub work: u16,
+    pub depth: u8,
+    pub observed: u32,
+}
+/// Largest uniform group of successful single-byte traces.
+pub(super) fn run_plan(expr: &Value, rules: &Rules) -> Option<Run> {
+    let mut groups = std::collections::BTreeMap::<(u16, u8, u32), [u64; 2]>::new();
     for byte in 0..128u8 {
-        if let Some(t) =
-            trace(expr, byte).filter(|t| t.matched && t.advance && t.observed == 1 && t.work != 0)
+        if let Some(t) = trace(expr, byte, rules)
+            .filter(|t| t.matched && t.advance && t.observed != 0 && t.work != 0)
         {
-            let mask = groups.entry((t.work, t.depth)).or_default();
+            let mask = groups.entry((t.work, t.depth, t.observed)).or_default();
             mask[byte as usize / 64] |= 1u64 << (byte % 64);
         }
     }
@@ -41,15 +55,26 @@ pub(super) fn run_plan(expr: &Value) -> Option<([u64; 2], u16, u8)> {
         .into_iter()
         .max_by_key(|(_, m)| m[0].count_ones() + m[1].count_ones())
         .filter(|(_, m)| m[0].count_ones() + m[1].count_ones() >= 4)
-        .map(|((work, depth), mask)| (mask, work, depth))
+        .map(|((work, depth, observed), mask)| Run {
+            mask,
+            work,
+            depth,
+            observed,
+        })
 }
-fn trace(expr: &Value, byte: u8) -> Option<Decision> {
+fn trace(expr: &Value, byte: u8, rules: &Rules) -> Option<Decision> {
     if !byte.is_ascii() {
         return None;
     }
-    eval(expr, byte, 0, &mut 4096)
+    eval(expr, byte, 0, &mut 4096, rules)
 }
-fn eval(expr: &Value, byte: u8, depth: u8, remaining: &mut usize) -> Option<Decision> {
+fn eval(
+    expr: &Value,
+    byte: u8,
+    depth: u8,
+    remaining: &mut usize,
+    rules: &Rules,
+) -> Option<Decision> {
     if depth > 64 || *remaining == 0 {
         return None;
     }
@@ -96,7 +121,7 @@ fn eval(expr: &Value, byte: u8, depth: u8, remaining: &mut usize) -> Option<Deci
                 if result.advance {
                     return None;
                 }
-                let child = eval(part, byte, next, remaining)?;
+                let child = eval(part, byte, next, remaining, rules)?;
                 result.absorb(child)?;
                 result.advance = child.advance;
                 if !child.matched {
@@ -107,7 +132,7 @@ fn eval(expr: &Value, byte: u8, depth: u8, remaining: &mut usize) -> Option<Deci
         }
         "choice" => {
             for part in expr["items"].as_array()? {
-                let child = eval(part, byte, next, remaining)?;
+                let child = eval(part, byte, next, remaining, rules)?;
                 result.absorb(child)?;
                 if child.matched {
                     result.matched = true;
@@ -120,13 +145,13 @@ fn eval(expr: &Value, byte: u8, depth: u8, remaining: &mut usize) -> Option<Deci
             }
         }
         "label" => {
-            let child = eval(&expr["inner"], byte, next, remaining)?;
+            let child = eval(&expr["inner"], byte, next, remaining, rules)?;
             result.absorb(child)?;
             result.matched = child.matched;
             result.advance = child.advance;
         }
         "predicate" => {
-            let child = eval(&expr["inner"], byte, next, remaining)?;
+            let child = eval(&expr["inner"], byte, next, remaining, rules)?;
             result.absorb(child)?;
             result.matched = child.matched == (expr["positive"] == true);
         }
@@ -139,7 +164,7 @@ fn eval(expr: &Value, byte: u8, depth: u8, remaining: &mut usize) -> Option<Deci
             if max == 0 {
                 result.matched = true;
             } else {
-                let child = eval(&expr["inner"], byte, next, remaining)?;
+                let child = eval(&expr["inner"], byte, next, remaining, rules)?;
                 result.absorb(child)?;
                 if !child.matched {
                     result.matched = min == 0;
@@ -151,6 +176,29 @@ fn eval(expr: &Value, byte: u8, depth: u8, remaining: &mut usize) -> Option<Deci
                 }
             }
         }
+        "ref" => {
+            let rule = &rules.rules[*rules.ids.get(expr["name"].as_str()?)? as usize];
+            // The callback excludes spellings after its body; one that a
+            // single byte or nothing can spell would change the outcome.
+            if rule["except"]
+                .as_array()?
+                .iter()
+                .any(|text| text.as_str().is_none_or(|t| t.len() < 2))
+            {
+                return None;
+            }
+            // The callback's entry, then its body one level deeper.
+            result.absorb(Decision {
+                work: 1,
+                depth: next,
+                ..Default::default()
+            })?;
+            let child = eval(&rule["expr"], byte, next.checked_add(1)?, remaining, rules)?;
+            result.absorb(child)?;
+            result.matched = child.matched;
+            // A callback that matched nothing restores its start.
+            result.advance = child.advance;
+        }
         _ => return None,
     }
     Some(result)
@@ -158,27 +206,67 @@ fn eval(expr: &Value, byte: u8, depth: u8, remaining: &mut usize) -> Option<Deci
 
 #[cfg(test)]
 mod tests {
-    use super::{plan, run_plan, trace};
-    use serde_json::json;
+    use super::{Decision, Rules};
+    use serde_json::{Value, json};
+    use std::collections::HashMap;
+    fn with<R>(rules: &[(&str, Value)], run: impl FnOnce(&Rules) -> R) -> R {
+        let ids: HashMap<_, _> = rules.iter().map(|(name, _)| *name).zip(0..).collect();
+        let rules: Vec<_> = rules.iter().map(|(_, rule)| rule.clone()).collect();
+        run(&Rules {
+            rules: &rules,
+            ids: &ids,
+        })
+    }
+    fn trace(e: &Value, byte: u8) -> Option<Decision> {
+        with(&[], |rules| super::trace(e, byte, rules))
+    }
+    fn plan(e: &Value) -> Option<[Decision; 128]> {
+        with(&[], |rules| super::plan(e, rules))
+    }
+    /// A run's mask, work, depth and reach.
+    type Run = ([u64; 2], u16, u8, u32);
+    fn run_in(rules: &[(&str, Value)], e: &Value) -> Option<Run> {
+        with(rules, |rules| super::run_plan(e, rules))
+            .map(|run| (run.mask, run.work, run.depth, run.observed))
+    }
+    fn run_plan(e: &Value) -> Option<Run> {
+        run_in(&[], e)
+    }
     fn class() -> serde_json::Value {
         json!({"kind":"class","ranges":[[97,97]],"negated":false})
     }
     #[test]
-    fn runs_only_group_exact_advancing_traces_without_rule_calls() {
+    fn runs_group_exact_advancing_traces() {
         let lower = json!({"kind":"class","ranges":[[97,122]],"negated":false});
         assert_eq!(
             run_plan(&lower),
-            Some(([0, ((1u64 << 26) - 1) << 33], 1, 0))
+            Some(([0, ((1u64 << 26) - 1) << 33], 1, 0, 1))
         );
         let e = json!({"kind":"choice","items":[lower,{"kind":"ref","name":"Escape"}]});
-        assert_eq!(run_plan(&e), Some(([0, ((1u64 << 26) - 1) << 33], 2, 1)));
+        assert_eq!(run_plan(&e), Some(([0, ((1u64 << 26) - 1) << 33], 2, 1, 1)));
         assert!(run_plan(&json!({"kind":"ref","name":"Lower"})).is_none());
         assert!(run_plan(&json!({"kind":"literal","text":""})).is_none());
+        // A failed two-byte lookahead reads past the byte it lets through.
         let e = json!({"kind":"sequence","items":[{"kind":"predicate","positive":false,"inner":{"kind":"literal","text":"ab"}}, {"kind":"any"}]});
-        assert!(
-            run_plan(&e).is_none(),
-            "two-byte failed lookahead must not lose observations"
-        );
+        let all_but_a = [u64::MAX, !(1 << 33)];
+        assert_eq!(run_plan(&e), Some((all_but_a, 4, 2, 2)));
+    }
+    #[test]
+    fn runs_follow_called_rules_unless_an_exclusion_could_decide() {
+        let lower = json!({"kind":"class","ranges":[[97,122]],"negated":false});
+        let call = json!({"kind":"ref","name":"Lower"});
+        let run = |except: Value| {
+            run_in(
+                &[("Lower", json!({"expr": lower, "except": except}))],
+                &call,
+            )
+        };
+        // The call, the callback's entry and its class.
+        let expected = Some(([0, ((1u64 << 26) - 1) << 33], 3, 2, 1));
+        assert_eq!(run(json!([])), expected);
+        assert_eq!(run(json!(["ab"])), expected);
+        assert_eq!(run(json!(["a"])), None);
+        assert_eq!(run(json!([""])), None);
     }
     #[test]
     fn ordered_decisions_preserve_work_depth_and_unknown_suffixes() {

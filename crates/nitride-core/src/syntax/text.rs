@@ -222,11 +222,51 @@ impl crate::boundary::Text for Tracked<'_, '_> {
             _ => self.get_slow(at),
         }
     }
+    fn remember(
+        &self,
+        scan: crate::boundary::Remembered,
+        start: usize,
+        find: &dyn Fn() -> Option<(usize, usize)>,
+    ) -> Option<(usize, usize)> {
+        let slot = scan as usize;
+        let known = self.reader.borrow().scans[slot];
+        let known = match known.filter(|known| known.start == start) {
+            Some(known) => known,
+            None => {
+                // Measure this run's reads alone, to record them again later.
+                let ascii = self.observed.replace(0);
+                let other = self.reader.borrow_mut().replace_observed(0);
+                let found = find();
+                let observed = self
+                    .reader
+                    .borrow_mut()
+                    .replace_observed(other)
+                    .max(self.observed.replace(ascii) as u64);
+                let known = Scanned {
+                    start,
+                    found,
+                    observed,
+                };
+                self.reader.borrow_mut().scans[slot] = Some(known);
+                known
+            }
+        };
+        self.reader.borrow_mut().observe(known.observed);
+        known.found
+    }
 }
 impl Drop for Tracked<'_, '_> {
     fn drop(&mut self) {
         self.reader.get_mut().observe(self.observed.get() as u64);
     }
+}
+
+/// A remembered scan: its start, answer and the end of its furthest read.
+#[derive(Clone, Copy)]
+struct Scanned {
+    start: usize,
+    found: Option<(usize, usize)>,
+    observed: u64,
 }
 
 /// Cached contiguous piece access keeps ordinary scanning independent of piece count.
@@ -236,6 +276,8 @@ pub(crate) struct Reader<'a> {
     observed: u64,
     length: usize,
     contiguous: Option<&'a str>,
+    /// The last answer of each remembered scan. The text never changes.
+    scans: [Option<Scanned>; 2],
 }
 impl<'a> Reader<'a> {
     pub(crate) fn new(source: &'a SourceText) -> Self {
@@ -245,6 +287,7 @@ impl<'a> Reader<'a> {
             observed: 0,
             length: source.len() as usize,
             contiguous: None,
+            scans: [None; 2],
         }
     }
     pub(crate) fn contiguous(source: &'a SourceText, text: &'a str) -> Self {
@@ -371,6 +414,41 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn remembered_scans_repeat_their_answer_and_reads() {
+        use crate::boundary::{csharp_class_keyword, csharp_lambda_arrow, csharp_struct_keyword};
+        let text = "public sealed struct É { } (a, é) => a; (b)";
+        let source = SourceText::new(text).unwrap();
+        for contiguous in [false, true] {
+            let reader = || match contiguous {
+                true => Reader::contiguous(&source, text),
+                false => Reader::new(&source),
+            };
+            let mut shared = reader();
+            let arrow = text.find('(').unwrap();
+            // Every scan after the first of its kind at a start is answered
+            // from memory; a fresh reader runs it.
+            for (find, start) in [
+                (csharp_class_keyword as crate::boundary::ScanFinder, 0),
+                (csharp_struct_keyword, 0),
+                (csharp_lambda_arrow, arrow),
+                (csharp_lambda_arrow, arrow),
+                (csharp_struct_keyword, 0),
+                (csharp_struct_keyword, 7),
+                (csharp_lambda_arrow, text.rfind('(').unwrap()),
+                (csharp_class_keyword, 0),
+            ] {
+                let mut fresh = reader();
+                let expected = find(&Tracked::new(&mut fresh), start);
+                let before = shared.replace_observed(0);
+                assert_eq!(find(&Tracked::new(&mut shared), start), expected);
+                assert_eq!(shared.observed(), fresh.observed(), "at {start}");
+                // Earlier reads outlast a scan that read less.
+                shared.observe(before);
+                assert!(shared.observed() >= before);
+            }
+        }
+    }
     #[test]
     fn tracked_reads_and_observes_like_the_reader() {
         use crate::boundary::{INSIDE, Text};

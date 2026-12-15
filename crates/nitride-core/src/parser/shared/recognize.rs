@@ -718,6 +718,92 @@ impl<'a, 'g> Parser<'a, 'g> {
         }
         Some(matched)
     }
+    /// The ASCII characters that repetitions of `inner`, counted into a sink,
+    /// all match the same way: `inner` is one character of a class, or an
+    /// ordered choice that tries one first. Bit `n` is character `n`.
+    fn plain_run(&self, mut inner: &Expr, out: &Children) -> u128 {
+        if !out.is_sink() || !self.optimize_recognition || self.in_token != 0 {
+            return 0;
+        }
+        while let Expr::Choice([first, ..]) = inner {
+            inner = first;
+        }
+        let Expr::Ref(id) = inner else {
+            return 0;
+        };
+        let rule = &self.language.rules[*id as usize];
+        if !rule.except.is_empty() {
+            return 0;
+        }
+        let (ranges, negated) = match &rule.expr {
+            Expr::Class(ranges) => (*ranges, false),
+            Expr::NotClass(ranges) => (*ranges, true),
+            _ => return 0,
+        };
+        let mut hits = 0u128;
+        for &(low, high) in ranges.iter().filter(|(low, _)| low.is_ascii()) {
+            let (low, high) = (low as u32, (high as u32).min(127));
+            if low <= high {
+                hits |= (u128::MAX >> (127 - (high - low))) << low;
+            }
+        }
+        if negated { !hits } else { hits }
+    }
+    /// The work, and compiled scans with theirs, charged so far.
+    fn scan_charges(&self) -> [u64; 3] {
+        [
+            self.work,
+            self.stats.native_lexical_calls,
+            self.stats.native_lexical_work,
+        ]
+    }
+    /// After one iteration from `start` matched a `plain` character, matches
+    /// the plain characters that follow, each with the charges that iteration
+    /// had. `before` is the `scan_charges` it began with.
+    fn repeat_plain(
+        &mut self,
+        plain: u128,
+        start: usize,
+        before: [u64; 3],
+        maximum: u32,
+        out: &mut Children,
+    ) -> u32 {
+        let is_plain = |byte: &u8| byte.is_ascii() && plain & (1 << *byte) != 0;
+        let Some(text) = self.source.contiguous_text().map(str::as_bytes) else {
+            return 0;
+        };
+        // Only a compiled scan of one plain character stands for the others.
+        let [each, calls, lexical] = {
+            let now = self.scan_charges();
+            std::array::from_fn(|index| now[index] - before[index])
+        };
+        if self.position != start + 1 || !is_plain(&text[start]) || calls != 1 || each == 0 {
+            return 0;
+        }
+        let left = self.work_budget.saturating_sub(self.work) / each;
+        let maximum = (maximum as usize).min(left.min(usize::MAX as u64) as usize);
+        let rest = &text[self.position..];
+        let count = rest[..rest.len().min(maximum)]
+            .iter()
+            .take_while(|byte| is_plain(byte))
+            .count();
+        let work = self.work + count as u64 * each;
+        if count == 0
+            || self
+                .cancellation
+                .check(work, [self.position as u32; 2])
+                .is_err()
+        {
+            return 0;
+        }
+        self.work = work;
+        self.stats.native_lexical_calls += count as u64;
+        self.stats.native_lexical_work += count as u64 * lexical;
+        self.position += count;
+        self.source.observe(self.position as u64);
+        out.skip(count);
+        count as u32
+    }
     /// The node a lexical match from `start` to the current position yields.
     pub(super) fn lexical_leaf(&mut self, id: u16, start: usize) -> Result<Handle, Diagnostic> {
         let rule = &self.language.rules[id as usize];
@@ -1609,8 +1695,14 @@ impl<'a, 'g> Parser<'a, 'g> {
             }
             Expr::Repeat { inner, min, max } => {
                 let mut count = 0;
+                let plain = if lexical {
+                    self.plain_run(inner, out)
+                } else {
+                    0
+                };
                 while count < *max {
                     let mark = self.mark();
+                    let before = self.scan_charges();
                     let len = out.len();
                     let saved_checkpoint = self.checkpoint_next;
                     if *max > 1 && !lexical {
@@ -1637,6 +1729,9 @@ impl<'a, 'g> Parser<'a, 'g> {
                         ));
                     }
                     count += 1;
+                    if plain != 0 {
+                        count += self.repeat_plain(plain, mark.position, before, *max - count, out);
+                    }
                 }
                 count >= *min
             }
