@@ -105,6 +105,9 @@ pub const CSHARP_TYPE_KIND_SCANS: [(&str, &str, ScanFinder); 7] = [
 /// Accepts a switch label whose value is a plain dotted name: `case A.B:`.
 pub const CSHARP_CONSTANT_CASE_LABEL: &str =
     "CSNitrogen.Syntax.CaseLabelBoundary.FindConstantNameLabel";
+/// Finds an `and` or `or` at a pattern's own level.
+pub const CSHARP_PATTERN_COMBINATOR: &str =
+    "CSNitrogen.Syntax.PatternBoundary.FindPatternCombinator";
 /// Finds a variable's name, followed by `=`, `;` or `,`, after a type.
 pub const CSHARP_VARIABLE_NAME: &str = "CSNitrogen.Syntax.LocalFunctionBoundary.FindVariableName";
 
@@ -119,6 +122,7 @@ pub fn scan_finder(name: &str) -> Option<ScanFinder> {
         CSHARP_VARIABLE_NAME => Some(csharp_variable_name),
         CSHARP_PARAMS_KEYWORD => Some(csharp_params_keyword),
         CSHARP_CONSTANT_CASE_LABEL => Some(csharp_constant_case_label),
+        CSHARP_PATTERN_COMBINATOR => Some(csharp_pattern_combinator),
         _ => CSHARP_TYPE_KIND_SCANS
             .iter()
             .find(|(scan, _, _)| *scan == name)
@@ -138,6 +142,7 @@ pub fn scan_finder_path(name: &str) -> Option<&'static str> {
         CSHARP_VARIABLE_NAME => Some("nitride_core::boundary::csharp_variable_name"),
         CSHARP_PARAMS_KEYWORD => Some("nitride_core::boundary::csharp_params_keyword"),
         CSHARP_CONSTANT_CASE_LABEL => Some("nitride_core::boundary::csharp_constant_case_label"),
+        CSHARP_PATTERN_COMBINATOR => Some("nitride_core::boundary::csharp_pattern_combinator"),
         _ => CSHARP_TYPE_KIND_SCANS
             .iter()
             .find(|(scan, _, _)| *scan == name)
@@ -156,6 +161,7 @@ pub fn scan_names() -> &'static [&'static str] {
         CSHARP_VARIABLE_NAME,
         CSHARP_PARAMS_KEYWORD,
         CSHARP_CONSTANT_CASE_LABEL,
+        CSHARP_PATTERN_COMBINATOR,
         CSHARP_TYPE_KIND_SCANS[0].0,
         CSHARP_TYPE_KIND_SCANS[1].0,
         CSHARP_TYPE_KIND_SCANS[2].0,
@@ -283,6 +289,16 @@ pub fn csharp_union_keyword(text: &dyn Text, start: usize) -> Option<usize> {
 /// is `params`.
 pub fn csharp_params_keyword(text: &dyn Text, start: usize) -> Option<usize> {
     declaration::find_params(text, start)
+}
+
+/// Finds an `and` or `or` at the level of the pattern starting at `start`.
+/// It reads past groups, literals and every token that can belong to a type,
+/// constant or relational pattern, and rejects at one that ends the pattern:
+/// a closing bracket, `;`, a `:` that is not `::`, `=`, `==`, `!=`, `=>`,
+/// `&&`, `||` and `??`. So it never rejects a pattern whose primary a
+/// combinator follows.
+pub fn csharp_pattern_combinator(text: &dyn Text, start: usize) -> Option<usize> {
+    declaration::find_pattern_combinator(text, start)
 }
 
 /// Words that never name a constant in a `case` label, or that a pattern can
@@ -1144,6 +1160,36 @@ mod declaration {
         }
     }
 
+    pub(super) fn find_pattern_combinator(text: &dyn Text, start: usize) -> Option<usize> {
+        let mut at = start;
+        loop {
+            at = skip_trivia(text, at)?;
+            let c = text.get(at)?;
+            let next = text.get(at + 1);
+            match c {
+                '(' | '[' | '{' => at = skip_group(text, at)?,
+                ')' | ']' | '}' | ';' | '=' => return None,
+                ':' if next == Some(':') => at += 2,
+                ':' => return None,
+                '!' if next == Some('=') => return None,
+                '<' | '>' if next == Some('=') => at += 2,
+                '!' | '<' | '>' => at += 1,
+                '&' | '|' | '?' if next == Some(c) => return None,
+                '&' | '|' | '?' => at += 1,
+                _ if is_ascii_word(c) => {
+                    let word = at;
+                    while text.get(at).is_some_and(is_ascii_word) {
+                        at += 1;
+                    }
+                    if is_text(text, word, at, "and") || is_text(text, word, at, "or") {
+                        return Some(at);
+                    }
+                }
+                _ => at = skip_literal_or_char(text, at, c)?,
+            }
+        }
+    }
+
     pub(super) fn find_params(text: &dyn Text, start: usize) -> Option<usize> {
         let mut at = start;
         loop {
@@ -1182,8 +1228,8 @@ mod declaration {
     mod tests {
         use super::super::{
             csharp_async_modifier, csharp_class_keyword, csharp_constant_case_label,
-            csharp_enum_keyword, csharp_params_keyword, csharp_record_keyword,
-            csharp_struct_keyword, csharp_type_keyword,
+            csharp_enum_keyword, csharp_params_keyword, csharp_pattern_combinator,
+            csharp_record_keyword, csharp_struct_keyword, csharp_type_keyword,
         };
 
         #[test]
@@ -1224,6 +1270,55 @@ mod declaration {
                 "int a",
             ] {
                 assert_eq!(ends(csharp_params_keyword, source), None, "{source}");
+            }
+        }
+
+        #[test]
+        fn finds_a_combinator_at_the_level_of_the_pattern() {
+            for source in [
+                "A or B",
+                "System.Collections.Generic.Dictionary<int, string> or null",
+                ">= 1 and <= 9",
+                "> 1 >> 2 and < 3",
+                "{ P: 1 } or null",
+                "global::A.B or C",
+                "A.B(1) and C",
+                "\")\" or \";\"",
+                "':' or '='",
+                "A /* ; */ or B",
+                "!true or false",
+                "when or B",
+            ] {
+                let end = source
+                    .rfind(" or")
+                    .or_else(|| source.rfind(" and"))
+                    .unwrap();
+                let end = end
+                    + 1
+                    + if source[end + 1..].starts_with("or") {
+                        2
+                    } else {
+                        3
+                    };
+                assert_eq!(
+                    ends(csharp_pattern_combinator, source),
+                    Some(end),
+                    "{source}"
+                );
+            }
+            for source in [
+                "A;",
+                "A a ? a : null;",
+                "A && b",
+                "A == b",
+                "A != b",
+                "A ?? b or c",
+                "A => b or c",
+                "A = b or c",
+                "A) or B",
+                "A",
+            ] {
+                assert_eq!(ends(csharp_pattern_combinator, source), None, "{source}");
             }
         }
 
