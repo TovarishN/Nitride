@@ -30,32 +30,17 @@ impl MemoKey {
 impl Hash for MemoKey {
     #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        // Fixed-width encoding includes every semantic bit, without padding.
-        let position = self.position.to_le_bytes();
-        let minimum = self.minimum.to_le_bytes();
-        let rule = self.rule.to_le_bytes();
-        let f = self.flags.to_le_bytes();
-        state.write(&[
-            f[0],
-            f[1],
-            f[2],
-            f[3],
-            f[4],
-            f[5],
-            f[6],
-            f[7],
-            position[0],
-            position[1],
-            position[2],
-            position[3],
-            minimum[0],
-            minimum[1],
-            minimum[2],
-            minimum[3],
-            rule[0],
-            rule[1],
-            self.context,
-        ]);
+        // Every field but `position` comes from the grammar: overlapping those
+        // costs at most a rare collision, and most keys hash in one step.
+        if self.flags != 0 {
+            state.write_u64(self.flags);
+        }
+        state.write_u64(
+            (u64::from(self.position) << 32)
+                ^ (u64::from(self.minimum) << 24)
+                ^ (u64::from(self.rule) << 8)
+                ^ u64::from(self.context),
+        );
     }
 }
 

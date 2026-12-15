@@ -1441,6 +1441,6 @@ impl<'g> Parser<'g, '_> {
 
 pub(crate) mod shared;
 pub use shared::{
-    CompiledParser, SyntaxContext, SyntaxMark, parse_borrowed_snapshot, parse_snapshot,
-    parse_snapshot_compiled, parse_snapshot_generated,
+    CompiledParser, RuleStart, Stop, SyntaxContext, SyntaxMark, parse_borrowed_snapshot,
+    parse_snapshot, parse_snapshot_compiled, parse_snapshot_generated, rule_starts,
 };

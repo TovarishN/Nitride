@@ -17,12 +17,18 @@ pub struct LoadedLanguage {
 impl LoadedLanguage {
     /// Validates and lowers prepared language JSON (as `generate` does).
     pub fn load(prepared_json: &str) -> Result<LoadedLanguage, String> {
-        let source = crate::generate(prepared_json)?;
+        let loaded = Self::read(&crate::generate_with(prepared_json, false)?)?;
+        nitride_core::validate_rule_checks(&loaded.language)?;
+        Ok(loaded)
+    }
+
+    /// Reads back the language table in generated `source`.
+    pub(crate) fn read(source: &str) -> Result<LoadedLanguage, String> {
         let start = source
             .find("Language {")
             .ok_or("generated language has no table")?;
         let value = Reader {
-            text: &source,
+            text: source,
             at: start,
         }
         .value()?;
@@ -30,7 +36,6 @@ impl LoadedLanguage {
             storage: Vec::new(),
         };
         let language = builder.language(&value)?;
-        nitride_core::validate_rule_checks(&language)?;
         Ok(LoadedLanguage {
             language,
             _storage: builder.storage,

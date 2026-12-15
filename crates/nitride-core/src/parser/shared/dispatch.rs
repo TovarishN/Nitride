@@ -3,12 +3,25 @@
 use crate::{Expr, Language, Rule};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct Start {
+pub struct Start {
     ascii: [u64; 2],
     wide: bool,
     nullable: bool,
 }
 impl Start {
+    /// The set of the ASCII characters whose bits are set, with every other
+    /// character when `wide`, and the empty match when `nullable`.
+    pub const fn new(ascii: [u64; 2], wide: bool, nullable: bool) -> Self {
+        Self {
+            ascii,
+            wide,
+            nullable,
+        }
+    }
+    /// The arguments `new` takes to make this set.
+    pub const fn parts(self) -> ([u64; 2], bool, bool) {
+        (self.ascii, self.wide, self.nullable)
+    }
     const UNKNOWN: Self = Self {
         ascii: [u64::MAX; 2],
         wide: true,
@@ -57,6 +70,7 @@ impl Start {
             nullable: false,
         })
     }
+    #[inline]
     pub(super) fn allows(self, value: Option<char>) -> bool {
         self.nullable
             || value.is_some_and(|c| {

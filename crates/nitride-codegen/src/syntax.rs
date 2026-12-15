@@ -1,36 +1,11 @@
 //! Structural syntax specialization. Ranking and storage stay in the runtime.
 use super::*;
 
-/// Most children a match of `e` can add to its rule's buffer: 0, 1, or 2
-/// for more than one.
-fn most_children(e: &Value) -> u8 {
-    match e["kind"].as_str().unwrap_or("") {
-        "ref" => 1,
-        "label" | "scope" => most_children(&e["inner"]),
-        "sequence" => e["items"].as_array().map_or(2, |items| {
-            items
-                .iter()
-                .map(most_children)
-                .fold(0u8, u8::saturating_add)
-                .min(2)
-        }),
-        "choice" => e["items"].as_array().map_or(2, |items| {
-            items.iter().map(most_children).max().unwrap_or(0)
-        }),
-        "repeat" => match (e["max"].as_u64(), most_children(&e["inner"])) {
-            (Some(0), _) | (_, 0) => 0,
-            (Some(1), inner) => inner,
-            _ => 2,
-        },
-        "predicate" | "context" | "scan" | "literal" | "class" | "any" => 0,
-        _ => 2,
-    }
-}
-
 pub(super) fn generate(
     rules: &[Value],
     ids: &HashMap<&str, u16>,
     aliases: &[bool],
+    starts: &[nitride_core::RuleStart],
 ) -> Result<String, String> {
     fn bounded(e: &Value, depth: usize, remaining: &mut usize, global: &mut usize) -> bool {
         if depth > 64 || *remaining == 0 || *global == 0 {
@@ -54,78 +29,115 @@ pub(super) fn generate(
             infixes.insert(lookup(ids, name)? as usize);
         }
     }
-    // Each rule's point identity.
-    let points: Vec<u16> = (0..rules.len() as u16).collect();
-    // Pass-through rules whose one child, if any, always stands in for them:
-    // references to them may run their bodies in place.
-    let inline: Vec<bool> = rules
-        .iter()
-        .enumerate()
-        .map(|(id, r)| {
-            aliases.get(id).copied().unwrap_or(false)
-                && r["lexical"] != true
-                && r["expr"]["kind"] != "pratt"
-                && r["owner"].is_null()
-                && r["except"].as_array().is_none_or(Vec::is_empty)
-                && most_children(&r["expr"]) <= 1
-        })
-        .collect();
-    let points = Tables { points, inline };
+    let mut global = 1_000_000;
+    let mut calls = Vec::with_capacity(rules.len());
+    let mut exprs = Vec::with_capacity(rules.len());
+    for r in rules {
+        let mut expr = None;
+        calls.push(if r["lexical"] == true {
+            Call::Token
+        } else if r["expr"]["kind"] == "pratt" {
+            Call::Point
+        } else if r["operand_arms"] == true {
+            // A shared context choice passes its operand through its arms;
+            // the interpreter runs it.
+            Call::General
+        } else {
+            let e = pair_surrogates(&r["expr"]);
+            if bounded(&e, 0, &mut 4096, &mut global) {
+                let direct = !matches!(e["kind"].as_str(), Some("predicate" | "class" | "any"));
+                expr = Some(e);
+                if direct { Call::Direct } else { Call::General }
+            } else {
+                Call::General
+            }
+        });
+        exprs.push(expr);
+    }
+    let mut emitter = Emitter {
+        ids,
+        calls,
+        starts,
+        labels: HashMap::new(),
+        pending: None,
+    };
     let mut bodies = vec!["None".to_owned(); rules.len()];
     let mut tails = bodies.clone();
+    let mut direct = bodies.clone();
     let mut output = String::new();
-    let mut global = 1_000_000;
     for (id, r) in rules.iter().enumerate() {
-        // A shared context choice passes its operand through its arms; the
-        // interpreter runs it.
-        if r["lexical"] == true || r["expr"]["kind"] == "pratt" || r["operand_arms"] == true {
+        let Some(e) = exprs[id].take() else {
             continue;
-        }
-        let e = pair_surrogates(&r["expr"]);
-        if !bounded(&e, 0, &mut 4096, &mut global) {
-            continue;
-        }
+        };
         let owner = if r["owner"].is_null() {
             None
         } else {
             Some(lookup(ids, text(&r["owner"])?)?)
         };
-        if !matches!(e["kind"].as_str(), Some("predicate" | "class" | "any")) {
+        if emitter.calls[id] == Call::Direct {
             let body = if owner.is_some() && e["kind"] == "sequence" {
-                emit_parts(array(&e["items"])?, ids, &points, owner, 0, &mut 0)?
+                emitter.parts(array(&e["items"])?, owner)?
             } else {
-                emit(&e, ids, &points, owner, 0, &mut 0)?
+                emitter.block(&e, owner, 0)?
             };
             output += &function(&format!("nitride_syntax_{id}"), &body);
+            output += &format!(
+                "#[allow(dead_code)]\nfn nitride_rule_{id}(c:&mut nitride_core::SyntaxContext<'_, '_, '_>,minimum:u32,d:u32)->Result<bool,nitride_core::Stop>{{c.enter::<{},{},{}>({id},minimum,d,nitride_syntax_{id})}}\n",
+                aliases.get(id).copied().unwrap_or(false),
+                owner.is_some(),
+                r["except"]
+                    .as_array()
+                    .is_some_and(|texts| !texts.is_empty()),
+            );
             bodies[id] = format!("Some(nitride_syntax_{id})");
+            direct[id] = format!("Some(nitride_rule_{id})");
         }
         if infixes.contains(&id) && e["kind"] == "sequence" {
             let parts = array(&e["items"])?;
             if parts.len() >= 2 {
-                let body = emit_parts(&parts[1..], ids, &points, owner, 0, &mut 0)?;
+                let body = emitter.parts(&parts[1..], owner)?;
                 output += &function(&format!("nitride_tail_{id}"), &body);
                 tails[id] = format!("Some(nitride_tail_{id})");
             }
         }
     }
     output += &format!(
-        "#[allow(dead_code)]\npub static PARSER: nitride_core::CompiledParser = nitride_core::CompiledParser::new(&LEXERS,{},{});\n",
+        "#[allow(dead_code)]\npub static PARSER: nitride_core::CompiledParser = nitride_core::CompiledParser::new(&LEXERS,{},{},{});\n",
         list(bodies),
-        list(tails)
+        list(tails),
+        list(direct)
     );
     Ok(output)
 }
-/// Rule facts shared by every emitted body.
-struct Tables {
-    /// Each rule's point identity.
-    points: Vec<u16>,
-    /// References that may run the rule's body in place.
-    inline: Vec<bool>,
+/// How generated code calls a rule.
+#[derive(Clone, Copy, PartialEq)]
+enum Call {
+    /// Its own generated function.
+    Direct,
+    /// A lexical rule's scanner.
+    Token,
+    /// An extensible point's operator table.
+    Point,
+    /// The runtime's general rule call.
+    General,
+}
+/// Emits bodies as boolean expressions. Every expression is one logical step,
+/// but steps entered at one position are charged together, by the first
+/// emitted code that could move or fail: `pending` holds their number and the
+/// deepest one's depth until then.
+struct Emitter<'a> {
+    ids: &'a HashMap<&'a str, u16>,
+    calls: Vec<Call>,
+    starts: &'a [nitride_core::RuleStart],
+    /// Labels in order of first use.
+    labels: HashMap<String, usize>,
+    pending: Option<(u32, u32)>,
 }
 fn as_result(body: &str) -> String {
     if body.starts_with("c.interpret(") {
+        // A body that is one interpreted call already is a result.
         body.strip_suffix('?')
-            .expect("fallback expression result")
+            .expect("interpreted call's result")
             .to_owned()
     } else {
         format!("Ok({body})")
@@ -134,34 +146,8 @@ fn as_result(body: &str) -> String {
 fn function(name: &str, body: &str) -> String {
     let result = as_result(body);
     format!(
-        "#[allow(dead_code, unused_variables)]\nfn {name}(c:&mut nitride_core::SyntaxContext<'_, '_, '_>,_minimum:u32,d:u32)->Result<bool,nitride_core::Diagnostic>{{c.guard()?;{result}}}\n"
+        "#[allow(dead_code, unused_variables)]\nfn {name}(c:&mut nitride_core::SyntaxContext<'_, '_, '_>,_minimum:u32,d:u32)->Result<bool,nitride_core::Stop>{{c.guard()?;{result}}}\n"
     )
-}
-
-fn emit_parts(
-    parts: &[Value],
-    ids: &HashMap<&str, u16>,
-    points: &Tables,
-    owner: Option<u16>,
-    depth: u32,
-    serial: &mut usize,
-) -> Result<String, String> {
-    let mut output = Vec::new();
-    for (index, e) in parts.iter().enumerate() {
-        output.push(emit(
-            e,
-            ids,
-            points,
-            if index + 1 == parts.len() {
-                owner
-            } else {
-                None
-            },
-            depth,
-            serial,
-        )?);
-    }
-    Ok(conjunction(output))
 }
 fn conjunction(parts: Vec<String>) -> String {
     match parts.len() {
@@ -174,124 +160,179 @@ fn conjunction(parts: Vec<String>) -> String {
             .join(" && "),
     }
 }
-fn emit(
-    e: &Value,
-    ids: &HashMap<&str, u16>,
-    points: &Tables,
-    owner: Option<u16>,
-    depth: u32,
-    serial: &mut usize,
-) -> Result<String, String> {
-    let d = if depth == 0 {
+fn at_depth(depth: u32) -> String {
+    if depth == 0 {
         "d".to_owned()
     } else {
         format!("d+{depth}")
-    };
-    let next = depth + 1;
-    let body = match text(&e["kind"])? {
-        "literal" => format!("c.literal({})?", quoted(text(&e["text"])?)),
-        "ref" => {
-            let id = lookup(ids, text(&e["name"])?)?;
-            format!(
-                "c.{}({id},{},{d})?",
-                if points.inline[id as usize] {
-                    "alias_reference"
-                } else {
-                    "reference"
-                },
-                if owner.is_some_and(|o| points.points[o as usize] == points.points[id as usize]) {
-                    "_minimum"
-                } else {
-                    "0"
-                }
-            )
+    }
+}
+impl Emitter<'_> {
+    /// Adds the step of an expression entered at `depth`.
+    fn step(&mut self, depth: u32) {
+        let (steps, deepest) = self.pending.unwrap_or((0, 0));
+        self.pending = Some((steps + 1, deepest.max(depth)));
+    }
+    /// `code` after the pending charges.
+    fn charged(&mut self, code: String) -> String {
+        match self.pending.take() {
+            Some((steps, depth)) => {
+                format!("{{c.charge({steps},{})?;{code}}}", at_depth(depth))
+            }
+            None => code,
         }
-        "sequence" => conjunction(
-            array(&e["items"])?
-                .iter()
-                .map(|e| emit(e, ids, points, None, next, serial))
-                .collect::<Result<Vec<_>, _>>()?,
-        ),
-        // Alternatives are generated; the parser picks candidates by the
-        // static expression, as for an interpreted choice. Alternatives take
-        // no extensible operand, as in the interpreter.
-        "choice" => {
-            let arms = array(&e["items"])?
-                .iter()
-                .enumerate()
-                .map(|(index, item)| {
-                    Ok(format!(
-                        "{index}=>{}",
-                        as_result(&emit(item, ids, points, None, next, serial)?)
-                    ))
+    }
+    /// The parts of a sequence whose own step is not charged.
+    fn parts(&mut self, parts: &[Value], owner: Option<u16>) -> Result<String, String> {
+        let mut output = Vec::new();
+        for (index, e) in parts.iter().enumerate() {
+            let owner = owner.filter(|_| index + 1 == parts.len());
+            output.push(self.emit(e, owner, 0)?);
+        }
+        debug_assert!(self.pending.is_none());
+        Ok(conjunction(output))
+    }
+    /// An expression whose steps are charged on their own: the enclosing
+    /// ones have been.
+    fn block(&mut self, e: &Value, owner: Option<u16>, depth: u32) -> Result<String, String> {
+        debug_assert!(self.pending.is_none());
+        let body = self.emit(e, owner, depth)?;
+        debug_assert!(self.pending.is_none());
+        Ok(body)
+    }
+    /// Emits `e`, leaving no charge pending.
+    fn emit(&mut self, e: &Value, owner: Option<u16>, depth: u32) -> Result<String, String> {
+        let d = at_depth(depth);
+        let next = depth + 1;
+        let kind = text(&e["kind"])?;
+        match kind {
+            "literal" | "ref" | "sequence" | "choice" | "context" | "scan" | "scope" | "label"
+            | "repeat" => self.step(depth),
+            // The interpreter charges its own steps.
+            _ => {
+                let owner = owner.map_or_else(|| "None".into(), |n| format!("Some({n})"));
+                let minimum = if owner == "None" { "0" } else { "_minimum" };
+                let call = format!(
+                    "c.interpret(&{},{owner},{minimum},{d})?",
+                    emit_expr(e, self.ids)?
+                );
+                return Ok(self.charged(call));
+            }
+        }
+        Ok(match kind {
+            "literal" => {
+                let text = text(&e["text"])?;
+                let keyword = text.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                    && text.chars().all(|c| c.is_alphanumeric() || c == '_');
+                self.charged(format!(
+                    "c.literal::<{},{keyword}>(b\"{}\")?",
+                    text.len(),
+                    text.as_bytes().escape_ascii()
+                ))
+            }
+            "ref" => {
+                let id = lookup(self.ids, text(&e["name"])?)?;
+                let minimum = if owner == Some(id) { "_minimum" } else { "0" };
+                let (ascii, wide, nullable) = self.starts[id as usize].parts();
+                let start = format!(
+                    "const{{nitride_core::RuleStart::new([{:#x},{:#x}],{wide},{nullable})}}",
+                    ascii[0], ascii[1]
+                );
+                self.charged(match self.calls[id as usize] {
+                    Call::Direct => {
+                        format!("c.reference({id},{start},{minimum},{d},nitride_rule_{id})?")
+                    }
+                    Call::Token => format!("c.token({id},{start},{d})?"),
+                    Call::Point => format!("c.point({id},{start},{minimum},{d})?"),
+                    Call::General => format!("c.call({id},{minimum},{d})?"),
                 })
-                .collect::<Result<Vec<_>, String>>()?;
-            format!(
-                "c.choice(&{},{d},|c,i|->Result<bool,nitride_core::Diagnostic>{{match i{{{},_=>Ok(false)}}}})?",
-                emit_expr(e, ids)?,
-                arms.join(",")
-            )
-        }
-        "context" => format!("c.context({})", flag_bit(e)?),
-        "scan" => {
-            let boundary = text(&e["boundary"])?;
-            let find = nitride_core::boundary::scan_finder_path(boundary)
-                .ok_or_else(|| format!("unknown scan finder {boundary}"))?;
-            format!("c.scan({find})")
-        }
-        "scope" => {
-            let inner = emit(&e["inner"], ids, points, owner, next, serial)?;
-            format!(
-                "{{let saved=c.enter_scope({},{});let result=(||->Result<bool,nitride_core::Diagnostic>{{{}}})();c.leave_scope(saved);result?}}",
-                flag_bit(e)?,
-                e["value"].as_bool().ok_or("invalid scope value")?,
-                as_result(&inner)
-            )
-        }
-        "label" => format!(
-            "{{let from=c.children_len();let matched={};c.label({},from,{d})?;matched}}",
-            emit(&e["inner"], ids, points, owner, next, serial)?,
-            quoted(text(&e["label"])?)
-        ),
-        "repeat" => {
-            let min = e["min"].as_u64().ok_or("invalid repeat min")?;
-            let max = e["max"].as_u64().ok_or("invalid repeat max")?;
-            if max == 0 {
-                "true".into()
-            } else {
-                let n = *serial;
-                *serial += 1;
-                let inner = emit(&e["inner"], ids, points, None, next, serial)?;
-                let inner_result = if inner.starts_with("c.interpret(") {
+            }
+            "sequence" => {
+                let parts = array(&e["items"])?
+                    .iter()
+                    .map(|e| self.emit(e, None, next))
+                    .collect::<Result<Vec<_>, _>>()?;
+                // An empty sequence still charges its step.
+                let body = conjunction(parts);
+                self.charged(body)
+            }
+            // Alternatives are generated; the parser picks candidates by the
+            // static expression, as for an interpreted choice. Alternatives
+            // take no extensible operand, as in the interpreter.
+            "choice" => {
+                let pending = self.pending.take();
+                let arms = array(&e["items"])?
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| {
+                        let body = self.block(item, None, next)?;
+                        Ok(format!("{index}=>{}", as_result(&body)))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                self.pending = pending;
+                self.charged(format!(
+                    "{{let matched=c.choice(&{},{d},|c,i|->Result<bool,nitride_core::Stop>{{match i{{{},_=>Ok(false)}}}})?;c.finish(matched)}}",
+                    emit_expr(e, self.ids)?,
+                    arms.join(",")
+                ))
+            }
+            "context" => self.charged(format!(
+                "{{let matched=c.context({});c.finish(matched)}}",
+                flag_bit(e)?
+            )),
+            "scan" => {
+                let boundary = text(&e["boundary"])?;
+                let find = nitride_core::boundary::scan_finder_path(boundary)
+                    .ok_or_else(|| format!("unknown scan finder {boundary}"))?;
+                self.charged(format!("{{let matched=c.scan({find});c.finish(matched)}}"))
+            }
+            "scope" => {
+                let inner = self.emit(&e["inner"], owner, next)?;
+                format!(
+                    "{{let saved=c.enter_scope({},{});let result=(||->Result<bool,nitride_core::Stop>{{{}}})();c.leave_scope(saved);result?}}",
+                    flag_bit(e)?,
+                    e["value"].as_bool().ok_or("invalid scope value")?,
+                    as_result(&inner)
+                )
+            }
+            "label" => {
+                let label = text(&e["label"])?;
+                let inner = self.emit(&e["inner"], owner, next)?;
+                let count = self.labels.len();
+                let index = *self.labels.entry(label.to_owned()).or_insert(count);
+                format!(
+                    "{{let from=c.children_len();let matched={inner};c.label({index},{},from,{d})?;matched}}",
+                    quoted(label)
+                )
+            }
+            _ => {
+                let min = e["min"].as_u64().ok_or("invalid repeat min")?;
+                let max = e["max"].as_u64().ok_or("invalid repeat max")?;
+                if max == 0 {
+                    return Ok(self.charged("true".into()));
+                }
+                let pending = self.pending.take();
+                let inner = self.block(&e["inner"], None, next)?;
+                let inner = if inner.starts_with("c.interpret(") {
                     as_result(&inner)
                 } else {
                     format!(
-                        "(||->Result<bool,nitride_core::Diagnostic>{{{}}})()",
+                        "(||->Result<bool,nitride_core::Stop>{{{}}})()",
                         as_result(&inner)
                     )
                 };
+                self.pending = pending;
+                // Nested repeats shadow this one's count only inside its body.
+                let many = max > 1;
                 let result = if min == 0 {
                     "true".into()
                 } else {
-                    format!("count{n}>={min}u32")
+                    format!("c.finish(count>={min}u32)")
                 };
-                format!(
-                    "{{let mut count{n}=0u32;while count{n}<{max}u32{{let mark=c.begin_iteration({});let result={inner_result};let matched=c.end_iteration(mark,result,{})?;if !matched{{break;}}count{n}+=1;}}{result}}}",
-                    max > 1,
-                    max > 1
-                )
+                self.charged(format!(
+                    "{{let mut count=0u32;while count<{max}u32{{let mark=c.begin_iteration({many});let result={inner};let matched=c.end_iteration(mark,result,{many})?;if !matched{{break;}}count+=1;}}{result}}}"
+                ))
             }
-        }
-        _ => {
-            let owner = owner.map_or_else(|| "None".into(), |n| format!("Some({n})"));
-            let minimum = if owner == "None" { "0" } else { "_minimum" };
-            return Ok(format!(
-                "c.interpret(&{},{owner},{minimum},{d})?",
-                emit_expr(e, ids)?
-            ));
-        }
-    };
-    Ok(format!(
-        "{{c.step({d})?;let matched={body};c.finish(matched)}}"
-    ))
+        })
+    }
 }

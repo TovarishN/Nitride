@@ -334,6 +334,12 @@ impl<'a> Reader<'a> {
         self.cached = Some((start, text));
         text.get(offset as usize..)
     }
+    /// The byte at `at` of a contiguous source, without observing it.
+    #[inline]
+    pub(crate) fn byte(&self, at: usize) -> Option<u8> {
+        self.contiguous?.as_bytes().get(at).copied()
+    }
+    #[inline]
     pub(crate) fn character(&mut self, at: usize) -> Option<char> {
         let value = self.window(at).and_then(|s| s.chars().next());
         self.observe(
