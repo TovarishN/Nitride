@@ -1158,13 +1158,17 @@ fn clip(ranges: &[[u32; 2]], bounds: [u32; 2]) -> Vec<[u32; 2]> {
 /// class left empty matches nothing.
 pub fn pair_surrogates(e: &Value) -> Value {
     let mut e = e.clone();
+    pair_in_place(&mut e);
+    e
+}
+
+fn pair_in_place(e: &mut Value) {
     let sequence = e["kind"] == "sequence";
     if let Some(items) = e.get_mut("items").and_then(Value::as_array_mut) {
-        let paired: Vec<Value> = items.iter().map(pair_surrogates).collect();
-        let mut out = Vec::with_capacity(paired.len());
+        let mut out = Vec::with_capacity(items.len());
         let mut index = 0;
-        while index < paired.len() {
-            if sequence && index + 1 < paired.len() {
+        while index < items.len() {
+            if sequence && index + 1 < items.len() {
                 if let (Some(first), Some(second)) =
                     (class_ranges(&items[index]), class_ranges(&items[index + 1]))
                 {
@@ -1195,14 +1199,16 @@ pub fn pair_surrogates(e: &Value) -> Value {
                     }
                 }
             }
-            out.push(paired[index].clone());
+            let mut item = items[index].take();
+            pair_in_place(&mut item);
+            out.push(item);
             index += 1;
         }
         *items = out;
-        return e;
+        return;
     }
-    if let Some(inner) = e.get("inner") {
-        e["inner"] = pair_surrogates(inner);
+    if let Some(inner) = e.get_mut("inner") {
+        pair_in_place(inner);
     }
     if e["kind"] == "class" {
         let ranges: Vec<Value> = e["ranges"]
@@ -1223,7 +1229,6 @@ pub fn pair_surrogates(e: &Value) -> Value {
             .collect();
         e["ranges"] = Value::Array(ranges);
     }
-    e
 }
 
 /// Nitrogen's EmitModel.IsAlias: a syntax rule that is a reference (possibly

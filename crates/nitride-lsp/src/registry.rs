@@ -37,6 +37,21 @@ pub struct LanguageState {
     inputs: u64,
 }
 
+impl LanguageState {
+    /// A language that has not been prepared.
+    fn new(entry: Entry, manifest: &Path) -> Self {
+        Self {
+            entry,
+            manifest: manifest.to_owned(),
+            current: None,
+            errors: vec![],
+            warnings: vec![],
+            signed: false,
+            inputs: 0,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ManifestState {
     pub path: PathBuf,
@@ -82,6 +97,7 @@ impl Registry {
         let before = self.fingerprint();
         let mut previous = std::mem::take(&mut self.languages);
         self.manifests.clear();
+        let mut jobs = Vec::new();
         let mut included = HashMap::new();
         for folder in folders {
             let manifests = manifest::read(folder, open);
@@ -105,15 +121,57 @@ impl Registry {
                 included.insert(workspace.clone(), files);
             }
             for (path, entries) in manifests {
-                self.load(&path, entries, &mut previous, open);
+                self.load(&path, entries, &mut previous, open, &mut jobs);
             }
         }
         self.included = included;
         for path in discover(folders, open, open_paths) {
-            self.load_signed(&path, &mut previous, open);
+            self.load_signed(&path, &mut previous, open, &mut jobs);
         }
+        self.finish(jobs);
         self.refresh_input_references(open);
         before != self.fingerprint()
+    }
+
+    /// Prepares the languages whose inputs changed, in parallel, and reports
+    /// each one's project errors where its entry is.
+    fn finish(&mut self, jobs: Vec<Job>) {
+        let (reports, inputs): (Vec<_>, Vec<_>) = jobs
+            .into_iter()
+            .map(|job| ((job.language, job.report), job.inputs))
+            .unzip();
+        let states = parallel(inputs, Inputs::prepare);
+        for ((language, report), state) in reports.into_iter().zip(states) {
+            let mut state = state;
+            match report {
+                Report::Manifest(manifest) => {
+                    let errors = &mut self.manifests[manifest].errors;
+                    for error in state.errors.iter().filter(|e| e.project) {
+                        // A `.nproj` points at its start rule; JSON manifests at their start.
+                        let span = state
+                            .entry
+                            .start_span
+                            .filter(|_| error.message.contains("start rule"))
+                            .unwrap_or([0, 0]);
+                        errors.push(ManifestError {
+                            span,
+                            message: format!("{}: {}", state.entry.name, error.message),
+                        });
+                    }
+                }
+                // There is no manifest to show project errors (start rule,
+                // catalog): they belong to the declaration.
+                Report::Declaration { text, span } => {
+                    state.signed = true;
+                    for error in &mut state.errors {
+                        if error.project {
+                            *error = located(&state.manifest, &text, span, error.message.clone());
+                        }
+                    }
+                }
+            }
+            self.languages[language] = state;
+        }
     }
 
     fn refresh_input_references(&mut self, open: &dyn Fn(&Path) -> Option<String>) {
@@ -156,6 +214,7 @@ impl Registry {
         path: &Path,
         previous: &mut Vec<LanguageState>,
         open: &dyn Fn(&Path) -> Option<String>,
+        jobs: &mut Vec<Job>,
     ) {
         let old = previous
             .iter()
@@ -201,32 +260,25 @@ impl Registry {
             bindings: vec![],
             start_span: None,
         };
-        let at_name = |message: String| located(path, &source.text, declaration.name_span, message);
-        let mut state = if declaration.start.is_none() {
-            LanguageState {
+        if declaration.start.is_none() {
+            let message = format!("signed language {} needs a start rule", entry.name);
+            self.languages.push(LanguageState {
                 current: old.and_then(|o| o.current),
-                errors: vec![at_name(format!(
-                    "signed language {} needs a start rule",
-                    entry.name
-                ))],
-                warnings: vec![],
+                errors: vec![located(path, &source.text, declaration.name_span, message)],
                 signed: true,
-                inputs: 0,
-                manifest: path.to_owned(),
-                entry,
-            }
-        } else {
-            prepare(entry, path, old, open)
-        };
-        state.signed = true;
-        // There is no manifest to show project errors (start rule, catalog):
-        // they belong to the declaration.
-        for error in &mut state.errors {
-            if error.project {
-                *error = at_name(error.message.clone());
-            }
+                ..LanguageState::new(entry, path)
+            });
+            return;
         }
-        self.languages.push(state);
+        jobs.push(Job {
+            language: self.languages.len(),
+            report: Report::Declaration {
+                text: source.text,
+                span: declaration.name_span,
+            },
+            inputs: read_inputs(entry.clone(), path, old, open),
+        });
+        self.languages.push(LanguageState::new(entry, path));
     }
 
     /// Signed languages declared with `name`.
@@ -271,8 +323,9 @@ impl Registry {
         parsed: manifest::Parsed,
         previous: &mut Vec<LanguageState>,
         open: &dyn Fn(&Path) -> Option<String>,
+        jobs: &mut Vec<Job>,
     ) {
-        let (entries, mut errors) = match parsed {
+        let (entries, errors) = match parsed {
             Ok(parsed) => parsed,
             Err(error) => {
                 // An unreadable manifest (often mid-edit) keeps its languages.
@@ -293,20 +346,12 @@ impl Registry {
                 .iter()
                 .position(|l| l.manifest == path && l.entry.name == entry.name)
                 .map(|i| previous.swap_remove(i));
-            let state = prepare(entry, path, old, open);
-            for error in state.errors.iter().filter(|e| e.project) {
-                // A `.nproj` points at its start rule; JSON manifests at their start.
-                let span = state
-                    .entry
-                    .start_span
-                    .filter(|_| error.message.contains("start rule"))
-                    .unwrap_or([0, 0]);
-                errors.push(ManifestError {
-                    span,
-                    message: format!("{}: {}", state.entry.name, error.message),
-                });
-            }
-            self.languages.push(state);
+            jobs.push(Job {
+                language: self.languages.len(),
+                report: Report::Manifest(self.manifests.len()),
+                inputs: read_inputs(entry.clone(), path, old, open),
+            });
+            self.languages.push(LanguageState::new(entry, path));
         }
         self.manifests.push(ManifestState {
             path: path.to_owned(),
@@ -660,16 +705,12 @@ pub(crate) fn prepare(
     old: Option<LanguageState>,
     open: &dyn Fn(&Path) -> Option<String>,
 ) -> LanguageState {
-    let mut state = LanguageState {
-        current: old.as_ref().and_then(|o| o.current.clone()),
-        entry,
-        manifest: manifest.to_owned(),
-        errors: vec![],
-        warnings: vec![],
-        signed: false,
-        inputs: 0,
-    };
-    let manifest_error = |message: String| PrepareError {
+    read_inputs(entry, manifest, old, open).prepare()
+}
+
+/// A problem shown on the manifest itself.
+fn manifest_error(manifest: &Path, message: String) -> PrepareError {
+    PrepareError {
         path: manifest.to_string_lossy().into_owned(),
         span: [0, 0],
         line: 1,
@@ -677,6 +718,89 @@ pub(crate) fn prepare(
         message,
         project: true,
         code: None,
+    }
+}
+
+/// A language to prepare during a reload: its place in `languages` and where
+/// its project errors go.
+struct Job {
+    language: usize,
+    report: Report,
+    inputs: Inputs,
+}
+
+enum Report {
+    /// The index in `manifests` of the manifest that lists the language.
+    Manifest(usize),
+    /// The text and name span of the signed grammar that declares it.
+    Declaration { text: String, span: [usize; 2] },
+}
+
+/// What a language is prepared from, as read in this reload.
+enum Inputs {
+    /// Nothing to prepare: unchanged since the last reload, or unreadable.
+    Done(LanguageState),
+    Changed {
+        state: LanguageState,
+        libraries: Vec<nitride_prepare::ResolvedLibrary>,
+        sources: Vec<Source>,
+        catalogs: Vec<Source>,
+        bindings: Vec<Source>,
+    },
+}
+
+/// `work` over `items` on as many threads as there are processors, with the
+/// results in order.
+fn parallel<T: Send, R: Send>(items: Vec<T>, work: fn(T) -> R) -> Vec<R> {
+    // Preparation recurses over expressions: match a main thread's stack.
+    const STACK_BYTES: usize = 8 * 1024 * 1024;
+    let count = items.len();
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let queue = std::sync::Mutex::new(items.into_iter().enumerate());
+    let run = || {
+        let mut done = Vec::new();
+        loop {
+            let next = queue.lock().unwrap().next();
+            let Some((index, item)) = next else {
+                return done;
+            };
+            done.push((index, work(item)));
+        }
+    };
+    let mut done = Vec::with_capacity(count);
+    std::thread::scope(|scope| {
+        // This thread works too, so a reload never waits on a failed spawn.
+        let others: Vec<_> = (1..threads.min(count))
+            .map_while(|_| {
+                std::thread::Builder::new()
+                    .name("nitride-prepare".into())
+                    .stack_size(STACK_BYTES)
+                    .spawn_scoped(scope, run)
+                    .ok()
+            })
+            .collect();
+        done.extend(run());
+        for other in others {
+            done.extend(
+                other
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            );
+        }
+    });
+    done.sort_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, result)| result).collect()
+}
+
+fn read_inputs(
+    entry: Entry,
+    manifest: &Path,
+    old: Option<LanguageState>,
+    open: &dyn Fn(&Path) -> Option<String>,
+) -> Inputs {
+    let mut state = LanguageState {
+        current: old.as_ref().and_then(|o| o.current.clone()),
+        ..LanguageState::new(entry, manifest)
     };
     let project = Source {
         path: manifest.display().to_string(),
@@ -686,7 +810,7 @@ pub(crate) fn prepare(
         Ok(libraries) => libraries,
         Err(errors) => {
             state.errors = errors;
-            return state;
+            return Inputs::Done(state);
         }
     };
     let mut sources = nitride_prepare::library_sources(&libraries);
@@ -698,8 +822,8 @@ pub(crate) fn prepare(
                 text: crate::signed::grammar_source(&text),
             }),
             Err(message) => {
-                state.errors.push(manifest_error(message));
-                return state;
+                state.errors.push(manifest_error(manifest, message));
+                return Inputs::Done(state);
             }
         }
     }
@@ -711,8 +835,8 @@ pub(crate) fn prepare(
                 text,
             }),
             Err(message) => {
-                state.errors.push(manifest_error(message));
-                return state;
+                state.errors.push(manifest_error(manifest, message));
+                return Inputs::Done(state);
             }
         }
     }
@@ -746,43 +870,68 @@ pub(crate) fn prepare(
     if let Some(old) = old.filter(|o| o.inputs == state.inputs) {
         state.errors = old.errors;
         state.warnings = old.warnings;
-        return state;
+        return Inputs::Done(state);
     }
-    let catalog = match nitride_prepare::catalog(&catalogs) {
-        Ok(catalog) => catalog,
-        Err(error) => {
-            state.errors.push(error);
-            return state;
-        }
-    };
-    let prepared = match state.entry.mode {
-        Mode::Typed => catalog.prepare_all(&sources, &state.entry.start, "typed"),
-        Mode::Syntax => catalog.prepare_tolerant_all(&sources, &state.entry.start),
-    };
-    match prepared {
-        Ok(mut prepared) => {
-            nitride_prepare::apply_trivia(&mut prepared.data, state.entry.trivia);
-            nitride_prepare::apply_libraries(&mut prepared.data, &libraries);
-            match LoadedLanguage::load(&prepared.data.to_string()) {
-                Ok(language) => {
-                    state.warnings = prepared.warnings.clone();
-                    let declares =
-                        |rule: &str| prepared.declarations.iter().any(|d| d.rule == rule);
-                    let roles = Arc::new(crate::roles::roles(language.language(), &declares));
-                    let components = components(&bindings, &catalog.value);
-                    state.current = Some(Arc::new(Loaded {
-                        language: Arc::new(language),
-                        prepared,
-                        components,
-                        roles,
-                    }));
-                }
-                Err(message) => state.errors.push(manifest_error(message)),
+    Inputs::Changed {
+        state,
+        libraries,
+        sources,
+        catalogs,
+        bindings,
+    }
+}
+
+impl Inputs {
+    fn prepare(self) -> LanguageState {
+        let (mut state, libraries, sources, catalogs, bindings) = match self {
+            Inputs::Done(state) => return state,
+            Inputs::Changed {
+                state,
+                libraries,
+                sources,
+                catalogs,
+                bindings,
+            } => (state, libraries, sources, catalogs, bindings),
+        };
+        let catalog = match nitride_prepare::catalog(&catalogs) {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                state.errors.push(error);
+                return state;
             }
+        };
+        let prepared = match state.entry.mode {
+            Mode::Typed => catalog.prepare_all(&sources, &state.entry.start, "typed"),
+            Mode::Syntax => catalog.prepare_tolerant_all(&sources, &state.entry.start),
+        };
+        match prepared {
+            Ok(mut prepared) => {
+                nitride_prepare::apply_trivia(&mut prepared.data, state.entry.trivia);
+                nitride_prepare::apply_libraries(&mut prepared.data, &libraries);
+                match LoadedLanguage::load(&prepared.data.to_string()) {
+                    Ok(language) => {
+                        state.warnings = prepared.warnings.clone();
+                        let declares =
+                            |rule: &str| prepared.declarations.iter().any(|d| d.rule == rule);
+                        let roles = Arc::new(crate::roles::roles(language.language(), &declares));
+                        let components = components(&bindings, &catalog.value);
+                        state.current = Some(Arc::new(Loaded {
+                            language: Arc::new(language),
+                            prepared,
+                            components,
+                            roles,
+                        }));
+                    }
+                    Err(message) => {
+                        let error = manifest_error(&state.manifest, message);
+                        state.errors.push(error);
+                    }
+                }
+            }
+            Err(errors) => state.errors.extend(errors),
         }
-        Err(errors) => state.errors.extend(errors),
+        state
     }
-    state
 }
 
 /// The component bindings of `.nbind` sources, each with its component's
@@ -810,6 +959,16 @@ fn components(
 #[cfg(test)]
 mod input_classification_tests {
     use super::*;
+    #[test]
+    fn parallel_work_keeps_its_order() {
+        fn slow_first(n: u64) -> u64 {
+            std::thread::sleep(std::time::Duration::from_millis(20 / (n + 1)));
+            n * 2
+        }
+        assert_eq!(parallel(Vec::new(), slow_first), Vec::<u64>::new());
+        let expected: Vec<u64> = (0..50).map(|n| n * 2).collect();
+        assert_eq!(parallel((0..50).collect(), slow_first), expected);
+    }
     #[test]
     fn data_json_is_not_an_input_but_registered_json_metadata_is() {
         let mut registry = Registry::default();
