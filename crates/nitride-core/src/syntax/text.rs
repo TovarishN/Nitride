@@ -186,20 +186,46 @@ impl SourceText {
 
 /// A reader as a scan finder's [`crate::boundary::Text`]: every offset the
 /// finder reads is observed, so a node is not reused after an edit there.
-pub(crate) struct Tracked<'r, 'a>(std::cell::RefCell<&'r mut Reader<'a>>);
+pub(crate) struct Tracked<'r, 'a> {
+    reader: std::cell::RefCell<&'r mut Reader<'a>>,
+    /// The reader's contiguous text, or nothing when it has none.
+    bytes: &'a [u8],
+    /// The end of the furthest ASCII read, given to the reader on drop.
+    observed: std::cell::Cell<usize>,
+}
 impl<'r, 'a> Tracked<'r, 'a> {
     pub(crate) fn new(reader: &'r mut Reader<'a>) -> Self {
-        Self(std::cell::RefCell::new(reader))
+        Self {
+            bytes: reader.contiguous.unwrap_or_default().as_bytes(),
+            reader: std::cell::RefCell::new(reader),
+            observed: std::cell::Cell::new(0),
+        }
     }
-}
-impl crate::boundary::Text for Tracked<'_, '_> {
-    fn get(&self, at: usize) -> Option<char> {
-        let mut reader = self.0.borrow_mut();
+    #[cold]
+    fn get_slow(&self, at: usize) -> Option<char> {
+        let mut reader = self.reader.borrow_mut();
         let length = reader.len();
         match reader.character(at) {
             None if at < length => Some(crate::boundary::INSIDE),
             found => found,
         }
+    }
+}
+impl crate::boundary::Text for Tracked<'_, '_> {
+    #[inline]
+    fn get(&self, at: usize) -> Option<char> {
+        match self.bytes.get(at) {
+            Some(&byte) if byte.is_ascii() => {
+                self.observed.set(self.observed.get().max(at + 1));
+                Some(byte as char)
+            }
+            _ => self.get_slow(at),
+        }
+    }
+}
+impl Drop for Tracked<'_, '_> {
+    fn drop(&mut self) {
+        self.reader.get_mut().observe(self.observed.get() as u64);
     }
 }
 
@@ -345,6 +371,37 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tracked_reads_and_observes_like_the_reader() {
+        use crate::boundary::{INSIDE, Text};
+        let text = "a é😀\n";
+        let source = SourceText::new(text).unwrap();
+        for contiguous in [false, true] {
+            for at in 0..text.len() + 3 {
+                let reader = || match contiguous {
+                    true => Reader::contiguous(&source, text),
+                    false => Reader::new(&source),
+                };
+                let (mut plain, mut tracked) = (reader(), reader());
+                let expected = match plain.character(at) {
+                    None if at < text.len() => Some(INSIDE),
+                    found => found,
+                };
+                assert_eq!(Tracked::new(&mut tracked).get(at), expected, "at {at}");
+                assert_eq!(tracked.observed(), plain.observed(), "at {at}");
+            }
+            // The furthest read counts, whatever order the reads come in.
+            let mut reader = match contiguous {
+                true => Reader::contiguous(&source, text),
+                false => Reader::new(&source),
+            };
+            let tracked = Tracked::new(&mut reader);
+            tracked.get(1);
+            tracked.get(0);
+            drop(tracked);
+            assert_eq!(reader.observed(), 2);
+        }
+    }
     #[test]
     fn edit_utf8_and_cross_piece_tokens() {
         let source = SourceText::new("a😀bc").unwrap();
