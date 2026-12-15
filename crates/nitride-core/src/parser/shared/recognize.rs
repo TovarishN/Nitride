@@ -634,7 +634,16 @@ impl<'a, 'g> Parser<'a, 'g> {
             && self.in_token == 0
             && !matches!(self.language.rules[id as usize].expr, Expr::Pratt { .. })
         {
-            return self.lexical_cached(id, minimum, depth);
+            // Reading one character again costs less than remembering it.
+            if !self.single_character(id) {
+                return self.lexical_cached(id, minimum, depth);
+            }
+            self.in_token += 1;
+            let result = self
+                .native_lexical(id, depth)
+                .unwrap_or_else(|| self.match_rule(id, minimum, depth));
+            self.in_token -= 1;
+            return result;
         }
         self.in_token += 1;
         let result = self.match_rule(id, minimum, depth);
@@ -650,6 +659,16 @@ impl<'a, 'g> Parser<'a, 'g> {
         depth: u32,
     ) -> Option<Result<Option<Handle>, Diagnostic>> {
         let start = self.position;
+        Some(if self.native_consume(id, depth)? {
+            self.lexical_leaf(id, start).map(Some)
+        } else {
+            Ok(None)
+        })
+    }
+    /// `native_lexical` without the leaf: whether the rule matched, with the
+    /// cursor after it.
+    fn native_consume(&mut self, id: u16, depth: u32) -> Option<bool> {
+        let start = self.position;
         let (end, work, scan_depth, observed) = self.scan(id, start, depth)?;
         self.work = self.work.saturating_add(work);
         self.max_depth = self.max_depth.max(scan_depth);
@@ -658,11 +677,46 @@ impl<'a, 'g> Parser<'a, 'g> {
         self.stats.native_lexical_work = self.stats.native_lexical_work.saturating_add(work);
         let Some(end) = end else {
             self.furthest = self.furthest.max(start);
-            return Some(Ok(None));
+            return Some(false);
         };
         self.position = end;
         self.census_consumed();
-        Some(self.lexical_leaf(id, start).map(Some))
+        Some(true)
+    }
+    /// Whether lexical rule `id` is one character of a class.
+    fn single_character(&self, id: u16) -> bool {
+        matches!(
+            self.language.rules[id as usize].expr,
+            Expr::Class(_) | Expr::NotClass(_) | Expr::Any
+        )
+    }
+    /// One character of `text(…)` matched into a buffer that only counts:
+    /// the call's charges and count without a leaf to discard. `None` defers
+    /// to the ordinary call.
+    fn discarded_character(&mut self, id: u16, depth: u32, out: &mut Children) -> Option<bool> {
+        let rule = &self.language.rules[id as usize];
+        if !out.is_sink()
+            || !rule.lexical
+            || rule.alias
+            || !self.optimize_recognition
+            || self.in_token != 0
+            || self.options.token_children
+            || !self.single_character(id)
+        {
+            return None;
+        }
+        let matched = self.native_consume(id, depth)?;
+        self.checkpoint_next = false;
+        if matched {
+            out.push(
+                Edge {
+                    label: 0,
+                    node: NO_NODE,
+                },
+                None,
+            );
+        }
+        Some(matched)
     }
     /// The node a lexical match from `start` to the current position yields.
     pub(super) fn lexical_leaf(&mut self, id: u16, start: usize) -> Result<Handle, Diagnostic> {
@@ -1495,7 +1549,9 @@ impl<'a, 'g> Parser<'a, 'g> {
                 }
             }
             Expr::Ref(id) => {
-                if let Some(node) = self.rule(
+                if let Some(matched) = self.discarded_character(*id, depth + 1, out) {
+                    matched
+                } else if let Some(node) = self.rule(
                     *id,
                     if self.language.operand_of(*id, owner) {
                         power

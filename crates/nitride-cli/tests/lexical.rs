@@ -90,6 +90,30 @@ fn holes_end_at_their_first_top_level_colon_or_brace() {
 }
 
 #[test]
+fn text_read_one_character_at_a_time_keeps_its_span_and_failure() {
+    let source = "a = $\"\"\"é😀 \"\" ß{x}ж\"\"\";";
+    let flat = parse(&LANGUAGE, source, Limits::default()).unwrap();
+    assert_eq!(shape(&shared(source, STRICT)), shape(&flat));
+    assert_eq!(shape(&generated(source, STRICT)), shape(&flat));
+    let nodes = texts(&flat, source);
+    assert!(nodes.contains(&("Raw.Text", "é😀 \"\" ß")), "{nodes:?}");
+    assert!(nodes.contains(&("Raw.Text", "ж")), "{nodes:?}");
+    for broken in [
+        "a = $\"\"\"é😀",
+        "a = $\"\"\"é\nß\"\"\";",
+        "a = $\"\"\"é } ß\"\"\";",
+    ] {
+        let shared = parse_snapshot(&LANGUAGE, broken, Limits::default(), STRICT);
+        let generated = parse_snapshot_generated(&PARSER, broken, Limits::default(), STRICT);
+        let (Err(shared), Err(generated)) = (shared, generated) else {
+            panic!("{broken:?} parses")
+        };
+        assert_eq!(shared.span, generated.span, "{broken:?}");
+        assert_eq!(shared.message, generated.message, "{broken:?}");
+    }
+}
+
+#[test]
 fn widths_decide_what_closes_and_what_is_content() {
     let accepts = |source: &str| parse(&LANGUAGE, source, Limits::default()).is_ok();
     // Three quotes close a three-quote literal; two are content.
