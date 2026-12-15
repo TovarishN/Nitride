@@ -103,7 +103,7 @@ impl<'a, 'g> Parser<'a, 'g> {
         depth: u32,
     ) -> Result<Option<Handle>, Diagnostic> {
         if self.optimize_recognition && self.hole(point).is_none() {
-            let dispatch = std::sync::Arc::clone(&self.dispatch);
+            let dispatch = LocalArc::clone(&self.dispatch);
             if let Some(plan) = dispatch.pratt(point) {
                 return self.pratt_planned(point, &dispatch, plan, minimum, depth);
             }
@@ -113,7 +113,7 @@ impl<'a, 'g> Parser<'a, 'g> {
         let mut winner = None;
         // A hole is one operand node; operators may still follow it.
         let hole = self.hole(point);
-        let dispatch = std::sync::Arc::clone(&self.dispatch);
+        let dispatch = LocalArc::clone(&self.dispatch);
         let mut prefix_peek = None;
         let mut prefix_leads = None;
         let mut decision =

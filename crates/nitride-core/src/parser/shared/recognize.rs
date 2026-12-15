@@ -43,7 +43,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             tables: self.tables.clone(),
             arena,
             recognitions,
-            dispatch: self.dispatch,
+            dispatch: std::sync::Arc::clone(&self.dispatch),
             generated,
         })
     }
@@ -57,7 +57,7 @@ impl<'a, 'g> Parser<'a, 'g> {
         self.arena = ArenaBuilder::from_published(&seed.arena);
         self.reusable = seed.recognitions.clone();
         self.index = seed.recognitions.clone();
-        self.dispatch = seed.dispatch.clone();
+        self.dispatch = LocalArc::new(seed.dispatch.clone());
     }
     pub(super) fn key_minimum(&self, rule: u16, minimum: u32) -> u32 {
         if self

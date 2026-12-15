@@ -108,6 +108,10 @@ impl Memo {
         }
     }
 }
+/// One parser's handle on analysis that every parser of a language shares.
+/// Recognition clones these constantly; cloning the `Arc` itself would make
+/// parsers on other threads contend for its count.
+type LocalArc<T> = std::rc::Rc<std::sync::Arc<T>>;
 /// Input-independent analysis retained by the language's snapshots.
 /// Only genuinely static tables also enter the process-wide cache.
 #[derive(Clone)]
@@ -192,7 +196,7 @@ struct Parser<'a, 'g> {
     optimize_recognition: bool,
     compiled: Option<&'static CompiledParser>,
     lexers: Option<&'static crate::lexical::CompiledLexers>,
-    choice_cache: FastMap<usize, Option<std::sync::Arc<dispatch::ChoicePlan>>>,
+    choice_cache: FastMap<usize, Option<LocalArc<dispatch::ChoicePlan>>>,
     choice_cache_bytes: usize,
     tokens: TokenCache,
     /// Census only: the furthest position an actual match has reached.
@@ -201,7 +205,7 @@ struct Parser<'a, 'g> {
     language: &'g Language<'g>,
     tables: std::sync::Arc<LanguageTables<'g>>,
     minimum_sensitive: std::sync::Arc<[bool]>,
-    dispatch: std::sync::Arc<dispatch::Dispatch<'g>>,
+    dispatch: LocalArc<dispatch::Dispatch<'g>>,
     labels: Vec<&'g str>,
     label_ids: FastMap<(usize, usize), u16>,
     source: Reader<'a>,
@@ -317,9 +321,10 @@ impl<'a, 'g> Parser<'a, 'g> {
             language,
             minimum_sensitive: tables.minimum_sensitive.clone(),
             tables: tables.clone(),
-            dispatch: base
-                .and_then(|b| b.dispatch.clone())
-                .unwrap_or_else(|| tables.dispatch.clone()),
+            dispatch: LocalArc::new(
+                base.and_then(|b| b.dispatch.clone())
+                    .unwrap_or_else(|| tables.dispatch.clone()),
+            ),
             labels,
             label_ids,
             source: input
