@@ -124,6 +124,35 @@ fn is_newline(c: char) -> bool {
     matches!(c, '\r' | '\n' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
+/// Whether `byte` is a token character that starts no literal, comment or
+/// directive, so a line's scan can pass it without looking further.
+fn plain(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric()
+        || matches!(
+            byte,
+            b'_' | b'.'
+                | b','
+                | b';'
+                | b':'
+                | b'('
+                | b')'
+                | b'['
+                | b']'
+                | b'{'
+                | b'}'
+                | b'<'
+                | b'>'
+                | b'='
+                | b'+'
+                | b'-'
+                | b'*'
+                | b'&'
+                | b'|'
+                | b'!'
+                | b'?'
+        )
+}
+
 fn is_identifier_start(c: char) -> bool {
     c == '_' || c.is_alphabetic()
 }
@@ -558,7 +587,18 @@ impl<'a> Preprocessor<'a> {
                     i += width;
                     continue;
                 }
-                State::Normal => {}
+                State::Normal => {
+                    let run = self.source.as_bytes()[i..line.end]
+                        .iter()
+                        .take_while(|&&byte| plain(byte))
+                        .count();
+                    if run != 0 {
+                        prefix = false;
+                        self.saw_token = true;
+                        i += run;
+                        continue;
+                    }
+                }
             }
             if self.directive_whitespace(c) || (i == 0 && c == '\u{feff}') {
                 if self.major <= 3 && !c.is_whitespace() && c != '\u{feff}' {

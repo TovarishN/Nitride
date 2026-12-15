@@ -1,6 +1,6 @@
 //! Successful one-byte traces only; the generated loop still handles failure.
 
-/// A generator-proven uniform ASCII trace, with no executed rule calls.
+/// A generator-proven uniform ASCII trace.
 pub struct AsciiRun {
     mask: [u64; 2],
     #[cfg_attr(
@@ -10,9 +10,11 @@ pub struct AsciiRun {
     low: [u8; 16],
     pub(super) work: u16,
     pub(super) depth: u8,
+    /// How far each iteration reads from its first byte.
+    pub(super) observed: u32,
 }
 impl AsciiRun {
-    pub const fn new(mask: [u64; 2], work: u16, depth: u8) -> Self {
+    pub const fn new(mask: [u64; 2], work: u16, depth: u8, observed: u32) -> Self {
         let mut low = [0; 16];
         let mut byte = 0;
         while byte < 128 {
@@ -26,17 +28,14 @@ impl AsciiRun {
             low,
             work,
             depth,
+            observed,
         }
     }
     #[inline]
     fn contains(&self, byte: u8) -> bool {
         byte.is_ascii() && self.mask[byte as usize / 64] & (1u64 << (byte % 64)) != 0
     }
-    /// Decline short runs before paying feature detection or replay overhead.
     #[inline]
-    pub(super) fn prefix(&self, bytes: &[u8]) -> bool {
-        bytes.len() >= 8 && bytes[..8].iter().all(|b| self.contains(*b))
-    }
     pub(super) fn scan(&self, bytes: &[u8]) -> usize {
         let count;
         #[cfg(all(feature = "simd-ascii-runs", target_arch = "x86_64"))]
@@ -103,7 +102,7 @@ mod tests {
             [0x03ff000000000000, 0],
         ];
         for mask in masks {
-            let plan = AsciiRun::new(mask, 1, 0);
+            let plan = AsciiRun::new(mask, 1, 0, 1);
             for byte in 0..=255u8 {
                 for offset in [0, 1, 15, 31] {
                     for length in [0, 1, 7, 8, 15, 31, 32, 33, 63, 64, 65, 97] {
@@ -122,7 +121,7 @@ mod tests {
         for allowed in 0..128u8 {
             let mut mask = [u64::MAX; 2];
             mask[allowed as usize / 64] &= !(1u64 << (allowed % 64));
-            let plan = AsciiRun::new(mask, 1, 0);
+            let plan = AsciiRun::new(mask, 1, 0, 1);
             let fill = if allowed == b'a' { b'b' } else { b'a' };
             for at in 0..97 {
                 let mut bytes = vec![fill; 97];

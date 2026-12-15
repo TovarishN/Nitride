@@ -16,6 +16,24 @@ pub type Finder = fn(&str, usize) -> Option<usize>;
 /// past the end. A parser records every offset read for incremental reuse.
 pub trait Text {
     fn get(&self, at: usize) -> Option<char>;
+    /// What `find` answers for `scan` at `start`. A parser tests several
+    /// alternatives at one position with the same scan, so its text may
+    /// answer from an earlier run, recording the reads that run made.
+    fn remember(
+        &self,
+        scan: Remembered,
+        start: usize,
+        find: &dyn Fn() -> Option<(usize, usize)>,
+    ) -> Option<(usize, usize)> {
+        let _ = (scan, start);
+        find()
+    }
+}
+/// A scan whose answer [`Text::remember`] may keep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Remembered {
+    LambdaArrow,
+    TypeKeyword,
 }
 
 /// What [`Text::get`] reads at an offset inside a multi-byte character.
@@ -183,7 +201,10 @@ pub fn scan_names() -> &'static [&'static str] {
 /// parenthesized group only `=>`, another group, or the `?`, `[` or `*` of a
 /// tuple return type may follow.
 pub fn csharp_lambda_arrow(text: &dyn Text, start: usize) -> Option<usize> {
-    lambda::find_arrow(text, start)
+    text.remember(Remembered::LambdaArrow, start, &|| {
+        lambda::find_arrow(text, start).map(|end| (end, 0))
+    })
+    .map(|(end, _)| end)
 }
 
 /// A port of CSNitrogen's `DeclarationBoundary.FindTypeKeyword`: the end of
@@ -247,7 +268,9 @@ pub fn csharp_variable_name(text: &dyn Text, start: usize) -> Option<usize> {
 /// or `None`. A header's first type keyword says its kind (`record struct` is a
 /// record), so every other kind's attempt would fail at it.
 fn first_type_keyword(text: &dyn Text, start: usize, keyword: &str) -> Option<usize> {
-    let (end, found) = declaration::find_header_word_index(text, start, &TYPE_KEYWORDS)?;
+    let (end, found) = text.remember(Remembered::TypeKeyword, start, &|| {
+        declaration::find_header_word_index(text, start, &TYPE_KEYWORDS)
+    })?;
     (TYPE_KEYWORDS[found] == keyword).then_some(end)
 }
 

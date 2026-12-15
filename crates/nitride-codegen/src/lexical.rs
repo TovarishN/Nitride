@@ -118,27 +118,15 @@ pub(super) fn generate(rules: &[Value], ids: &HashMap<&str, u16>) -> Result<Stri
             break;
         }
     }
+    let traced = fused::Rules { rules: &rules, ids };
     let mut output = String::new();
     for (id, r) in rules.iter().enumerate().filter(|(id, _)| state[*id] == 2) {
-        let mut body = emit(&r["expr"], ids, 1, &mut 0)?;
-        if let Some(entries) = fused::plan(&r["expr"]) {
+        let mut body = emit(&r["expr"], &traced, 1, &mut 0)?;
+        if let Some(entries) = fused::plan(&r["expr"], &traced) {
             let table = format!("NITRIDE_ASCII_{id}");
-            let values = entries
-                .iter()
-                .map(|entry| {
-                    if entry.work == 0 {
-                        "nitride_core::lexical::AsciiDecision::UNKNOWN".to_owned()
-                    } else {
-                        format!(
-                            "nitride_core::lexical::AsciiDecision::new({},{},{},{},{})",
-                            entry.work, entry.depth, entry.observed, entry.matched, entry.advance
-                        )
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(",");
+            let values = decisions(&entries).replacen('&', "", 1);
             output += &format!(
-                "#[allow(dead_code)]\nstatic {table}:[nitride_core::lexical::AsciiDecision;128]=[{values}];\n"
+                "#[allow(dead_code)]\nstatic {table}:[nitride_core::lexical::AsciiDecision;128]={values};\n"
             );
             body = format!(
                 "if let Some(matched)=c.ascii_decision(&{table},d+1){{matched}}else{{{body}}}"
@@ -173,18 +161,28 @@ pub(super) fn generate(rules: &[Value], ids: &HashMap<&str, u16>) -> Result<Stri
     Ok(output)
 }
 
-fn emit(
-    e: &Value,
-    ids: &HashMap<&str, u16>,
-    depth: u32,
-    serial: &mut usize,
-) -> Result<String, String> {
+fn decisions(entries: &[fused::Decision; 128]) -> String {
+    list(entries.iter().map(|entry| {
+        if entry.work == 0 {
+            "nitride_core::lexical::AsciiDecision::UNKNOWN".to_owned()
+        } else {
+            format!(
+                "nitride_core::lexical::AsciiDecision::new({},{},{},{},{})",
+                entry.work, entry.depth, entry.observed, entry.matched, entry.advance
+            )
+        }
+    }))
+}
+fn emit(e: &Value, rules: &fused::Rules, depth: u32, serial: &mut usize) -> Result<String, String> {
     let d = format!("d+{depth}");
     let next = depth + 1;
     let inner = match text(&e["kind"])? {
         "literal" => format!("c.literal({})", quoted(text(&e["text"])?)),
         "any" => "c.any()".into(),
-        "ref" => format!("nitride_lex_{}(c,{d}+1)?", lookup(ids, text(&e["name"])?)?),
+        "ref" => format!(
+            "nitride_lex_{}(c,{d}+1)?",
+            lookup(rules.ids, text(&e["name"])?)?
+        ),
         "class" => {
             let mut ranges: Vec<(u32, u32)> = array(&e["ranges"])?
                 .iter()
@@ -221,11 +219,11 @@ fn emit(
                 e["negated"] == true
             )
         }
-        "label" => emit(&e["inner"], ids, next, serial)?,
+        "label" => emit(&e["inner"], rules, next, serial)?,
         "sequence" => {
             let parts = array(&e["items"])?
                 .iter()
-                .map(|e| emit(e, ids, next, serial))
+                .map(|e| emit(e, rules, next, serial))
                 .collect::<Result<Vec<_>, _>>()?;
             if parts.is_empty() {
                 "true".into()
@@ -246,14 +244,14 @@ fn emit(
             for e in array(&e["items"])? {
                 body += &format!(
                     "let matched={};if matched {{break 'choice{n} true;}} c.restore(mark);\n",
-                    emit(e, ids, next, serial)?
+                    emit(e, rules, next, serial)?
                 );
             }
             body + "false}"
         }
         "predicate" => format!(
             "{{let mark=c.position();let matched={};c.restore(mark);{}}}",
-            emit(&e["inner"], ids, next, serial)?,
+            emit(&e["inner"], rules, next, serial)?,
             if e["positive"] == true {
                 "matched"
             } else {
@@ -276,17 +274,38 @@ fn emit(
                 } else {
                     format!("count>={min}u32")
                 };
+                // Batch the usual iterations, then decide the next byte, which
+                // usually ends the repeat, in one step.
                 let run = if max >= 8 {
-                    fused::run_plan(&e["inner"]).map(|(mask, work, depth)| format!(
-                        "count+=c.ascii_run(&const{{nitride_core::lexical::AsciiRun::new([{}u64,{}u64],{work},{depth})}},{max}u32-count,{d}+1);if count=={max}u32{{break;}}",
-                        mask[0], mask[1]
-                    )).unwrap_or_default()
+                    fused::run_plan(&e["inner"], rules)
+                        .map(|run| {
+                            let mut each = fused::plan(&e["inner"], rules)
+                                .unwrap_or([fused::Decision::default(); 128]);
+                            for entry in &mut each {
+                                if entry.matched && !entry.advance {
+                                    *entry = fused::Decision::default();
+                                }
+                            }
+                            let decide = if each.iter().any(|entry| entry.work != 0) {
+                                format!(
+                                    "static EACH:[nitride_core::lexical::AsciiDecision;128]={};if let Some(matched)=c.ascii_decision(&EACH,{d}+1){{if !matched{{break;}}count+=1;continue;}}",
+                                    decisions(&each).replacen('&', "", 1)
+                                )
+                            } else {
+                                String::new()
+                            };
+                            format!(
+                                "count+=c.ascii_run(&const{{nitride_core::lexical::AsciiRun::new([{}u64,{}u64],{},{},{})}},{max}u32-count,{d}+1);if count=={max}u32{{break;}}{decide}",
+                                run.mask[0], run.mask[1], run.work, run.depth, run.observed
+                            )
+                        })
+                        .unwrap_or_default()
                 } else {
                     String::new()
                 };
                 format!(
                     "{{let mut count=0u32;while count<{max}u32{{{run}let mark=c.position();let matched={};if !matched{{c.restore(mark);break;}}\n{zero}count+=1;}}{result}}}",
-                    emit(&e["inner"], ids, next, serial)?
+                    emit(&e["inner"], rules, next, serial)?
                 )
             }
         }

@@ -261,7 +261,9 @@ fn fused_ascii_tables_keep_guards_fallback_and_ref_boundaries() {
     }
     let result = generate(&data.to_string()).unwrap();
     assert!(result.contains(&format!("static NITRIDE_ASCII_{start}:")));
-    assert!(!result.contains(&format!("static NITRIDE_ASCII_{}:", start + 1)));
+    // A trace follows a called rule: the call and its entry add two steps.
+    assert!(result.contains(&format!("static NITRIDE_ASCII_{}:", start + 1)));
+    assert!(result.contains("AsciiDecision::new(6,4,4,true,true)"));
     assert!(!result.contains(&format!("static NITRIDE_ASCII_{}:", start + 2)));
     assert!(result.contains(&format!("static NITRIDE_ASCII_{}:", start + 3)));
     let function = &result[result.find(&format!("fn nitride_lex_{start}(")).unwrap()..];
