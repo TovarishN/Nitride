@@ -46,7 +46,10 @@ syntax module CSharp.LogicalPatterns
   | OrPattern = Left:LogicalPattern Operator:OrKeyword Right:LogicalPattern precedence 10 left
  }
 
- syntax CompoundPattern = &(NotKeyword / (Primary Combinator)) Value:LogicalPattern;
+ // A plain pattern has no combinator at its own level; the scan rejects it before the lookahead
+ // parses its primary.
+ boundary PatternCombinator = CSNitrogen.Syntax.PatternBoundary.FindPatternCombinator;
+ syntax CompoundPattern = &(NotKeyword / (scan(PatternCombinator) Primary Combinator)) Value:LogicalPattern;
 
  extend syntax CSharp.PatternMatching.LogicalPatternStart
  {
