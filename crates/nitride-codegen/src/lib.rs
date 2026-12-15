@@ -31,6 +31,11 @@ fn list(items: impl IntoIterator<Item = String>) -> String {
 }
 
 pub fn generate(input: &str) -> Result<String, String> {
+    generate_with(input, true)
+}
+/// `generate`, or only its tables for use as data: the generated parser is
+/// then complete but calls rules without testing how they start.
+fn generate_with(input: &str, starts: bool) -> Result<String, String> {
     let data: Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let data = context::specialize(&data)?.unwrap_or(data);
     if data["version"] != 1 {
@@ -1001,9 +1006,8 @@ pub fn generate(input: &str) -> Result<String, String> {
         }
     };
     let lexers = lexical::generate(rules, &ids)?;
-    let parser = syntax::generate(rules, &ids, &aliases)?;
-    Ok(format!(
-        "use nitride_core::{{Language, Rule, Expr, Action, Profile}};\npub static LANGUAGE: Language = Language {{trivia:nitride_core::TriviaPolicy::{trivia},rules:{},start:{start},types:{},operations:{},handlers:{},checks:{},helpers:{},rule_checks:{},patterns:{},source_hash:{},profile:Profile::{}}};\n{lexers}{parser}",
+    let table = format!(
+        "use nitride_core::{{Language, Rule, Expr, Action, Profile}};\npub static LANGUAGE: Language = Language {{trivia:nitride_core::TriviaPolicy::{trivia},rules:{},start:{start},types:{},operations:{},handlers:{},checks:{},helpers:{},rule_checks:{},patterns:{},source_hash:{},profile:Profile::{}}};\n",
         list(output_rules),
         list(types.into_iter().map(quoted)),
         list(signatures),
@@ -1014,7 +1018,14 @@ pub fn generate(input: &str) -> Result<String, String> {
         list(pattern_tables),
         quoted(text(&data["source_hash"])?),
         if syntax_only { "SyntaxOnly" } else { "Typed" }
-    ))
+    );
+    let starts = if starts {
+        nitride_core::rule_starts(LoadedLanguage::read(&table)?.language())
+    } else {
+        vec![nitride_core::RuleStart::new([u64::MAX; 2], true, true); rules.len()]
+    };
+    let parser = syntax::generate(rules, &ids, &aliases, &starts)?;
+    Ok(format!("{table}{lexers}{parser}"))
 }
 
 fn template_action(

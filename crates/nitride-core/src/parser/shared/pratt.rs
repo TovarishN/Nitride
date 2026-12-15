@@ -256,11 +256,9 @@ impl<'a, 'g> Parser<'a, 'g> {
                     |p| {
                         if let Some(tail) = compiled {
                             p.stats.native_syntax_tails += 1;
-                            return tail(
-                                &mut SyntaxContext::new(p, &mut children),
-                                power,
-                                depth + 1,
-                            );
+                            let matched =
+                                tail(&mut SyntaxContext::new(p, &mut children), power, depth + 1);
+                            return p.resumed(matched);
                         }
                         for (index, part) in parts.iter().enumerate().skip(1) {
                             let owner = if index + 1 == parts.len() {
@@ -335,7 +333,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             attempted += 1;
             let node = self.counted(
                 &mut decision,
-                |p| p.rule(prefix.id, prefix.power, depth + 1),
+                |p| p.prefix_rule(prefix.id, prefix.power, depth + 1),
                 Option::is_none,
             )?;
             if let Some(node) = node {
@@ -392,11 +390,12 @@ impl<'a, 'g> Parser<'a, 'g> {
                     |p| {
                         if let Some(tail) = compiled {
                             p.stats.native_syntax_tails += 1;
-                            return tail(
+                            let matched = tail(
                                 &mut SyntaxContext::new(p, &mut children),
                                 infix.power,
                                 depth + 1,
                             );
+                            return p.resumed(matched);
                         }
                         for (index, part) in infix.parts.iter().enumerate().skip(1) {
                             let owner = if index + 1 == infix.parts.len() {

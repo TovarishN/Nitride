@@ -199,3 +199,64 @@ fn generated_syntax_preserves_lexical_only_logical_work() {
         }
     }
 }
+
+/// Generated code charges several steps at once and calls rules directly; it
+/// must still stop, fail and charge exactly where the tables do.
+#[test]
+fn generated_syntax_stops_at_every_limit_where_the_tables_do() {
+    let source =
+        "class C { int F(int x){ if (x > 1) { return G(x)[2] + -x * 3; } return (int)y; } }";
+    let run = |source: &str, limits: Limits| {
+        let mode = SnapshotMode::Strict(ParseOptions::default());
+        let report = |result: Result<ParseSnapshot, Diagnostic>| {
+            result.map(|snapshot| {
+                (
+                    snapshot.stats().work,
+                    shape(&snapshot.materialize().unwrap()),
+                )
+            })
+        };
+        let tables = report(parse_snapshot_compiled(
+            &nitride_cli::csharp4::LEXERS,
+            source,
+            limits,
+            mode,
+        ));
+        let generated = report(parse_snapshot_generated(
+            &nitride_cli::csharp4::PARSER,
+            source,
+            limits,
+            mode,
+        ));
+        assert_eq!(tables, generated, "{source} {limits:?}");
+        tables.ok().map(|(work, _)| work)
+    };
+    let work = run(source, Limits::default()).unwrap();
+    for work in 0..=work {
+        run(
+            source,
+            Limits {
+                work,
+                parser_work_per_byte: 0,
+                ..Limits::default()
+            },
+        );
+    }
+    for parser_frames in 0..200 {
+        run(
+            source,
+            Limits {
+                parser_frames,
+                ..Limits::default()
+            },
+        );
+    }
+    for at in 0..source.len() {
+        for text in ["", ")", " é ", "/*"] {
+            run(
+                &format!("{}{text}{}", &source[..at], &source[at + 1..]),
+                Limits::default(),
+            );
+        }
+    }
+}

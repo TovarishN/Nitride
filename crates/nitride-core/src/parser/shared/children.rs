@@ -61,6 +61,18 @@ pub(crate) struct Children {
     cursor: usize,
     first: Option<Handle>,
     sink: bool,
+    /// Where the innermost open segment begins; 0 outside segments.
+    base: usize,
+}
+/// What [`Children::open`] covered, for [`Children::close`] to bring back.
+pub(crate) struct Segment {
+    /// The buffer's length when the segment opened.
+    pub(super) from: usize,
+    /// The end of the child before the segment, or the buffer's start.
+    pub(super) last_end: u32,
+    base: usize,
+    start: u32,
+    first: Option<Handle>,
 }
 impl Children {
     pub(crate) fn new(start: usize, previous: Option<(SubtreeId, u32, Sequence<Child>)>) -> Self {
@@ -94,6 +106,61 @@ impl Children {
         self.cursor = 0;
         self.first = None;
         self.sink = false;
+        self.base = 0;
+    }
+    /// Begins collecting a nested rule's children at the end of this buffer.
+    /// The children of an alias, which usually has one that stands in for
+    /// it, continue the enclosing list; any other rule's are measured from
+    /// its own `start`. Only for buffers without a previous child list.
+    #[inline]
+    pub(super) fn open(&mut self, start: usize, alias: bool) -> Segment {
+        debug_assert!(!self.sink && self.previous.is_none());
+        let segment = Segment {
+            from: self.len,
+            last_end: self.last_end,
+            base: self.base,
+            start: self.start,
+            first: self.first,
+        };
+        if !alias {
+            self.base = self.len;
+            self.start = start as u32;
+            self.last_end = start as u32;
+        }
+        segment
+    }
+    /// The children collected since `segment` opened.
+    #[inline]
+    pub(super) fn collected(&mut self, segment: &Segment) -> &mut [Child] {
+        &mut self.changed[segment.from..]
+    }
+    /// Drops the children collected since `segment` opened.
+    #[inline]
+    pub(super) fn close(&mut self, segment: &Segment) {
+        self.changed.truncate(segment.from);
+        self.len = segment.from;
+        self.last_end = segment.last_end;
+        self.base = segment.base;
+        self.start = segment.start;
+        self.first = segment.first;
+    }
+    #[inline]
+    pub(super) fn last_end(&self) -> u32 {
+        self.last_end
+    }
+    /// `truncate` to a length at which the last child ended at `last_end`.
+    #[inline]
+    pub(super) fn rewind(&mut self, len: usize, last_end: u32) {
+        if self.sink || self.previous.is_some() {
+            self.truncate(len);
+        } else if len < self.len {
+            self.changed.truncate(len);
+            self.len = len;
+            self.last_end = last_end;
+            if len == 0 {
+                self.first = None;
+            }
+        }
     }
     /// Whether this buffer only counts children (a probe's sink).
     pub(crate) fn is_sink(&self) -> bool {
@@ -186,7 +253,10 @@ impl Children {
             if len == 0 {
                 self.first = None;
             }
-            let width: u64 = self.changed.iter().map(|c| u64::from(c.extent)).sum();
+            let width: u64 = self.changed[self.base..]
+                .iter()
+                .map(|c| u64::from(c.extent))
+                .sum();
             self.last_end = self.start + width as u32;
             return;
         }
@@ -308,10 +378,6 @@ impl Children {
             kept += 1;
         }
         self.parts.truncate(kept);
-    }
-    /// The child at `index`, which must be below `len`.
-    pub(crate) fn child(&self, index: usize) -> Child {
-        self.get(index)
     }
     #[inline]
     fn get(&self, index: usize) -> Child {

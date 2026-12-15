@@ -22,7 +22,8 @@ mod tests;
 mod tokens;
 
 pub(crate) use children::Children;
-pub use generated::{CompiledParser, SyntaxContext, SyntaxMark};
+pub use dispatch::Start as RuleStart;
+pub use generated::{CompiledParser, Stop, SyntaxContext, SyntaxMark};
 use hash::FastMap;
 use memo::MemoKey;
 use snapshot::publish;
@@ -194,6 +195,11 @@ fn minimum_sensitive(language: &Language, rule: &Rule) -> bool {
 pub(crate) const FACT_LEVELS: u32 = 4;
 struct Parser<'a, 'g> {
     optimize_recognition: bool,
+    /// While a generated body runs: whether its rule calls may go straight to
+    /// generated code. See `Parser::calls_directly`.
+    direct: bool,
+    /// The diagnostic generated code stopped with, until `resumed` takes it.
+    stopped: Option<Box<Diagnostic>>,
     compiled: Option<&'static CompiledParser>,
     lexers: Option<&'static crate::lexical::CompiledLexers>,
     choice_cache: FastMap<usize, Option<LocalArc<dispatch::ChoicePlan>>>,
@@ -208,6 +214,8 @@ struct Parser<'a, 'g> {
     dispatch: LocalArc<dispatch::Dispatch<'g>>,
     labels: Vec<&'g str>,
     label_ids: FastMap<(usize, usize), u16>,
+    /// Interned ids by generated label index; 0 until first used.
+    label_slots: Vec<u16>,
     source: Reader<'a>,
     options: ParseOptions,
     limits: Limits,
@@ -311,6 +319,8 @@ impl<'a, 'g> Parser<'a, 'g> {
         });
         Self {
             optimize_recognition: true,
+            direct: false,
+            stopped: None,
             compiled: input.compiled,
             lexers: input.lexers,
             choice_cache: Default::default(),
@@ -327,6 +337,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             ),
             labels,
             label_ids,
+            label_slots: Vec::new(),
             source: input
                 .contiguous
                 .map_or_else(|| Reader::new(text), |s| Reader::contiguous(text, s)),
@@ -389,6 +400,15 @@ fn label_ids(labels: &[&str]) -> FastMap<(usize, usize), u16> {
         .enumerate()
         .skip(1)
         .map(|(i, s)| ((s.as_ptr() as usize, s.len()), i as u16))
+        .collect()
+}
+
+/// The characters each rule can start with, as recognition computes them:
+/// code generation builds them into the calls it emits.
+pub fn rule_starts(language: &Language<'_>) -> Vec<RuleStart> {
+    let dispatch = dispatch::Dispatch::new(language);
+    (0..language.rules.len())
+        .map(|id| dispatch.start(id as u16))
         .collect()
 }
 

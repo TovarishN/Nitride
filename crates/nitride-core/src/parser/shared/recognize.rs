@@ -54,6 +54,7 @@ impl<'a, 'g> Parser<'a, 'g> {
         }
         self.labels = seed.arena.labels.to_vec();
         self.label_ids = label_ids(&self.labels);
+        self.label_slots.clear();
         self.arena = ArenaBuilder::from_published(&seed.arena);
         self.reusable = seed.recognitions.clone();
         self.index = seed.recognitions.clone();
@@ -634,16 +635,11 @@ impl<'a, 'g> Parser<'a, 'g> {
             && self.in_token == 0
             && !matches!(self.language.rules[id as usize].expr, Expr::Pratt { .. })
         {
-            // Reading one character again costs less than remembering it.
-            if !self.single_character(id) {
-                return self.lexical_cached(id, minimum, depth);
+            if self.entry_rejects(id, &self.language.rules[id as usize]) {
+                self.tick(depth)?;
+                return Ok(None);
             }
-            self.in_token += 1;
-            let result = self
-                .native_lexical(id, depth)
-                .unwrap_or_else(|| self.match_rule(id, minimum, depth));
-            self.in_token -= 1;
-            return result;
+            return self.token_rule(id, minimum, depth);
         }
         self.in_token += 1;
         let result = self.match_rule(id, minimum, depth);
@@ -652,6 +648,24 @@ impl<'a, 'g> Parser<'a, 'g> {
             Ok(Some(_)) if self.in_token > 0 => Ok(Some(NO_NODE)),
             other => other,
         }
+    }
+    /// A lexical rule called from syntax where it may start.
+    pub(super) fn token_rule(
+        &mut self,
+        id: u16,
+        minimum: u32,
+        depth: u32,
+    ) -> Result<Option<Handle>, Diagnostic> {
+        // Reading one character again costs less than remembering it.
+        if !self.single_character(id) {
+            return self.lexical_cached(id, minimum, depth);
+        }
+        self.in_token += 1;
+        let result = self
+            .native_lexical(id, depth)
+            .unwrap_or_else(|| self.match_rule(id, minimum, depth));
+        self.in_token -= 1;
+        result
     }
     pub(super) fn native_lexical(
         &mut self,
@@ -1063,6 +1077,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             width,
         }
     }
+    #[inline]
     pub(super) fn trivia(&mut self) -> Result<(), Diagnostic> {
         // Trivia at a position is fixed by the source: skip it once, then
         // replay its end, observation and logical work. One physical check
@@ -1071,6 +1086,18 @@ impl<'a, 'g> Parser<'a, 'g> {
             return self.trivia_scan();
         }
         let start = self.position;
+        // A printable ASCII character other than `/` begins no trivia. Account
+        // for it as a scan that finds none does.
+        if let Some(b'!'..=b'.' | b'0'..=b'~') = self.source.byte(start) {
+            self.charge(1, 0)?;
+            let read = 1 + usize::from(self.language.trivia.comments());
+            self.source.observe((start + read) as u64);
+            self.stats.trivia_fast_skips += 1;
+            return Ok(());
+        }
+        self.trivia_cached(start)
+    }
+    fn trivia_cached(&mut self, start: usize) -> Result<(), Diagnostic> {
         if let Some((end, observed, steps)) = self.tokens.trivia(start) {
             self.tick_steps(steps as usize, 0)?;
             self.position = end;
@@ -1160,6 +1187,20 @@ impl<'a, 'g> Parser<'a, 'g> {
             .check(self.work, [self.position as u32; 2])?;
         Ok(())
     }
+    /// `steps` ticks at one position, the deepest at `depth`, without the
+    /// stack check: for steps that take no stack frame of their own.
+    #[inline(always)]
+    pub(super) fn charge(&mut self, steps: u64, depth: u32) -> Result<(), Diagnostic> {
+        self.work += steps;
+        self.max_depth = self.max_depth.max(depth);
+        if depth > self.limits.parser_frames || self.work > self.work_budget {
+            // As single ticks would: stop at the first excess.
+            self.work = self.work.min(self.work_budget.saturating_add(1));
+            return Err(self.tick_error(0));
+        }
+        self.cancellation
+            .check(self.work, [self.position as u32; 2])
+    }
     /// The stack limit takes precedence over the depth and work limits.
     #[cold]
     #[inline(never)]
@@ -1171,15 +1212,15 @@ impl<'a, 'g> Parser<'a, 'g> {
         };
         Diagnostic::new("limit", [self.position as u32; 2], message)
     }
-    /// Whether syntax rule `id`, entered at the current trivia-skipped
-    /// position, fails at its first step because its first-token set
+    /// Whether rule `id`, entered at the current position (after trivia, for
+    /// a syntax rule), fails at its first step because its first-token set
     /// excludes the next character. A rejection records the furthest
     /// position that step would and observes the character decided on; the
     /// caller then restores its mark as for any failed attempt.
     #[inline]
     pub(super) fn entry_rejects(&mut self, id: u16, rule: &Rule) -> bool {
         if self.optimize_recognition
-            && !matches!(rule.expr, Expr::Pratt { .. })
+            && (!rule.lexical || !matches!(rule.expr, Expr::Pratt { .. }))
             && !self
                 .dispatch
                 .start(id)
@@ -1458,11 +1499,15 @@ impl<'a, 'g> Parser<'a, 'g> {
             .and_then(|p| p.bodies.get(id as usize).copied().flatten());
         let matched = if let Some(body) = compiled {
             self.stats.native_syntax_calls += 1;
-            body(
+            let afresh = self.parses_afresh();
+            let direct = std::mem::replace(&mut self.direct, afresh);
+            let matched = body(
                 &mut SyntaxContext::new(self, &mut children),
                 minimum,
                 depth + 1,
-            )?
+            );
+            self.direct = direct;
+            self.resumed(matched)?
         } else if rule.operand_arms {
             self.operand_arms = true;
             let matched = self.expression(
