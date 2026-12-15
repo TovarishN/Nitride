@@ -497,7 +497,9 @@ fn evaluate(
             if !has(body, "call") {
                 return Ok(None);
             }
-            inline(body, lexical, &mut evaluator, module, mi, sources).map(Some)
+            let mut body = body.clone();
+            inline(&mut body, lexical, &mut evaluator, module, mi, sources)?;
+            Ok(Some(body))
         };
         for (ri, rule) in module.rules.iter().enumerate() {
             if let Some(body) = inline(&rule.body, rule.lexical)? {
@@ -521,46 +523,49 @@ fn evaluate(
 }
 
 /// Replaces each call in a rule body by its expansion, bottom-up.
+/// Replaces every call in `expr` with the expression it evaluates to.
 fn inline(
-    expr: &Value,
+    expr: &mut Value,
     lexical: bool,
     evaluator: &mut Evaluator,
     module: &Module,
     mi: usize,
     sources: &[Source],
-) -> Result<Value, PrepareError> {
+) -> Result<(), PrepareError> {
     if expr["kind"] == "call" {
-        let error = |message: String| sources[module.source].error(span(expr), message);
+        let call = std::mem::take(expr);
+        let error = |message: String| sources[module.source].error(span(&call), message);
         let mut site_errors = Vec::new();
         Checker {
             registry: evaluator.registry,
             module,
             errors: &mut site_errors,
         }
-        .check_call(expr, &mut Vec::new());
+        .check_call(&call, &mut Vec::new());
         if let Some((_, _, message)) = site_errors.first() {
             return Err(error(message.clone()));
         }
         evaluator.nodes = 0;
         evaluator.steps = 0;
-        let built = evaluator.build(expr, &mut Vec::new(), mi);
+        let built = evaluator.build(&call, &mut Vec::new(), mi);
         evaluator.stack.clear();
-        return match built {
-            Ok(result) => Ok(if lexical { factor(&result) } else { result }),
-            Err(Failure::Error(message)) => Err(error(message)),
-            Err(Failure::Reported) => Err(error("the called function is invalid".into())),
+        *expr = match built {
+            Ok(result) if lexical => factor(&result),
+            Ok(result) => result,
+            Err(Failure::Error(message)) => return Err(error(message)),
+            Err(Failure::Reported) => return Err(error("the called function is invalid".into())),
         };
+        return Ok(());
     }
-    let mut out = expr.clone();
-    if let Some(items) = out.get_mut("items").and_then(Value::as_array_mut) {
-        for item in items.iter_mut() {
-            *item = inline(item, lexical, evaluator, module, mi, sources)?;
+    if let Some(items) = expr.get_mut("items").and_then(Value::as_array_mut) {
+        for item in items {
+            inline(item, lexical, evaluator, module, mi, sources)?;
         }
     }
-    if let Some(inner) = expr.get("inner") {
-        out["inner"] = inline(inner, lexical, evaluator, module, mi, sources)?;
+    if let Some(inner) = expr.get_mut("inner") {
+        inline(inner, lexical, evaluator, module, mi, sources)?;
     }
-    Ok(out)
+    Ok(())
 }
 
 type Scope<T> = Vec<(String, T)>;
@@ -1537,9 +1542,9 @@ fn factor(expr: &Value) -> Value {
 
 fn flat(items: impl Iterator<Item = Value>, kind: &str) -> Vec<Value> {
     items
-        .flat_map(|i| {
+        .flat_map(|mut i| {
             if i["kind"] == kind {
-                i["items"].as_array().unwrap().clone()
+                std::mem::take(i["items"].as_array_mut().unwrap())
             } else {
                 vec![i]
             }

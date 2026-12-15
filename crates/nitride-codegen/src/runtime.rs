@@ -22,7 +22,7 @@ impl LoadedLanguage {
             .find("Language {")
             .ok_or("generated language has no table")?;
         let value = Reader {
-            text: source.as_bytes(),
+            text: &source,
             at: start,
         }
         .value()?;
@@ -60,13 +60,14 @@ enum Node {
 }
 
 struct Reader<'a> {
-    text: &'a [u8],
+    text: &'a str,
+    /// A character boundary.
     at: usize,
 }
 
 impl Reader<'_> {
     fn peek(&self) -> Option<u8> {
-        self.text.get(self.at).copied()
+        self.text.as_bytes().get(self.at).copied()
     }
     fn expect(&mut self, byte: u8) -> Result<(), String> {
         if self.peek() == Some(byte) {
@@ -90,11 +91,13 @@ impl Reader<'_> {
         loop {
             match self.peek() {
                 Some(b) if b.is_ascii_alphanumeric() || b == b'_' => self.at += 1,
-                Some(b':') if path && self.text.get(self.at + 1) == Some(&b':') => self.at += 2,
+                Some(b':') if path && self.text.as_bytes().get(self.at + 1) == Some(&b':') => {
+                    self.at += 2
+                }
                 _ => break,
             }
         }
-        String::from_utf8_lossy(&self.text[start..self.at]).into_owned()
+        self.text[start..self.at].to_owned()
     }
     fn list(&mut self, close: u8) -> Result<Vec<Node>, String> {
         let mut items = Vec::new();
@@ -185,9 +188,7 @@ impl Reader<'_> {
     }
     /// One character of a Rust `{:?}` string or char literal.
     fn escaped(&mut self, quote: u8) -> Result<char, String> {
-        let rest = std::str::from_utf8(&self.text[self.at..])
-            .map_err(|_| "generated table: invalid UTF-8".to_owned())?;
-        let mut chars = rest.chars();
+        let mut chars = self.text[self.at..].chars();
         let c = chars
             .next()
             .ok_or("generated table: unterminated literal")?;
@@ -199,7 +200,7 @@ impl Reader<'_> {
             return Ok(c);
         }
         let e = chars.next().ok_or("generated table: unterminated escape")?;
-        self.at += 2;
+        self.at += 1 + e.len_utf8();
         Ok(match e {
             'n' => '\n',
             'r' => '\r',
@@ -722,5 +723,37 @@ impl Builder {
             },
             other => return Err(format!("generated table: bad action {other}")),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reads_the_literals_debug_formatting_writes() {
+        let text = "é😀\n\\\"'\u{200b}\0 x";
+        for c in text.chars() {
+            let source = format!("{c:?}");
+            let mut reader = Reader {
+                text: &source,
+                at: 0,
+            };
+            assert!(matches!(reader.value(), Ok(Node::Char(read)) if read == c));
+            assert_eq!(reader.at, source.len());
+        }
+        let source = format!("{text:?}");
+        let mut reader = Reader {
+            text: &source,
+            at: 0,
+        };
+        assert!(matches!(reader.value(), Ok(Node::Str(read)) if read == text));
+        assert_eq!(reader.at, source.len());
+        for broken in ["\"abc", "\"\\", "\"\\é\""] {
+            let mut reader = Reader {
+                text: broken,
+                at: 0,
+            };
+            assert!(reader.value().is_err(), "{broken}");
+        }
     }
 }

@@ -8,6 +8,11 @@ edition = "2024"
 license = "MIT"
 rust-version = "1.85"
 
+# Tests prepare every grammar in the repository, which takes minutes without
+# optimization. Debug assertions and overflow checks stay on.
+[profile.test]
+opt-level = 1
+
 [profile.release]
 lto = true
 codegen-units = 1

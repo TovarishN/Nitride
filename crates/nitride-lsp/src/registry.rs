@@ -4,8 +4,8 @@ use crate::manifest::{self, Entry, ManifestError, Mode};
 use crate::roles::Role;
 use nitride_codegen::LoadedLanguage;
 use nitride_prepare::{PrepareError, Prepared, Source};
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -540,49 +540,73 @@ pub fn discover(
 /// Declared inputs and authoring file kinds. Data JSON is an input only when
 /// registered as a manifest/grammar/catalog/binding, not merely by its suffix.
 pub(crate) fn language_input_path(registry: &Registry, path: &Path) -> bool {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    if manifest::NAMES.contains(&name.as_str())
-        || name.ends_with(".ngr")
-        || name.ends_with(".nproj")
-        || name.ends_with(".ncatalog")
-        || name.ends_with(".nbind")
-    {
-        return true;
+    LanguageInputs::new(registry).contains(path)
+}
+
+/// `language_input_path` for several paths: the registered inputs, which
+/// languages mostly share, are resolved at most once each.
+pub(crate) struct LanguageInputs<'r> {
+    registry: &'r Registry,
+    resolved: std::cell::OnceCell<HashSet<PathBuf>>,
+}
+impl<'r> LanguageInputs<'r> {
+    pub(crate) fn new(registry: &'r Registry) -> Self {
+        Self {
+            registry,
+            resolved: Default::default(),
+        }
     }
-    let key = input_identity(path);
-    let matches_input = |input: &PathBuf| {
-        if input == path {
-            return true;
-        }
-        let input = input_identity(input);
-        if cfg!(windows) {
-            input
-                .to_string_lossy()
-                .eq_ignore_ascii_case(&key.to_string_lossy())
-        } else {
-            input == key
-        }
-    };
-    registry
-        .input_references
-        .values()
-        .flatten()
-        .any(matches_input)
-        || registry.languages.iter().any(|l| {
+    fn paths(&self) -> impl Iterator<Item = &'r PathBuf> {
+        let languages = self.registry.languages.iter().flat_map(|l| {
             std::iter::once(&l.manifest)
                 .chain(&l.entry.grammars)
                 .chain(&l.entry.catalogs)
                 .chain(&l.entry.bindings)
-                .any(matches_input)
-        })
+        });
+        self.registry
+            .input_references
+            .values()
+            .flatten()
+            .chain(languages)
+    }
+    pub(crate) fn contains(&self, path: &Path) -> bool {
+        authoring_path(path)
+            || self.paths().any(|input| input == path)
+            || self
+                .resolved
+                .get_or_init(|| {
+                    let paths: HashSet<_> = self.paths().collect();
+                    paths.into_iter().map(|p| input_identity(p)).collect()
+                })
+                .contains(&input_identity(path))
+    }
+}
+
+/// A file whose name alone makes it a language input.
+fn authoring_path(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    manifest::NAMES.contains(&name.as_str())
+        || name.ends_with(".ngr")
+        || name.ends_with(".nproj")
+        || name.ends_with(".ncatalog")
+        || name.ends_with(".nbind")
 }
 
 /// Resolve through the nearest existing ancestor so deleting a file or folder
 /// does not lose the identity of a registered input expressed with `..`.
+/// Identities compare exactly: on Windows they ignore ASCII case.
 fn input_identity(path: &Path) -> PathBuf {
+    let resolved = resolve_input(path);
+    if cfg!(windows) {
+        resolved.to_string_lossy().to_ascii_lowercase().into()
+    } else {
+        resolved
+    }
+}
+fn resolve_input(path: &Path) -> PathBuf {
     use std::path::Component;
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     let parts: Vec<_> = absolute.components().collect();
