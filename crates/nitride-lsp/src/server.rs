@@ -1131,10 +1131,11 @@ impl<W: Write> Server<W> {
         let changed =
             self.registry
                 .reload_with(&self.folders, &|path: &Path| buffers.get(path), &open_paths);
+        let inputs = crate::registry::LanguageInputs::new(&self.registry);
         self.input_documents = self
             .documents
             .keys()
-            .filter(|uri| language_input(&self.registry, uri))
+            .filter(|uri| inputs.contains(&document_path(uri)))
             .cloned()
             .collect();
         let mut published = Vec::new();
@@ -1192,8 +1193,11 @@ pub(crate) fn canonical(path: &Path) -> PathBuf {
 
 /// Whether a document is an input of workspace languages.
 fn language_input(registry: &Registry, uri: &str) -> bool {
-    let path = uri::to_path(uri).unwrap_or_else(|| PathBuf::from(uri));
-    crate::registry::language_input_path(registry, &path)
+    crate::registry::language_input_path(registry, &document_path(uri))
+}
+
+fn document_path(uri: &str) -> PathBuf {
+    uri::to_path(uri).unwrap_or_else(|| PathBuf::from(uri))
 }
 
 pub fn range(lines: &LineIndex, span: [u32; 2]) -> Value {

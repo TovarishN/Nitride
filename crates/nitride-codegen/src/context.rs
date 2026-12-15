@@ -11,7 +11,7 @@
 //! another. Earlier versions instantiated each rule per reachable context;
 //! that multiplies with every independent flag and exceeded the rule limit
 //! for CSNitrogen's C# 9 and later profiles.
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
 fn text(v: &Value) -> Result<&str, String> {
@@ -120,37 +120,38 @@ pub(crate) fn specialize(data: &Value) -> Result<Option<Value>, String> {
         // Alias rules build no node. As in Nitrogen, a scope is seen through
         // but a context test is not a reference or literal.
         let mut unscoped = rule.clone();
-        unscoped["expr"] = without_scopes(&rule["expr"]);
+        remove_scopes(&mut unscoped["expr"]);
         out["alias"] = json!(crate::alias_rule(&unscoped));
         out["reads"] = json!(reads);
         out["operand_arms"] = json!(!rule["owner"].is_null() && shared_choice(&rule["expr"]));
-        out["expr"] = resolve(&rule["expr"], &bit)?;
+        resolve(&mut out["expr"], &bit)?;
         output.push(out);
     }
-    let mut data = data.clone();
-    data.as_object_mut().unwrap().remove("contexts");
-    data["rules"] = json!(output);
-    Ok(Some(data))
+    let mut data: Map<String, Value> = data
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(key, _)| !matches!(key.as_str(), "contexts" | "rules"))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    data.insert("rules".into(), Value::Array(output));
+    Ok(Some(Value::Object(data)))
 }
 
-/// The expression with each `context` and `scope` given its flag's `bit`.
-fn resolve(e: &Value, bit: &impl Fn(&Value) -> Result<u8, String>) -> Result<Value, String> {
-    let mut out = e.clone();
+/// Gives each `context` and `scope` in the expression its flag's `bit`.
+fn resolve(e: &mut Value, bit: &impl Fn(&Value) -> Result<u8, String>) -> Result<(), String> {
     if matches!(e["kind"].as_str(), Some("context" | "scope")) {
-        out["bit"] = json!(bit(e)?);
+        e["bit"] = json!(bit(e)?);
     }
-    if let Some(items) = e["items"].as_array() {
-        out["items"] = json!(
-            items
-                .iter()
-                .map(|i| resolve(i, bit))
-                .collect::<Result<Vec<_>, _>>()?
-        );
+    if let Some(items) = e.get_mut("items").and_then(Value::as_array_mut) {
+        for item in items {
+            resolve(item, bit)?;
+        }
     }
-    if let Some(inner) = e.get("inner") {
-        out["inner"] = resolve(inner, bit)?;
+    if let Some(inner) = e.get_mut("inner") {
+        resolve(inner, bit)?;
     }
-    Ok(out)
+    Ok(())
 }
 
 /// Nitrogen's shared context choice (`GrammarContextSyntax.SharedChoice`):
@@ -203,17 +204,15 @@ fn shared_choice(mut e: &Value) -> bool {
     contains_context(e) && arms[1..].iter().all(|a| material(a) == shape)
 }
 
-/// The expression with every scope replaced by its body.
-fn without_scopes(e: &Value) -> Value {
-    if e["kind"] == "scope" {
-        return without_scopes(&e["inner"]);
+/// Replaces every scope in the expression by its body.
+fn remove_scopes(e: &mut Value) {
+    while e["kind"] == "scope" {
+        *e = e["inner"].take();
     }
-    let mut out = e.clone();
-    if let Some(items) = e["items"].as_array() {
-        out["items"] = json!(items.iter().map(without_scopes).collect::<Vec<_>>());
+    if let Some(items) = e.get_mut("items").and_then(Value::as_array_mut) {
+        items.iter_mut().for_each(remove_scopes);
     }
-    if let Some(inner) = e.get("inner") {
-        out["inner"] = without_scopes(inner);
+    if let Some(inner) = e.get_mut("inner") {
+        remove_scopes(inner);
     }
-    out
 }

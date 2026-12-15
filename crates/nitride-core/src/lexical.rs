@@ -309,6 +309,8 @@ mod tests {
         assert_eq!(c.step(0), None);
         assert_eq!(context("", 100, 3).step(4), None);
         let mut c = context("", 100, 3);
+        // Inlined calls share a frame, so the base must be another one's.
+        c.stack_base = 0;
         c.stack_budget = 0;
         assert_eq!(c.enter(0), None);
     }
