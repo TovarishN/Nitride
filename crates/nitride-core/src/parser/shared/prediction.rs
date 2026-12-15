@@ -7,7 +7,7 @@ impl<'a, 'g> Parser<'a, 'g> {
         expr: &'g Expr<'g>,
         parts: &'g [Expr],
         lexical: bool,
-    ) -> Option<std::sync::Arc<dispatch::ChoicePlan>> {
+    ) -> Option<LocalArc<dispatch::ChoicePlan>> {
         if !self.optimize_recognition || !(2..=256).contains(&parts.len()) {
             return None;
         }
@@ -47,6 +47,7 @@ impl<'a, 'g> Parser<'a, 'g> {
             self.choice_cache_bytes = 0;
         }
         self.choice_cache_bytes += cost;
+        let plan = plan.map(LocalArc::new);
         self.choice_cache.insert(key, plan.clone());
         plan
     }

@@ -539,7 +539,7 @@ pub(super) fn publish<'g>(
         None => parser.index,
     };
     snapshot.tables = Some(parser.tables);
-    snapshot.dispatch = Some(parser.dispatch);
+    snapshot.dispatch = Some(std::sync::Arc::clone(&parser.dispatch));
     parser.reused_ranges.sort_unstable();
     let mut covered = 0_u64;
     let mut end = 0_u32;
