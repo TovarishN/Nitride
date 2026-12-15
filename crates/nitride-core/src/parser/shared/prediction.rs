@@ -68,7 +68,9 @@ impl<'a, 'g> Parser<'a, 'g> {
                 .map(|part| self.dispatch.alternative_lead(part, self.language))
                 .collect()
         };
-        dispatch::ChoicePlan::new(&starts, leads).map(std::sync::Arc::new)
+        self.dispatch
+            .choice_plan(&starts, leads)
+            .map(std::sync::Arc::new)
     }
     #[inline(always)]
     pub(super) fn tick_steps(&mut self, count: usize, depth: u32) -> Result<(), Diagnostic> {
