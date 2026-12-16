@@ -249,13 +249,7 @@ impl<'a, 'g> Parser<'a, 'g> {
         depth: u32,
     ) -> Result<Option<usize>, Diagnostic> {
         let mut furthest = peek.at;
-        let byte = peek.character.map_or(dispatch::Dispatch::LEXICAL, |c| {
-            if c.is_ascii() {
-                c as u8
-            } else {
-                dispatch::Dispatch::WIDE
-            }
-        });
+        let byte = dispatch::Dispatch::byte(peek.character);
         // Steps sort by first token: read each distinct one once.
         let mut first = (u16::MAX, None);
         for step in lead {
@@ -281,6 +275,72 @@ impl<'a, 'g> Parser<'a, 'g> {
             furthest = furthest.max(next);
         }
         Ok(Some(furthest))
+    }
+    /// The members of `fork` the input can begin, as `lead_rejects` would
+    /// decide each, reading every token once. Records the furthest position
+    /// at which a rejected member would fail.
+    pub(super) fn fork_accepts(
+        &mut self,
+        fork: &dispatch::Fork,
+        peek: &mut Peek,
+        depth: u32,
+    ) -> u64 {
+        let mut accepted = fork.open;
+        // Members that matched a first token but none of its second ones.
+        let mut stopped = [(0u64, 0usize); 8];
+        let mut stops = 0;
+        for first in &fork.firsts {
+            if first.all & !accepted == 0 {
+                continue;
+            }
+            let end = match self.token_end(first.token, peek.at, peek.character, depth) {
+                Ok(Some(end)) => end,
+                Ok(None) => continue,
+                // The alternative meets an error itself.
+                Err(_) => {
+                    accepted |= first.all;
+                    continue;
+                }
+            };
+            accepted |= first.alone;
+            if first.all & !accepted == 0 {
+                continue;
+            }
+            let Ok((next, character)) = self.after_token(end, peek) else {
+                accepted |= first.all;
+                continue;
+            };
+            let byte = dispatch::Dispatch::byte(character);
+            for second in fork.seconds(first) {
+                if second.members & !accepted == 0
+                    || (second.byte < dispatch::Dispatch::LEXICAL && second.byte != byte)
+                {
+                    continue;
+                }
+                if !matches!(
+                    self.token_end(second.token, next, character, depth),
+                    Ok(None)
+                ) {
+                    accepted |= second.members;
+                }
+            }
+            if first.all & !accepted != 0 {
+                match stopped.get_mut(stops) {
+                    Some(stop) => *stop = (first.all, next),
+                    None => accepted |= first.all,
+                }
+                stops += 1;
+            }
+        }
+        let rejected = fork.members() & !accepted;
+        if rejected != 0 {
+            let furthest = stopped
+                .iter()
+                .filter(|(members, _)| members & rejected != 0)
+                .fold(peek.at, |furthest, (_, next)| furthest.max(*next));
+            self.furthest = self.furthest.max(furthest);
+        }
+        accepted
     }
     /// Where terminal `id` ends when read at `at`, exactly as the alternative
     /// would read it. Reads are recorded as observations, cached or not.

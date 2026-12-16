@@ -187,9 +187,13 @@ pub(super) struct Routes {
     words: usize,
     bits: Box<[u64]>,
 }
+const ROWS: usize = 130;
+fn row(value: Option<char>) -> usize {
+    value.map_or(129, |c| if c.is_ascii() { c as usize } else { 128 })
+}
 impl Routes {
     fn get(&self, value: Option<char>) -> [u64; 4] {
-        let row = value.map_or(129, |c| if c.is_ascii() { c as usize } else { 128 });
+        let row = row(value);
         let mut words = [0u64; 4];
         words[..self.words].copy_from_slice(&self.bits[row * self.words..][..self.words]);
         words
@@ -200,7 +204,7 @@ impl Routes {
 }
 fn routes(starts: &[Start]) -> Routes {
     let words = starts.len().div_ceil(64).max(1);
-    let mut bits = vec![0u64; 130 * words].into_boxed_slice();
+    let mut bits = vec![0u64; ROWS * words].into_boxed_slice();
     for (index, start) in starts.iter().enumerate() {
         let (word, bit) = (index / 64, 1 << (index % 64));
         for byte in 0..128u8 {
@@ -237,6 +241,9 @@ pub(super) struct Infix<'g> {
 pub(super) struct PrattPlan<'g> {
     pub(super) prefixes: Box<[Prefix]>,
     prefix_routes: Routes,
+    /// Per first character, the routed prefixes' merged leads; built when a
+    /// parse first meets that character here.
+    forks: std::sync::OnceLock<Box<[ForkSlot]>>,
     pub(super) infixes: Box<[Infix<'g>]>,
     infix_routes: Routes,
     /// Ascending precedences with the infixes at or above each.
@@ -346,11 +353,29 @@ impl<'g> PrattPlan<'g> {
             .collect();
         Some(Self {
             prefix_routes: routes(&prefix_starts),
+            forks: std::sync::OnceLock::new(),
             prefixes,
             infix_routes: routes(&infix_starts),
             infixes,
             floors,
         })
+    }
+    /// The merged leads of the prefixes routed on `value`, or `None` when
+    /// there are more than one mask holds, or fewer than two.
+    #[inline]
+    pub(super) fn fork(&self, value: Option<char>, dispatch: &Dispatch<'g>) -> Option<&Fork> {
+        self.forks
+            .get_or_init(|| (0..ROWS).map(|_| ForkSlot::new()).collect())[row(value)]
+        .get_or_init(|| {
+            Fork::new(
+                self.prefix_candidates(value)
+                    .map(|index| (index as u8, dispatch.lead(self.prefixes[index].id))),
+                value,
+                dispatch,
+            )
+            .map(Box::new)
+        })
+        .as_deref()
     }
     pub(super) fn prefix_candidates(&self, value: Option<char>) -> ChoiceCandidates {
         ChoiceCandidates {
@@ -380,6 +405,110 @@ impl<'g> PrattPlan<'g> {
         self.floors
             .last()
             .is_some_and(|(floor, _)| *floor >= minimum)
+    }
+}
+
+type ForkSlot = std::sync::OnceLock<Option<Box<Fork>>>;
+/// The leads of the alternatives routed on one first character, merged so
+/// that each distinct token is read once for all of them.
+pub(super) struct Fork {
+    /// Plan indexes in grammar order; masks number them by their place here.
+    members: Box<[u8]>,
+    /// Members without a lead, which nothing here can reject.
+    pub(super) open: u64,
+    pub(super) firsts: Box<[First]>,
+    seconds: Box<[Second]>,
+}
+pub(super) struct First {
+    pub(super) token: u16,
+    /// Members that this token alone admits.
+    pub(super) alone: u64,
+    /// Every member that may begin with it.
+    pub(super) all: u64,
+    seconds: [u32; 2],
+}
+pub(super) struct Second {
+    /// As `Dispatch::first_byte`.
+    pub(super) byte: u8,
+    pub(super) token: u16,
+    pub(super) members: u64,
+}
+impl Fork {
+    fn new<'a>(
+        leads: impl Iterator<Item = (u8, Option<&'a [Step]>)>,
+        value: Option<char>,
+        dispatch: &Dispatch<'_>,
+    ) -> Option<Self> {
+        let mut members = Vec::new();
+        let mut open = 0;
+        let mut steps = Vec::new();
+        for (index, lead) in leads {
+            let member = 1u64.checked_shl(members.len() as u32)?;
+            members.push(index);
+            match lead {
+                None => open |= member,
+                Some(lead) => steps.extend(
+                    lead.iter()
+                        .filter(|step| dispatch.terminal_may_begin(step.first, value))
+                        .map(|step| (step.first, step.second(), member)),
+                ),
+            }
+        }
+        if members.len() < 2 {
+            return None;
+        }
+        steps.sort_unstable();
+        let mut firsts: Vec<First> = Vec::new();
+        let mut seconds: Vec<Second> = Vec::new();
+        for (token, second, member) in steps {
+            if firsts.last().is_none_or(|first| first.token != token) {
+                firsts.push(First {
+                    token,
+                    alone: 0,
+                    all: 0,
+                    seconds: [seconds.len() as u32; 2],
+                });
+            }
+            let first = firsts.last_mut()?;
+            first.all |= member;
+            let Some(second) = second else {
+                first.alone |= member;
+                continue;
+            };
+            let known = &mut seconds[first.seconds[0] as usize..];
+            match known.last_mut().filter(|known| known.token == second) {
+                Some(known) => known.members |= member,
+                None => seconds.push(Second {
+                    byte: dispatch.first_byte(second),
+                    token: second,
+                    members: member,
+                }),
+            }
+            first.seconds[1] = seconds.len() as u32;
+        }
+        Some(Self {
+            members: members.into(),
+            open,
+            firsts: firsts.into(),
+            seconds: seconds.into(),
+        })
+    }
+    pub(super) fn seconds(&self, first: &First) -> &[Second] {
+        &self.seconds[first.seconds[0] as usize..first.seconds[1] as usize]
+    }
+    /// All members.
+    pub(super) fn members(&self) -> u64 {
+        u64::MAX >> (64 - self.members.len())
+    }
+    /// The plan indexes of a member mask, in grammar order.
+    pub(super) fn indexes(&self, mut mask: u64) -> impl Iterator<Item = usize> {
+        std::iter::from_fn(move || {
+            (mask != 0).then(|| {
+                let member = mask.trailing_zeros();
+                mask &= mask - 1;
+                usize::from(self.members[member as usize])
+            })
+        })
     }
 }
 
@@ -693,8 +822,25 @@ impl<'g> Dispatch<'g> {
             .collect();
         ChoicePlan::new(starts, &routed, leads)
     }
+    /// Whether terminal `id` can start with `value`.
+    fn terminal_may_begin(&self, id: u16, value: Option<char>) -> bool {
+        match self.terminal(id) {
+            Terminal::Literal(text) => text.chars().next().is_none_or(|c| match value {
+                // One row holds every character beyond ASCII.
+                Some(value) if !value.is_ascii() => !c.is_ascii(),
+                value => Some(c) == value,
+            }),
+            Terminal::Lexical(rule) => self.start(rule).allows(value),
+        }
+    }
     pub(super) const LEXICAL: u8 = 0x80;
     pub(super) const WIDE: u8 = 0x81;
+    /// What a literal's first byte must be to match at `character`.
+    pub(super) fn byte(character: Option<char>) -> u8 {
+        character.map_or(Self::LEXICAL, |c| {
+            if c.is_ascii() { c as u8 } else { Self::WIDE }
+        })
+    }
     /// A literal's ASCII first byte, `WIDE` for other literals, `LEXICAL`.
     pub(super) fn first_byte(&self, id: u16) -> u8 {
         self.first_bytes[id as usize]
