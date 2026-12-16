@@ -77,7 +77,7 @@ pub struct Registry {
 impl Default for Registry {
     /// No languages, and none built in.
     fn default() -> Self {
-        Self::new(nitride_core::csharp::NATIVES, None, None)
+        Self::new(nitride_core::natives::Natives::NONE, None, None)
     }
 }
 

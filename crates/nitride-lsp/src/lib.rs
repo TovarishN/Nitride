@@ -47,7 +47,7 @@ impl Default for ServeOptions {
     fn default() -> Self {
         Self {
             debounce: Duration::from_millis(150),
-            natives: nitride_core::csharp::NATIVES,
+            natives: nitride_core::natives::Natives::NONE,
             builtins: None,
         }
     }

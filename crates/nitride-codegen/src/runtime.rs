@@ -18,7 +18,7 @@ pub struct LoadedLanguage {
 impl LoadedLanguage {
     /// Validates and lowers prepared language JSON (as `generate` does).
     pub fn load(prepared_json: &str) -> Result<LoadedLanguage, String> {
-        Self::load_in(prepared_json, &nitride_core::csharp::NATIVES)
+        Self::load_in(prepared_json, &nitride_core::natives::Natives::NONE)
     }
 
     /// `load`, with the host functions of `natives`.

@@ -1,6 +1,50 @@
-//! A `csharpN` trivia policy parses C# preprocessed text: directives and
-//! inactive sections are trivia, and trees show the authored text.
+//! A program's own preprocessing: directives and inactive sections are trivia,
+//! and trees show the authored text.
+use nitride_core::natives::Preprocessor;
+use nitride_core::preprocess::{CATEGORY, Preprocessed};
 use nitride_core::*;
+
+/// `#if NAME`, `#if !NAME`, `#else` and `#endif`, not nested; other `#` lines
+/// are ignored.
+static SECTIONS: Preprocessor = Preprocessor {
+    name: "sections",
+    path: "SECTIONS",
+    run: |source, symbols| {
+        let mut out = Preprocessed::default();
+        let mut masked = String::new();
+        let mut active = true;
+        let mut open = false;
+        for line in source.split_inclusive('\n') {
+            let mut words = line.split_whitespace();
+            match words.next() {
+                Some("#if") => {
+                    let name = words.next().unwrap_or_default();
+                    active = match name.strip_prefix('!') {
+                        Some(name) => !symbols.contains(&name),
+                        None => symbols.contains(&name),
+                    };
+                    open = true;
+                }
+                Some("#else") => active = !active,
+                Some("#endif") => (active, open) = (true, false),
+                Some(word) if word.starts_with('#') => {}
+                _ if active => {
+                    masked += line;
+                    continue;
+                }
+                _ => {}
+            }
+            masked.extend(line.bytes().map(|b| if b == b'\n' { '\n' } else { ' ' }));
+        }
+        if open {
+            let end = source.len() as u32;
+            let error = Diagnostic::new(CATEGORY, [end, end], "Expected #endif.");
+            out.diagnostics.push(error);
+        }
+        out.masked = (masked != source).then_some(masked);
+        out
+    },
+};
 
 /// `Program = Item*; Item = Name ";"; token Name = ['a'..'z']+;`
 fn language() -> &'static Language<'static> {
@@ -19,7 +63,7 @@ fn language() -> &'static Language<'static> {
         operand_arms: false,
     };
     Box::leak(Box::new(Language {
-        trivia: TriviaPolicy::Preprocessed(&csharp::CSHARP15),
+        trivia: TriviaPolicy::Preprocessed(&SECTIONS),
         profile: Profile::SyntaxOnly,
         start: 0,
         source_hash: "preprocessing",

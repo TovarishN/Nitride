@@ -164,10 +164,10 @@ source of ideas and optional comparisons; compatibility is a nice-to-have, not
 a roadmap goal or completeness requirement. Existing reference fixtures remain
 useful regression evidence without defining which features Nitride must adopt.
 
-The C# profiles (CSharp1–CSharp15, vendored from CSNitrogen) and the pinned
-CSharp4 benchmark snapshot remain syntax-only. Reproducing DateCalc or arbitrary C# semantic helpers
-is not a target. Modern C# semantics, embedded targets and no_std are outside the
-current scope. Distributed native binaries omit the component runtime;
+The C# parser, its tests and its benchmarks live in [CSNitride](https://github.com/TovarishN/CSNitride),
+which supplies C#'s scans and preprocessing to this engine. C# results recorded
+here were measured before that move. Reproducing DateCalc or arbitrary C# semantic
+helpers is not a target; embedded targets and no_std are outside the current scope. Distributed native binaries omit the component runtime;
 process-only Calendar is the native deployment example.
 
 Direct snapshot projection is the first measured step for syntax-only workspace

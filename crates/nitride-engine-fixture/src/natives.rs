@@ -37,14 +37,23 @@ pub fn find_arrow(text: &dyn Text, start: usize) -> Option<usize> {
 /// The `}` that closes an interpolation hole whose code starts at `start`:
 /// the first one outside nested brackets and plain strings.
 pub fn find_hole_end(source: &str, start: usize) -> Option<usize> {
+    find_end(source, start, b"}")
+}
+
+/// As [`find_hole_end`], or the `:` before the hole's format.
+pub fn find_formatted_hole_end(source: &str, start: usize) -> Option<usize> {
+    find_end(source, start, b":}")
+}
+
+fn find_end(source: &str, start: usize, ends: &[u8]) -> Option<usize> {
     let mut depth = 0usize;
     let mut quoted = false;
     for (at, byte) in source.as_bytes().iter().enumerate().skip(start) {
         match byte {
             b'"' => quoted = !quoted,
             _ if quoted => {}
+            _ if depth == 0 && ends.contains(byte) => return Some(at),
             b'(' | b'[' | b'{' => depth += 1,
-            b'}' if depth == 0 => return Some(at),
             b')' | b']' | b'}' => depth = depth.checked_sub(1)?,
             _ => {}
         }
@@ -117,10 +126,17 @@ pub const NATIVES: Natives = Natives {
         path: "nitride_engine_fixture::natives::find_arrow",
         find: find_arrow,
     }],
-    boundaries: &[NativeBoundary {
-        name: "Engine.Fixture.FindHoleEnd",
-        path: "nitride_engine_fixture::natives::find_hole_end",
-        find: find_hole_end,
-    }],
+    boundaries: &[
+        NativeBoundary {
+            name: "Engine.Fixture.FindHoleEnd",
+            path: "nitride_engine_fixture::natives::find_hole_end",
+            find: find_hole_end,
+        },
+        NativeBoundary {
+            name: "Lexical.Fixture.FindHoleEnd",
+            path: "nitride_engine_fixture::natives::find_formatted_hole_end",
+            find: find_formatted_hole_end,
+        },
+    ],
     trivia: &[&ENGINE],
 };

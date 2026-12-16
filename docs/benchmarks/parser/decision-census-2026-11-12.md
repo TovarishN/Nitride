@@ -3,7 +3,7 @@
 Milestone 0 of the [fast strict path design](../../superpowers/specs/2026-11-12-fast-strict-path-design.md):
 how many grammar decisions could a table-driven engine settle from lookahead
 alone? Measured on one Apple M4 Pro with `nitride-profile --census`
-(the `census` feature) and [`scripts/parser_census.py`](../../../scripts/parser_census.py).
+(the `census` feature) and `scripts/parser_census.py`, now in [CSNitride](https://github.com/TovarishN/CSNitride).
 
 **Verdict: no-go under the planned thresholds.** Failed attempts that consume
 input run at about four times the planned limit (G3 fails clearly), and syntax

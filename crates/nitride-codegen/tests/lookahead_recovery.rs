@@ -1,5 +1,5 @@
 //! Recovery repairs through a positive lookahead that checks the whole
-//! construct ahead, as CSNitrogen's C# 12+ class bodies do. One damaged
+//! construct ahead, as CSNitride's C# 12+ class bodies do. One damaged
 //! member must not make its class unenterable, cascade through the rest of
 //! the file or drop later declarations.
 use nitride_codegen::LoadedLanguage;

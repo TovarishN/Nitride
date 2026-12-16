@@ -154,7 +154,7 @@ pub fn read_language(
     source: &Source,
     exists: &dyn Fn(&Path) -> bool,
 ) -> Result<ProjectLanguage, Vec<PrepareError>> {
-    read_language_in(source, exists, &nitride_core::csharp::NATIVES)
+    read_language_in(source, exists, &nitride_core::natives::Natives::NONE)
 }
 
 /// `read_language`, with the trivia policies of `natives`.
@@ -348,7 +348,7 @@ pub fn read_workspace(
     read: &dyn Fn(&Path) -> Option<String>,
     exists: &dyn Fn(&Path) -> bool,
 ) -> ProjectWorkspace {
-    read_workspace_in(source, read, exists, &nitride_core::csharp::NATIVES)
+    read_workspace_in(source, read, exists, &nitride_core::natives::Natives::NONE)
 }
 
 /// `read_workspace`, with the trivia policies of `natives`.

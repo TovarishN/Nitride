@@ -152,8 +152,8 @@ mod tests {
             .clone();
         let mut job = job(ticket);
         job.registry = registry;
-        job.path = "sample.csharp4".into();
-        job.text = Some("class Current {}".into());
+        job.path = "sample.xml".into();
+        job.text = Some("<current/>".into());
         job
     }
 
@@ -175,7 +175,10 @@ mod tests {
         let (release, gate) = mpsc::channel();
         let gate = std::sync::Mutex::new(gate);
         let mut obsolete = served_job(1);
-        obsolete.text = Some("class Obsolete { int field; }\n".repeat(10_000));
+        obsolete.text = Some(format!(
+            "<r>{}</r>",
+            "<obsolete>field</obsolete>\n".repeat(10_000)
+        ));
         let flag = obsolete.cancelled.clone();
         let observed_flag = flag.clone();
         let calls = AtomicUsize::new(0);
@@ -208,7 +211,7 @@ mod tests {
         assert!(worker.submit(served_job(2)));
         match completion(&receive).outcome {
             Outcome::Analyzed(Some(analysis)) => {
-                assert_eq!(analysis.lines.text(), "class Current {}");
+                assert_eq!(analysis.lines.text(), "<current/>");
                 assert!(analysis.problems.is_empty());
             }
             _ => panic!("latest job must succeed after cancellation"),

@@ -20,7 +20,7 @@ impl std::error::Error for BuildError {}
 /// `extern crate nitride as nitride_core;` at its crate root, then include this
 /// output in a module. See the standalone calculator and embedding guide.
 pub fn compile_project(project: impl AsRef<Path>, output: &str) -> Result<PathBuf, BuildError> {
-    compile_project_in(project, output, &nitride_core::csharp::NATIVES)
+    compile_project_in(project, output, &nitride_core::natives::Natives::NONE)
 }
 
 /// [`compile_project`] for a grammar that names host scans, boundaries or a

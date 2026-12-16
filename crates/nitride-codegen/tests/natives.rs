@@ -180,3 +180,21 @@ fn loaded_and_generated_languages_build_the_same_tree() {
         assert_eq!(read.diagnostics().is_empty(), source == sample);
     }
 }
+
+/// Every Pratt point is memoized, including points whose candidates begin
+/// differently: alternatives that share a prefix of such points (members that
+/// begin with a type name) re-parse it from the memo.
+#[test]
+fn every_pratt_point_is_memoized() {
+    let generated = generate_in(&prepare(&FIXTURE).unwrap(), &FIXTURE).unwrap();
+    assert!(generated.contains("memoize:true"));
+    assert!(!generated.contains("memoize:false"));
+}
+
+#[test]
+fn loaded_and_generated_tables_are_equal() {
+    assert_eq!(
+        format!("{:?}", loaded().language()),
+        format!("{:?}", nitride_engine_fixture::engine::LANGUAGE)
+    );
+}

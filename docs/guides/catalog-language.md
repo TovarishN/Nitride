@@ -131,7 +131,7 @@ table, so lowering keeps source order: `Core.Scalar` (always, since grammars
 type number literals with it), then `Core.Text` if mentioned, then declared
 types in order. Every existing catalog already has this order and has a single
 module. A project without a catalog is a syntax-only profile. Such projects
-(`grammar`, `xml`, `csharp4`, `composition`) need no catalog file, and their
+(`grammar`, `xml`, `composition`) need no catalog file, and their
 manifests list no `catalogs`. Merging several modules is in "Using other
 catalogs".
 

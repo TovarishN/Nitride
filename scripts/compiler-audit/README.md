@@ -8,8 +8,8 @@ node scripts/compiler-audit/run.mjs
 node scripts/compiler-audit/summarize.mjs # Windows x86-64 report and flag verification.
 ```
 
-This standalone Cargo workspace generates the real CSharp4 parser from its
-project manifest, links only the parser and JSON reporting dependencies, and
+This standalone Cargo workspace takes the compiled Engine test language from
+`crates/nitride-engine-fixture`, links only the parser and JSON reporting dependencies, and
 uses the ordinary allocator. It does not load the CLI's WebAssembly runtime.
 Its release profile matches the parser-relevant workspace settings: level 3
 (Cargo's release default), full LTO, one codegen unit, and aborting panics.
@@ -58,29 +58,10 @@ Native CPU builds may require instruction sets absent from other machines.
 The audit does not change production compilation defaults. PGO data is specific
 to the source, compiler and training workloads; regenerate it after changes.
 
-## ASCII run experiment
-
-`scanner-runs.mjs` compares the frozen portable audit executable with scalar
-and SIMD candidates built into separate directories:
-
-```powershell
-cargo build --offline --release --manifest-path scripts/compiler-audit/Cargo.toml --target x86_64-pc-windows-msvc --target-dir target/scanner-default
-cargo build --offline --release --manifest-path scripts/compiler-audit/Cargo.toml --target x86_64-pc-windows-msvc --features nitride-core/ascii-runs --target-dir target/scanner-scalar
-cargo build --offline --release --manifest-path scripts/compiler-audit/Cargo.toml --target x86_64-pc-windows-msvc --features nitride-core/simd-ascii-runs --target-dir target/scanner-simd
-python3 scripts/compiler-audit/pin-windows.py
-node scripts/compiler-audit/summarize-scanner-runs.mjs
-```
-
-The Python launcher pins only itself and its child benchmark processes to CPU 0.
-Run after compilation/tests finish. The baseline executable must still match
-the original audit's recorded hash. `NITRIDE_SCANNER_REPORT` overrides the
-output path, which otherwise is `target/reports/ascii-scanner-runs.json`. Preserve each
-completed report before rerunning. Both summarizers use the same report override
-as their runner and write Markdown beside the JSON report.
+## ASCII runs
 
 Generated lexical scanners always batch proven repeated one-byte ASCII traces,
-so `nitride-core/ascii-runs` no longer changes anything and the default and scalar
-builds above are the same. The optional
+so `nitride-core/ascii-runs` no longer changes anything. The optional
 `nitride-core/simd-ascii-runs` Cargo feature includes scalar batching and adds
 runtime AVX2 detection on x86-64; unsupported CPUs and other
 architectures keep scalar scanning. It does not require a native CPU build or
@@ -111,28 +92,6 @@ training profile, and the 1 MiB string case. It does not add NEON code.
 `NITRIDE_AUDIT_REUSE_PROFILE=1` reuses the existing base training profile only;
 use it solely when the source, toolchain and training inputs are unchanged.
 
-Build the .NET harnesses before timing. The binary-reference harness reuses
-`tools/Nitride.Reference/bin/Release/net10.0/` and records the runtime/reference
-identities and DLL hashes. If those files are absent, first build
-`tools/Nitride.Reference` against the intended Nitrogen checkout. Its generated
-CSharp4 grammar must match the grammar being compared. The assessment records
-the exact identities used here; checkout HEAD alone does not identify a DLL.
-
-```sh
-dotnet build -c Release docs/stage30-harness/rcmp \
-  -p:UseArtifactsOutput=true -p:ArtifactsPath="$PWD/target/reassessment/dotnet" \
-  -p:UseSharedCompilation=false -p:NuGetAudit=false
-dotnet build -c Release scripts/compiler-audit/ncmp-binaries.csproj \
-  -p:UseArtifactsOutput=true -p:ArtifactsPath="$PWD/target/reassessment/dotnet" \
-  -p:UseSharedCompilation=false -p:NuGetAudit=false
-python3 scripts/compiler-audit/compare-dotnet.py target/reports/compiler-optimization-macos.json
-```
-
-Run the comparison after the native audit and all builds finish. It verifies
-source hashes, measures five fresh .NET first parses and one warm process
-(two warmups/five timed parses), and writes `target/reports/compiler-comparison-macos.json`.
-With no input argument, the comparison reads the frozen macOS audit under
-`docs/benchmarks/compiler/`; pass the generated path as above for a fresh audit.
-Nitrogen language construction and process launch remain outside timing.
-Damaged Nitrogen parses stop early and must not be ranked against whole-file
-recovery. This run does not update memory or incremental-edit measurements.
+The C# builds of this audit, with the Nitrogen and Roslyn comparisons, moved to
+[CSNitride](https://github.com/TovarishN/CSNitride). The scripts that wrote the
+archived C# and scanner reports are in this repository's history before that move.

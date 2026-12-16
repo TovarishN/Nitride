@@ -81,7 +81,7 @@ process and component contracts.
 
 Incremental syntax does not imply incremental semantics. Binding, structural
 checks, navigation indexes and hints currently recompute across the document.
-Syntax-only CSharp4 and XML do not gain a type system from their parser coverage.
+Syntax-only languages such as XML do not gain a type system from their parser coverage.
 
 ## Editor analysis
 

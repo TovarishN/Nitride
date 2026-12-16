@@ -1,7 +1,0 @@
-syntax module CSharp.IndexFromEnd
-{
- extend syntax CSharp.Expressions.Expression
- {
-  | IndexFromEndExpression = Operator:CSharp.Expressions.BitXorOp Value:CSharp.Expressions.Expression precedence 170
- }
-}

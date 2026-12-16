@@ -27,26 +27,21 @@ fn shape(tree: &SyntaxTree<'static>, root: u32) -> Vec<(u16, [u32; 2], &'static 
 }
 
 #[test]
-fn csharp_missing_semicolon_preserves_next_method() {
-    let language = &nitride_cli::csharp4::LANGUAGE;
-    let valid = "class C { int A() { return 1; } int B() { return 2; } }";
-    let damaged = "class C { int A() { return 1 } int B() { return 2; } }";
+fn missing_semicolon_preserves_next_method() {
+    let language = &nitride_cli::engine::LANGUAGE;
+    let valid = "type C { int A() { return 1; } int B() { return 2; } }";
+    let damaged = "type C { int A() { return 1 } int B() { return 2; } }";
     let strict = parse(language, valid, Limits::default()).unwrap();
     let parsed = recover(language, damaged);
     let return_type = parsed
         .tree
         .nodes
         .iter()
-        .find(|n| {
-            language.rules[n.rule as usize]
-                .name
-                .ends_with(".BuiltinTypeName")
-                && n.span[0] == 10
-        })
+        .find(|n| language.rules[n.rule as usize].name.ends_with(".TypeName") && n.span[0] == 9)
         .unwrap();
     assert_eq!(
         return_type.span,
-        [10, 13],
+        [9, 12],
         "a failed postfix probe must roll back trailing trivia"
     );
     assert_eq!(
@@ -64,7 +59,7 @@ fn csharp_missing_semicolon_preserves_next_method() {
             .find(|(_, n)| {
                 language.rules[n.rule as usize]
                     .name
-                    .ends_with(".MethodDeclaration")
+                    .ends_with(".PlainMethod")
                     && tree.source[n.span[0] as usize..n.span[1] as usize].starts_with("int B")
             })
             .map(|(id, _)| id as u32)
@@ -98,30 +93,22 @@ fn missing_operand_keeps_later_typed_statements() {
 }
 
 #[test]
-fn valid_csharp_recovery_keeps_every_strict_node() {
-    let cases: serde_json::Value =
-        serde_json::from_str(include_str!("../../../fixtures/csharp4-reference.json")).unwrap();
-    for case in cases
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|c| c["observation"]["ok"] == true)
-    {
-        let source = case["source"].as_str().unwrap();
-        let strict = parse(&nitride_cli::csharp4::LANGUAGE, source, Limits::default()).unwrap();
-        let parsed = recover(&nitride_cli::csharp4::LANGUAGE, source);
+fn valid_recovery_keeps_every_strict_node() {
+    for index in 0..200 {
+        let source = &nitride_engine_fixture::programs::program(index);
+        let strict = parse(&nitride_cli::engine::LANGUAGE, source, Limits::default()).unwrap();
+        let parsed = recover(&nitride_cli::engine::LANGUAGE, source);
         assert!(
             parsed.diagnostics.is_empty(),
             "{}: {:?}",
-            case["name"],
+            source,
             parsed.diagnostics
         );
         assert!(parsed.tree.recovery().is_none());
         assert_eq!(
             shape(&strict, strict.root),
             shape(&parsed.tree, parsed.tree.root),
-            "{}",
-            case["name"]
+            "{source}"
         );
     }
 }
@@ -332,8 +319,8 @@ fn recovery_profiler_counts_metadata_and_never_executes() {
 
 #[test]
 fn truncated_file_keeps_completed_members_when_local_cost_is_exhausted() {
-    let language = &nitride_cli::csharp4::LANGUAGE;
-    let source = "class C { int A() { return 1; } int B() { return 2;";
+    let language = &nitride_cli::engine::LANGUAGE;
+    let source = "type C { int A() { return 1; } int B() { return 2;";
     let parsed = parse_recovering(
         language,
         source,
@@ -351,7 +338,7 @@ fn truncated_file_keeps_completed_members_when_local_cost_is_exhausted() {
             .iter()
             .any(|n| language.rules[n.rule as usize]
                 .name
-                .ends_with(".MethodDeclaration")
+                .ends_with(".PlainMethod")
                 && &source[n.span[0] as usize..n.span[1] as usize] == "int A() { return 1; }"),
         "{:?}",
         parsed.diagnostics
@@ -361,15 +348,15 @@ fn truncated_file_keeps_completed_members_when_local_cost_is_exhausted() {
 #[test]
 #[ignore = "release-mode recovery work scaling"]
 fn recovery_work_stays_linear_on_large_files_with_dense_errors() {
-    let language = &nitride_cli::csharp4::LANGUAGE;
+    let language = &nitride_cli::engine::LANGUAGE;
     let build = |bytes: usize| {
         let mut source = String::new();
         let mut index = 0;
         while source.len() < bytes {
             source.push_str(if index % 17 == 0 {
-                "class C { int M() { return 1 } }\n"
+                "type C { int M() { return 1 } }\n"
             } else {
-                "class C { int M() { return 1; } }\n"
+                "type C { int M() { return 1; } }\n"
             });
             index += 1;
         }
@@ -408,8 +395,8 @@ fn failed_source_check_propagates_unknown_and_retains_independent_values() {
 
 #[test]
 fn missing_condition_closer_does_not_reinterpret_earlier_declarations() {
-    let source = "class C { static int Main() { var v = new { Foo = \"Bar\" }; if (v.Foo != \"Bar\" return 1; return 0; } }";
-    let parsed = recover(&nitride_cli::csharp4::LANGUAGE, source);
+    let source = "type C { int Main() { var v = new Box(\"Bar\"); if (v.Foo != \"Bar\" return 1; return 0; } }";
+    let parsed = recover(&nitride_cli::engine::LANGUAGE, source);
     assert_eq!(parsed.diagnostics.len(), 1, "{:?}", parsed.diagnostics);
     assert_eq!(parsed.stats.fallback_count, 0);
     assert_eq!(
@@ -475,19 +462,28 @@ fn missing_template_names_do_not_create_bindings() {
 
 #[test]
 fn truncated_query_keeps_every_completed_earlier_member_and_statement() {
-    let case: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/recovery/truncated-query.json"
-    ))
-    .unwrap();
-    let language = &nitride_cli::csharp4::LANGUAGE;
-    let original = case["original"].as_str().unwrap();
-    let source = case["damaged"].as_str().unwrap();
+    let language = &nitride_cli::engine::LANGUAGE;
+    let query = "e = from i in items where i != 0 select f(i);\n";
+    let original = &format!(
+        "type Earlier {{ int Id {{ get; }} int F(int a) {{ return a; }} }}\ntype C {{ void M() {{ int[] items = new List(0, 1);\n{} }} }}\n",
+        query.repeat(30)
+    );
+    let cut = original.rfind("i != 0").unwrap() + 1;
+    let source = &original[..cut];
     let before = parse(language, original, Limits::default()).unwrap();
     let after = recover(language, source);
     for (id, n) in before.nodes.iter().enumerate().filter(|(_, n)| {
         let name = language.rules[n.rule as usize].name;
         n.span[1] as usize <= source.len()
-            && (name.ends_with(".MemberDeclaration") || name.ends_with(".StandardStatement"))
+            && [
+                ".Type",
+                ".Property",
+                ".PlainMethod",
+                ".Local",
+                ".ExprStatement",
+            ]
+            .iter()
+            .any(|rule| name.ends_with(rule))
     }) {
         let found = after
             .tree
@@ -511,8 +507,8 @@ fn truncated_query_keeps_every_completed_earlier_member_and_statement() {
 
 #[test]
 fn broken_optional_else_reopens_its_strict_prefix() {
-    let source = "namespace N { class C { int F(int x) { if (x > 0) { return 1; } else { for (int i = 0; i < x; i++) { x += i; } return x } } int G() { return 2; } } }";
-    let parsed = recover(&nitride_cli::csharp4::LANGUAGE, source);
+    let source = "type N { type C { int F(int x) { if (x > 0) { return 1; } else { while (x < 9) { x = x + i; } return x } } int G() { return 2; } } }";
+    let parsed = recover(&nitride_cli::engine::LANGUAGE, source);
     assert_eq!(
         parsed.tree.recovery().unwrap().repairs,
         vec![Repair::Missing {
@@ -530,11 +526,11 @@ fn deep_damage_on_a_small_thread_retains_every_byte() {
         .stack_size(512 * 1024)
         .spawn(|| {
             let source = format!(
-                "class C {{ void M() {{ {}return 1{} }} }}",
+                "type C {{ void M() {{ {}return 1{} }} }}",
                 "{".repeat(1000),
                 "}".repeat(1000)
             );
-            let parsed = recover(&nitride_cli::csharp4::LANGUAGE, &source);
+            let parsed = recover(&nitride_cli::engine::LANGUAGE, &source);
             assert!(!parsed.diagnostics.is_empty());
             let mut at = 0;
             for part in &parsed.tree.recovery().unwrap().coverage {
@@ -556,12 +552,12 @@ fn deep_damage_on_a_small_thread_retains_every_byte() {
 #[test]
 fn junk_between_nested_closers_preserves_the_inner_statement() {
     let source = format!(
-        "class C {{ void M() {{ {}M(); {}@ {} }} }}",
-        "{ ".repeat(64),
-        "} ".repeat(48),
-        "} ".repeat(16)
+        "type C {{ void M() {{ {}M(); {}@ {} }} }}",
+        "{ ".repeat(24),
+        "} ".repeat(18),
+        "} ".repeat(6)
     );
-    let parsed = recover(&nitride_cli::csharp4::LANGUAGE, &source);
+    let parsed = recover(&nitride_cli::engine::LANGUAGE, &source);
     assert_eq!(parsed.stats.fallback_count, 0, "{:?}", parsed.diagnostics);
     assert_eq!(
         parsed.tree.recovery().unwrap().repairs,
@@ -611,14 +607,20 @@ fn unresolved_call_reports_only_the_primary_binding_error() {
 fn frozen_reviewed_errors_are_local_complete_and_deterministic() {
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../../fixtures/recovery/adversarial.json")).unwrap();
-    for case in manifest["variants"]
+    let engine = "type C { int A() { return 1 } int B() { return 2; } }";
+    for (profile, source) in manifest["variants"]
         .as_array()
         .unwrap()
         .iter()
         .filter(|c| c["group"] == "reviewed")
+        .map(|c| {
+            (
+                c["baseline"].as_str().unwrap(),
+                c["source"].as_str().unwrap(),
+            )
+        })
+        .chain([("engine", engine)])
     {
-        let profile = case["baseline"].as_str().unwrap();
-        let source = case["source"].as_str().unwrap();
         let language = nitride_cli::recovery_language(profile).unwrap();
         let mut first = nitride_cli::recovery_observe(language, source);
         let mut second = nitride_cli::recovery_observe(language, source);

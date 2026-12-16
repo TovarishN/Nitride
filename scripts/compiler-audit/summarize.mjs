@@ -15,7 +15,7 @@ for (const [name, variant] of Object.entries(report.variants)) {
   const fingerprint = fs.readdirSync(fingerprintDir).map(f => path.join(fingerprintDir, f, 'bin-nitride-compiler-audit.json')).find(p => fs.existsSync(p));
   variant.actual_rustflags = JSON.parse(fs.readFileSync(fingerprint)).rustflags;
 }
-report.harness_sources = Object.fromEntries(['Cargo.toml', 'Cargo.lock', 'build.rs', 'src/main.rs'].map(f => [f, sha(path.join('scripts/compiler-audit', f))]));
+report.harness_sources = Object.fromEntries(['Cargo.toml', 'Cargo.lock', 'src/main.rs'].map(f => [f, sha(path.join('scripts/compiler-audit', f))]));
 report.training = { bytes_target: 64 << 10, patterns: ['valid', 'one', 'junk', 'dense'],
   profile: 'Portable instrumentation profile shared by both PGO builds; includes untimed export and fingerprint validation.',
   profile_sha256: sha('target/compiler-audit/training.profdata') };
@@ -30,7 +30,7 @@ const md = `# Rust compiler optimization audit
 
 Measured ${report.date.slice(0,10)} on ${report.cpu}, Windows x86-64, ${report.toolchain.split('\n')[0]}. Source revision: \`${report.revision}\`.
 
-PGO reduces parse-phase time by ${Math.min(...reductions).toFixed(1)}–${Math.max(...reductions).toFixed(1)}% across the eight primary CSharp4 cases. Native CPU targeting ranges from ${Math.abs(Math.min(...native)).toFixed(1)}% slower to ${Math.max(...native).toFixed(1)}% faster; it has no consistent advantage. Combining native targeting with PGO provides no consistent extra improvement. The PGO harness executable is ${pgoGrowth.toFixed(1)}% larger (${report.variants.portable.binary_bytes.toLocaleString('en-US')} → ${report.variants.pgo.binary_bytes.toLocaleString('en-US')} bytes; these are harness binaries, not shipping CLI sizes).
+PGO reduces parse-phase time by ${Math.min(...reductions).toFixed(1)}–${Math.max(...reductions).toFixed(1)}% across the eight primary cases. Native CPU targeting ranges from ${Math.abs(Math.min(...native)).toFixed(1)}% slower to ${Math.max(...native).toFixed(1)}% faster; it has no consistent advantage. Combining native targeting with PGO provides no consistent extra improvement. The PGO harness executable is ${pgoGrowth.toFixed(1)}% larger (${report.variants.portable.binary_bytes.toLocaleString('en-US')} → ${report.variants.pgo.binary_bytes.toLocaleString('en-US')} bytes; these are harness binaries, not shipping CLI sizes).
 
 ## Parse-phase medians
 

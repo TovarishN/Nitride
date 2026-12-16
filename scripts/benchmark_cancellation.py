@@ -11,8 +11,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from benchmark_checkpoint import ROOT, command, sha, source_identity
 from benchmark_lsp import SOURCES
-from csharp4_scaling import generated
-from recovery_scaling import damaged
+from workloads import damaged, grammar
 
 
 def validate(row):
@@ -55,9 +54,9 @@ def main():
                        'local cleanup and join. Checkpoint ordinals are not elapsed-time percentages or phase tags. '
                        'Preparation excluded; no hard deadline or GUI/whole-LSP latency claim.'})
         with tempfile.TemporaryDirectory(prefix='nitride-cancel-bench-') as directory:
-            base = generated(4 << 20)
+            base = grammar(4 << 20)
             for case, source in [('valid', base), ('missing-semicolon', damaged(base, 'one'))]:
-                path = Path(directory) / f'{case}.csharp4'; path.write_text(source)
+                path = Path(directory) / f'{case}.nitridegrammar'; path.write_text(source)
                 result = subprocess.run([str(binary), str(ROOT), str(path)], cwd=ROOT,
                                         capture_output=True, text=True, check=True, timeout=300)
                 data = validate(json.loads(result.stdout))

@@ -1,7 +1,7 @@
 use nitride_core::*;
 fn snapshot(source: &str) -> ParseSnapshot {
     parse_snapshot(
-        &nitride_cli::csharp4::LANGUAGE,
+        &nitride_cli::engine::LANGUAGE,
         source,
         Limits::default(),
         SnapshotMode::Recovering(RecoveryOptions::default()),
@@ -27,7 +27,7 @@ fn normalized(tree: &SyntaxTree<'static>) -> Vec<NormalizedNode> {
 }
 fn check(source: &str, snapshot: &ParseSnapshot) {
     let full = parse_recovering(
-        &nitride_cli::csharp4::LANGUAGE,
+        &nitride_cli::engine::LANGUAGE,
         source,
         Limits::default(),
         RecoveryOptions::default(),
@@ -45,7 +45,7 @@ fn check(source: &str, snapshot: &ParseSnapshot) {
 }
 #[test]
 fn missing_closer_edit_matches_full_recovery() {
-    let source = "class C { int A(){ return 111; } int B(){ return 222; } }";
+    let source = "type C { int A(){ return 111; } int B(){ return 222; } }";
     let old = snapshot(source);
     let at = source.find("111;").unwrap() as u32 + 3;
     let new = old
@@ -65,7 +65,7 @@ fn missing_closer_edit_matches_full_recovery() {
 }
 #[test]
 fn healthy_sibling_after_error_keeps_identity() {
-    let source = "class C { int A(){ return 111 } int B(){ return 222; } }";
+    let source = "type C { int A(){ return 111 } int B(){ return 222; } }";
     let old = snapshot(source);
     let find = |tree: &ParseSnapshot| {
         let mut work = vec![tree.root()];
@@ -119,7 +119,7 @@ fn recovered_snapshot_never_executes_host_effects() {
 
 #[test]
 fn recovery_uses_shared_probes_and_warm_recognition() {
-    let source = "class C { int A(){ return 111 } int B(){ return 222; } }";
+    let source = "type C { int A(){ return 111 } int B(){ return 222; } }";
     let old = snapshot(source);
     assert_eq!(old.stats().full_parse_fallbacks, 0);
     assert_eq!(old.stats().probe_descendants_copied, 0);
@@ -140,15 +140,15 @@ fn recovery_uses_shared_probes_and_warm_recognition() {
 }
 
 #[test]
-fn swapped_catch_boundary_preserves_full_recovery() {
-    let source = "class C {void M(){try { F(); } catch(E e) throw {; } finally {}}}";
+fn swapped_block_boundary_preserves_full_recovery() {
+    let source = "type C {void M(){if (a) { F(); } else (E e) return {; } while {}}}";
     check(source, &snapshot(source));
 }
 
 #[test]
 fn repeated_recovery_edits_keep_relative_coverage_canonical() {
     let source =
-        "class C { int A(){ return 111 } /* gap */ int B(){ return 222; } int D(){return 3;} }";
+        "type C { int A(){ return 111 } /* gap */ int B(){ return 222; } int D(){return 3;} }";
     let mut old = snapshot(source);
     let mut text = source.to_string();
     let at = source.find("222").unwrap() as u32;
@@ -175,13 +175,13 @@ fn repeated_recovery_edits_keep_relative_coverage_canonical() {
 
 #[test]
 fn truncated_deep_if_chain_matches_full_recovery() {
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../fixtures/recovery/manifest.json")).unwrap();
-    let variant = &manifest["variants"][1536];
-    let source = variant["source"].as_str().unwrap();
+    let chain: String = (0..127)
+        .map(|i| format!("if (x == {i}) return {i}; else "))
+        .collect();
+    let source = &format!("type C {{ int M(int x) {{ {chain}if");
     let shared = snapshot(source);
     let full = parse_recovering(
-        &nitride_cli::csharp4::LANGUAGE,
+        &nitride_cli::engine::LANGUAGE,
         source,
         Limits::default(),
         RecoveryOptions::default(),
@@ -199,7 +199,7 @@ fn truncated_deep_if_chain_matches_full_recovery() {
 #[test]
 fn unchanged_clean_repetition_replays_in_batches() {
     let source = format!(
-        "class C {{ int broken(){{return 0 }} {} }}",
+        "type C {{ int broken(){{return 0 }} {} }}",
         (0..200)
             .map(|i| format!("int M{i}(){{return 222;}} "))
             .collect::<String>()
@@ -221,14 +221,15 @@ fn unchanged_clean_repetition_replays_in_batches() {
 
 #[test]
 fn batching_preserves_pending_prefix_reopen_points() {
-    let mut source = "using System;\nusing System.Linq;\n".to_string();
+    let mut source = "use System;\nuse System.Linq;\n".to_string();
     for i in 0..200 {
         source += &format!(
-            "namespace N{i} {{ public class C{i}<T> where T:class {{ int F(int x) {{ return 222{} }} }} }}\n",
+            "type N{i} {{ type C{i}<T> {{ int F(int x) {{ return 222{} }} }} }}\n",
             if i == 100 { "" } else { ";" }
         );
     }
     let old = snapshot(&source);
+    assert_eq!(old.diagnostics().len(), 1);
     let at = source.find("222").unwrap() as u32;
     let new = old
         .edit(
@@ -251,7 +252,7 @@ fn batching_preserves_pending_prefix_reopen_points() {
 fn successive_damage_and_prefix_edits_preserve_recovery_placement() {
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../../fixtures/recovery/adversarial.json")).unwrap();
-    for index in [217, 443, 940, 1035, 1038, 1126, 1127, 1129, 1266] {
+    for index in [87, 313, 810, 905, 908, 996, 997, 999, 1136] {
         let variant = &manifest["variants"][index];
         let baseline = manifest["baselines"]
             .as_array()
@@ -339,7 +340,7 @@ fn successive_damage_and_prefix_edits_preserve_recovery_placement() {
 #[test]
 fn dense_recovery_does_not_publish_disposable_probe_failures() {
     let source = format!(
-        "class C {{ {} }}",
+        "type C {{ {} }}",
         (0..200)
             .map(|i| format!(
                 "int F{i}(int x) {{ if (x > 0) {{ return x * 2; }} else {{ return x }} }}"
@@ -360,21 +361,21 @@ fn dense_recovery_does_not_publish_disposable_probe_failures() {
 
 #[test]
 fn deleting_call_opener_after_query_methods_matches_full_recovery() {
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../fixtures/recovery/manifest.json")).unwrap();
-    let variant = &manifest["variants"][1712];
-    let broken = variant["source"].as_str().unwrap();
-    let baseline = manifest["baselines"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|base| base["id"] == variant["baseline"])
-        .unwrap()["source"]
-        .as_str()
-        .unwrap();
+    let query = "e = from i in items where i != 0 select f(i);\n";
+    let baseline = &format!(
+        "type from2 {{ int Id {{ get; }} }}\ntype C {{ void Main() {{ int[] items = new List(0, 1);\n{}}}\n\
+         void Foo(int a, bool b) {{ if (a < Foo) return; }}\n\
+         void Do(string[] args) {{ int a = self.foo; Console.WriteLine(args[a]); }}\n}}\n\
+         type D {{ bool check(object a, object b) {{ if (a == 1 && b == 2) return true; return false; }} }}\n",
+        query.repeat(30)
+    );
+    let opener = baseline.find("(args[a])").unwrap();
+    let mut broken = baseline.clone();
+    broken.remove(opener);
+    let broken = &broken;
     let fresh = snapshot(broken);
     let full = parse_recovering(
-        &nitride_cli::csharp4::LANGUAGE,
+        &nitride_cli::engine::LANGUAGE,
         broken,
         Limits::default(),
         RecoveryOptions::default(),
@@ -388,7 +389,7 @@ fn deleting_call_opener_after_query_methods_matches_full_recovery() {
     let new = snapshot(baseline)
         .edit(
             &TextEdit {
-                range: [2120, 2121],
+                range: [opener as u32, opener as u32 + 1],
                 replacement: String::new(),
             },
             Limits::default(),
@@ -425,12 +426,12 @@ fn healthy_prefix_with_one_error() -> String {
     let mut source = String::new();
     for i in 0..40 {
         source.push_str(&format!(
-            "namespace N{i} {{ class C{i} {{ int F(int x) {{ if (x > {i}) {{ return x * 2; }} return x; }} }} }}\n"
+            "type N{i} {{ type C{i} {{ int F(int x) {{ if (x > {i}) {{ return x * 2; }} return x; }} }} }}\n"
         ));
     }
-    source.push_str("namespace Broken { class B { int F() { return 1 } } }\n");
+    source.push_str("type Broken { type B { int F() { return 1 } } }\n");
     for i in 0..4 {
-        source.push_str(&format!("namespace M{i} {{ class D{i} {{ }} }}\n"));
+        source.push_str(&format!("type M{i} {{ type D{i} {{ }} }}\n"));
     }
     source
 }
@@ -448,7 +449,7 @@ fn cold_recovery_reuses_the_strict_attempt_prefix() {
 fn generated_cold_recovery_reuses_the_strict_attempt_prefix() {
     let source = healthy_prefix_with_one_error();
     let cold = parse_snapshot_generated(
-        &nitride_cli::csharp4::PARSER,
+        &nitride_cli::engine::PARSER,
         &source,
         Limits::default(),
         SnapshotMode::Recovering(RecoveryOptions::default()),
@@ -474,14 +475,14 @@ fn generated_cold_recovery_reuses_the_strict_attempt_prefix() {
 
 #[test]
 fn generated_cold_recovery_recognizes_code_after_the_error() {
-    let mut source = String::from("namespace Broken { class B { int F() { return 1 } } }\n");
+    let mut source = String::from("type Broken { type B { int F() { return 1 } } }\n");
     for i in 0..40 {
         source.push_str(&format!(
-            "namespace N{i} {{ class C{i} {{ int F(int x) {{ if (x > {i}) {{ return x * 2; }} return x; }} }} }}\n"
+            "type N{i} {{ type C{i} {{ int F(int x) {{ if (x > {i}) {{ return x * 2; }} return x; }} }} }}\n"
         ));
     }
     let cold = parse_snapshot_generated(
-        &nitride_cli::csharp4::PARSER,
+        &nitride_cli::engine::PARSER,
         &source,
         Limits::default(),
         SnapshotMode::Recovering(RecoveryOptions::default()),

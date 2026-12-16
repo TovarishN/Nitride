@@ -12,8 +12,7 @@ import statistics
 import tempfile
 
 from benchmark_checkpoint import ROOT, command, sha, source_identity
-from csharp4_scaling import generated
-from recovery_scaling import damaged
+from workloads import damaged, grammar
 
 SOURCES = ('crates/nitride-core/src/syntax/shared.rs', 'crates/nitride-core/src/syntax/arena.rs',
            'crates/nitride-codegen/src/runtime_snapshot.rs', 'crates/nitride-lsp/src/analysis.rs',
@@ -62,11 +61,11 @@ def main():
     }
     with tempfile.TemporaryDirectory(prefix='nitride-lsp-paired-') as folder:
         for size in (256 << 10, 4 << 20):
-            base = generated(size)
+            base = grammar(size)
             for pattern in ('valid', 'one'):
                 if args.large_valid_only and (size != 4 << 20 or pattern != 'valid'):
                     continue
-                path = pathlib.Path(folder) / f'{size}-{pattern}.csharp4'
+                path = pathlib.Path(folder) / f'{size}-{pattern}.nitridegrammar'
                 path.write_text(base if pattern == 'valid' else damaged(base, 'one'))
                 row = {'case': path.stem, 'input_sha256': sha(path.read_bytes()),
                        'before': [], 'after': []}

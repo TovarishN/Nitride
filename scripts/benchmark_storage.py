@@ -9,9 +9,8 @@ import subprocess
 import sys
 import tempfile
 from benchmark_checkpoint import ROOT, command, compare, measured, sha, source_identity, summarize
-from csharp4_scaling import generated
-from recovery_scaling import damaged
 import importlib.util
+from workloads import damaged, generated
 
 
 def stats(executable, path):
@@ -96,7 +95,7 @@ def main():
         for size in ([64 << 10] if args.smoke else [64 << 10, 256 << 10, 4 << 20]):
             base = generated(size)
             for pattern in ("valid", "one", "dense"):
-                path = folder / f"csharp-{size}-{pattern}.cs"
+                path = folder / f"engine-{size}-{pattern}.engine"
                 path.write_text(base if pattern == "valid" else damaged(base, pattern))
                 pair(path.stem, path, "nitride-compiler-audit", ["strict" if pattern == "valid" else "recover", path])
         for shape in ("records", "numbers", "strings"):
@@ -108,19 +107,19 @@ def main():
         for size in ([256 << 10] if args.smoke else [256 << 10, 4 << 20]):
             base = generated(size)
             for pattern in ("valid", "one"):
-                path = folder / f"csharp-edit-{size}-{pattern}.cs"
+                path = folder / f"engine-edit-{size}-{pattern}.engine"
                 source = base if pattern == "valid" else damaged(base, "one")
                 path.write_text(source)
                 at = source.index("2", len(source) // 2)
                 edits = [{"range": [at, at + 1], "replacement": "3" if i % 2 == 0 else "2"} for i in range(10)]
                 config = folder / "edits.json"
                 config.write_text(json.dumps({"recover": pattern != "valid", "retain": 2, "validate": False, "edits": edits}))
-                pair(path.stem, path, "nitride-profile", ["--native-syntax", "--edits", "csharp4", path, config])
+                pair(path.stem, path, "nitride-profile", ["--native-syntax", "--edits", "engine", path, config])
                 # Independent full-parse oracle outside all measured samples.
                 config.write_text(json.dumps({"recover": pattern != "valid", "retain": 2, "validate": True, "edits": edits[:2]}))
                 checks = []
                 for directory in (args.before, args.after):
-                    sample = measured([directory.resolve() / "nitride-profile", "--native-syntax", "--edits", "csharp4", path, config])
+                    sample = measured([directory.resolve() / "nitride-profile", "--native-syntax", "--edits", "engine", path, config])
                     assert sample["cold"]["equivalent"] and all(e["equivalent"] for e in sample["edits"])
                     checks.append({"cold": True, "edits": len(sample["edits"])})
                 report["rows"][-1]["oracle_checks"] = checks

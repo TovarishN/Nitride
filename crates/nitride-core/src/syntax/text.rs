@@ -427,7 +427,46 @@ mod tests {
     use super::*;
     #[test]
     fn remembered_scans_repeat_their_answer_and_reads() {
-        use crate::csharp::scan::{class_keyword, lambda_arrow, struct_keyword};
+        use crate::boundary::{Remembered, Text};
+        /// The first `class` or `struct`, whichever it is, and which.
+        fn first_keyword(text: &dyn Text, start: usize) -> Option<(usize, usize)> {
+            text.remember(Remembered::new(1, "second"), start, &|| {
+                let mut word = String::new();
+                let mut at = start;
+                loop {
+                    let next = text
+                        .get(at)
+                        .filter(|c| c.is_ascii_alphabetic() || *c == ' ');
+                    match (word.as_str(), next) {
+                        ("class", Some(' ')) => return Some((at, 0)),
+                        ("struct", Some(' ')) => return Some((at, 1)),
+                        (_, Some(' ')) => word.clear(),
+                        (_, Some(letter)) => word.push(letter),
+                        (_, None) => return None,
+                    }
+                    at += 1;
+                }
+            })
+        }
+        fn class_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+            let found = first_keyword(text, start).filter(|(_, kind)| *kind == 0);
+            found.map(|(end, _)| end)
+        }
+        fn struct_keyword(text: &dyn Text, start: usize) -> Option<usize> {
+            let found = first_keyword(text, start).filter(|(_, kind)| *kind == 1);
+            found.map(|(end, _)| end)
+        }
+        /// The `>` after the first `=`.
+        fn lambda_arrow(text: &dyn Text, start: usize) -> Option<usize> {
+            text.remember(Remembered::new(0, "first"), start, &|| {
+                let mut at = start;
+                while text.get(at)? != '=' {
+                    at += 1;
+                }
+                (text.get(at + 1)? == '>').then_some((at + 2, 0))
+            })
+            .map(|(end, _)| end)
+        }
         let text = "public sealed struct É { } (a, é) => a; (b)";
         let source = SourceText::new(text).unwrap();
         for contiguous in [false, true] {

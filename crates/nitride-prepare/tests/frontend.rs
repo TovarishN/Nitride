@@ -233,31 +233,8 @@ fn text_arguments_are_positional_and_keep_plain_text_fields() {
 }
 
 #[test]
-fn vendored_csharp4_matches_provenance() {
-    use sha2::{Digest, Sha256};
-    let directory = root().join("languages/csharp4");
-    let provenance: Value =
-        serde_json::from_str(&std::fs::read_to_string(directory.join("provenance.json")).unwrap())
-            .unwrap();
-    let manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(directory.join("project.json")).unwrap())
-            .unwrap();
-    let files = provenance["files"].as_object().unwrap();
-    assert_eq!(files.len(), 30);
-    assert_eq!(manifest["grammars"].as_array().unwrap().len(), files.len());
-    for (path, hash) in files {
-        let bytes = std::fs::read(directory.join(path)).unwrap();
-        assert_eq!(
-            format!("{:x}", Sha256::digest(&bytes)),
-            hash.as_str().unwrap(),
-            "{path}"
-        );
-    }
-}
-
-#[test]
 fn separated_lists_admit_any_delimiter() {
-    // CSNitrogen's interpolated strings separate holes by a token, as Nitrogen
+    // CSNitride's interpolated strings separate holes by a token, as Nitrogen
     // admits: `(Hole; Mid)+` is `Hole (Mid Hole)*`.
     let prepared = prepare(
         "syntax module Test { token Mid = \"}\" \"{\"; token Num = ['0'..'9']+; syntax Hole = Value:Num; syntax Start = \"a\" (Hole; Mid)+; }",
@@ -276,52 +253,6 @@ fn separated_lists_admit_any_delimiter() {
     assert_eq!(tail["kind"], "repeat");
     assert_eq!(tail["inner"]["items"][0]["name"], "Test.Mid");
     assert_eq!(tail["inner"]["items"][1]["name"], "Test.Hole");
-}
-
-/// Every vendored CSNitrogen profile is a project over the recorded grammars,
-/// whose bytes match the recorded revision (scripts/vendor_csharp.py).
-#[test]
-fn vendored_csharp_profiles_match_provenance() {
-    use nitride_prepare::{Source, read_language};
-    use sha2::{Digest, Sha256};
-    let directory = root().join("languages/csharp");
-    let provenance: Value =
-        serde_json::from_str(&std::fs::read_to_string(directory.join("provenance.json")).unwrap())
-            .unwrap();
-    for (path, hash) in provenance["files"].as_object().unwrap() {
-        let bytes = std::fs::read(directory.join(path)).unwrap();
-        assert_eq!(
-            format!("{:x}", Sha256::digest(&bytes)),
-            hash.as_str().unwrap(),
-            "{path}"
-        );
-    }
-    let profiles = provenance["profiles"].as_object().unwrap();
-    assert_eq!(profiles.len(), 20);
-    for (name, profile) in profiles {
-        let path = directory.join(name).join(format!("{name}.nproj"));
-        let source = Source {
-            path: path.display().to_string(),
-            text: std::fs::read_to_string(&path).unwrap(),
-        };
-        let language = read_language(&source, &|p: &std::path::Path| p.exists())
-            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        assert_eq!(&language.name, name);
-        assert_eq!(language.start, profile["start"].as_str().unwrap(), "{name}");
-        assert_eq!(language.extensions, [format!(".{}", name.to_lowercase())]);
-        let grammars: Vec<_> = language
-            .grammars
-            .iter()
-            .map(|g| g.canonicalize().unwrap())
-            .collect();
-        let expected: Vec<_> = profile["grammars"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|g| directory.join(g.as_str().unwrap()).canonicalize().unwrap())
-            .collect();
-        assert_eq!(grammars, expected, "{name}");
-    }
 }
 
 #[test]

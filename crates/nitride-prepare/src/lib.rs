@@ -118,7 +118,7 @@ pub fn prepare_sources(
         start,
         mode,
         false,
-        &nitride_core::csharp::NATIVES,
+        &nitride_core::natives::Natives::NONE,
         &|_| Ok(()),
     )
     .map(|p| p.data)
@@ -165,7 +165,7 @@ pub fn prepare_sources_detailed(
         start,
         mode,
         false,
-        &nitride_core::csharp::NATIVES,
+        &nitride_core::natives::Natives::NONE,
         &|_| Ok(()),
     )
     .map_err(first)
@@ -254,7 +254,7 @@ pub fn prepare_sources_tolerant_all(
         start,
         "syntax",
         true,
-        &nitride_core::csharp::NATIVES,
+        &nitride_core::natives::Natives::NONE,
         &|_| Ok(()),
     )
 }
@@ -361,7 +361,7 @@ impl Catalog {
         start: &str,
         mode: &str,
     ) -> Result<Prepared, Vec<PrepareError>> {
-        self.prepare_all_in(sources, start, mode, &nitride_core::csharp::NATIVES)
+        self.prepare_all_in(sources, start, mode, &nitride_core::natives::Natives::NONE)
     }
     /// `prepare_all`, with the host functions of `natives`.
     pub fn prepare_all_in(
@@ -381,7 +381,7 @@ impl Catalog {
         sources: &[Source],
         start: &str,
     ) -> Result<Prepared, Vec<PrepareError>> {
-        self.prepare_tolerant_all_in(sources, start, &nitride_core::csharp::NATIVES)
+        self.prepare_tolerant_all_in(sources, start, &nitride_core::natives::Natives::NONE)
     }
     /// `prepare_tolerant_all`, with the host functions of `natives`.
     pub fn prepare_tolerant_all_in(

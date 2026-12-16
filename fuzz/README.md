@@ -7,7 +7,7 @@ Two retained snapshot readers are rechecked after subsequent successful and fail
 edits. Strict failures must agree with the flat parser's diagnostic. There are no
 host calls and no fuzzing dependencies in `nitride-core`.
 
-The sixteen committed seeds cover Portable, strict JSON, XML and CSharp4, each
+The sixteen committed seeds cover Portable, strict JSON, XML and Engine, each
 with strict/recovering modes and interpreted/generated initial snapshots. Source
 and insertions can contain Unicode or malformed UTF-8 (decoded lossily); edit
 endpoints are valid character boundaries. This target does not exercise invalid
@@ -58,7 +58,7 @@ A bounded successful campaign is a smoke check, not proof that parsing is panic-
 
 ## Input format and bounds
 
-- Byte 0: bits 0–1 choose the profile (Portable, JSON, XML, CSharp4); bit 2
+- Byte 0: bits 0–1 choose the profile (Portable, JSON, XML, Engine); bit 2
   chooses recovery; bit 3 chooses generated initial parsing.
 - Byte 1: initial source byte count, clipped to the remaining input.
 - Remaining bytes: up to sixteen edits, each with a little-endian `u16` position,

@@ -16,6 +16,12 @@ fn shape(t: &SyntaxTree) -> Vec<NodeShape> {
         })
         .collect()
 }
+/// Engine programs, whole and with one mistake.
+fn corpus() -> impl Iterator<Item = String> {
+    use nitride_engine_fixture::programs::{damaged, program};
+    (0..200).flat_map(|index| [program(index), damaged(&program(index), index)])
+}
+
 fn compare(
     parser: &'static CompiledParser,
     language: &'static Language,
@@ -59,9 +65,9 @@ fn generated_syntax_preserves_precedence_labels_aliases_and_modes() {
             "<root><item key=\"é\">value</item><item/></root>",
         ),
         (
-            &nitride_cli::csharp4::PARSER,
-            &nitride_cli::csharp4::LANGUAGE,
-            "class C { int F(int x) { while (x > 0) { x = x - 1; } return x * 2 + 3; } }",
+            &nitride_cli::engine::PARSER,
+            &nitride_cli::engine::LANGUAGE,
+            "type C { int F(int x) { while (x > 0) { x = x - 1; } return x * 2 + 3; } }",
         ),
     ] {
         for bits in 0..8 {
@@ -80,14 +86,12 @@ fn generated_syntax_preserves_precedence_labels_aliases_and_modes() {
     }
 }
 #[test]
-fn generated_syntax_matches_entire_frozen_csharp_corpus() {
-    let cases: serde_json::Value =
-        serde_json::from_str(include_str!("../../../fixtures/csharp4-reference.json")).unwrap();
-    for case in cases.as_array().unwrap() {
+fn generated_syntax_matches_the_tables_on_every_program() {
+    for source in corpus() {
         compare(
-            &nitride_cli::csharp4::PARSER,
-            &nitride_cli::csharp4::LANGUAGE,
-            case["source"].as_str().unwrap(),
+            &nitride_cli::engine::PARSER,
+            &nitride_cli::engine::LANGUAGE,
+            &source,
             ParseOptions::default(),
             Limits::default(),
         );
@@ -96,14 +100,14 @@ fn generated_syntax_matches_entire_frozen_csharp_corpus() {
 #[test]
 fn generated_syntax_keeps_budget_and_comment_errors() {
     for source in [
-        "class C { int F(){return 1+2*3;} }",
-        "class C {/*",
-        "class C { int F(){ return (1+); } }",
+        "type C { int F(){return 1+2*3;} }",
+        "type C {/*",
+        "type C { int F(){ return (1+); } }",
     ] {
         for frames in [0, 1, 8, 16, 32, 64, 128] {
             compare(
-                &nitride_cli::csharp4::PARSER,
-                &nitride_cli::csharp4::LANGUAGE,
+                &nitride_cli::engine::PARSER,
+                &nitride_cli::engine::LANGUAGE,
                 source,
                 ParseOptions {
                     strict_comments: true,
@@ -117,8 +121,8 @@ fn generated_syntax_keeps_budget_and_comment_errors() {
         }
         for work in [0, 1, 10, 100, 500, 1000, 10000] {
             compare(
-                &nitride_cli::csharp4::PARSER,
-                &nitride_cli::csharp4::LANGUAGE,
+                &nitride_cli::engine::PARSER,
+                &nitride_cli::engine::LANGUAGE,
                 source,
                 ParseOptions {
                     strict_comments: true,
@@ -135,9 +139,9 @@ fn generated_syntax_keeps_budget_and_comment_errors() {
 }
 #[test]
 fn generated_initial_snapshot_keeps_interpreted_edits_and_old_readers() {
-    let source = "class C { int F(){return 111;} int G(){return 222;} }";
+    let source = "type C { int F(){return 111;} int G(){return 222;} }";
     let original = parse_snapshot_generated(
-        &nitride_cli::csharp4::PARSER,
+        &nitride_cli::engine::PARSER,
         source,
         Limits::default(),
         SnapshotMode::Strict(ParseOptions::default()),
@@ -151,8 +155,8 @@ fn generated_initial_snapshot_keeps_interpreted_edits_and_old_readers() {
     let next = original.edit(&edit, Limits::default()).unwrap();
     let changed = source.replace("222", "éclair + 3");
     let fresh = compare(
-        &nitride_cli::csharp4::PARSER,
-        &nitride_cli::csharp4::LANGUAGE,
+        &nitride_cli::engine::PARSER,
+        &nitride_cli::engine::LANGUAGE,
         &changed,
         ParseOptions::default(),
         Limits::default(),
@@ -180,9 +184,9 @@ fn generated_syntax_preserves_lexical_only_logical_work() {
             "let x : Scalar = 2; -x ^ 3 ^ 2;",
         ),
         (
-            &nitride_cli::csharp4::PARSER,
-            &nitride_cli::csharp4::LEXERS,
-            "class C { int F(int x){while(x>0){x=x-1;}return (x+1)*2;} }",
+            &nitride_cli::engine::PARSER,
+            &nitride_cli::engine::LEXERS,
+            "type C { int F(int x){while(x>0){x=x-1;}return (x+1)*2;} }",
         ),
     ] {
         for bits in 0..8 {
@@ -205,7 +209,7 @@ fn generated_syntax_preserves_lexical_only_logical_work() {
 #[test]
 fn generated_syntax_stops_at_every_limit_where_the_tables_do() {
     let source =
-        "class C { int F(int x){ if (x > 1) { return G(x)[2] + -x * 3; } return (int)y; } }";
+        "type C { int F(int x){ if (x > 1) { return G(x)[2] + -x * 3; } return (int)y; } }";
     let run = |source: &str, limits: Limits| {
         let mode = SnapshotMode::Strict(ParseOptions::default());
         let report = |result: Result<ParseSnapshot, Diagnostic>| {
@@ -217,13 +221,13 @@ fn generated_syntax_stops_at_every_limit_where_the_tables_do() {
             })
         };
         let tables = report(parse_snapshot_compiled(
-            &nitride_cli::csharp4::LEXERS,
+            &nitride_cli::engine::LEXERS,
             source,
             limits,
             mode,
         ));
         let generated = report(parse_snapshot_generated(
-            &nitride_cli::csharp4::PARSER,
+            &nitride_cli::engine::PARSER,
             source,
             limits,
             mode,

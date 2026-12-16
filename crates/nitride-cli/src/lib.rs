@@ -4,9 +4,7 @@ pub mod json_language {
 pub mod functions {
     include!(concat!(env!("OUT_DIR"), "/functions.rs"));
 }
-pub mod csharp4 {
-    include!(concat!(env!("OUT_DIR"), "/csharp4.rs"));
-}
+pub use nitride_engine_fixture::{engine, lexical};
 pub mod rewrites {
     include!(concat!(env!("OUT_DIR"), "/rewrites.rs"));
 }
@@ -118,9 +116,6 @@ pub mod composition {
 }
 pub mod context {
     include!(concat!(env!("OUT_DIR"), "/context.rs"));
-}
-pub mod lexical {
-    include!(concat!(env!("OUT_DIR"), "/lexical.rs"));
 }
 pub mod power {
     include!(concat!(env!("OUT_DIR"), "/power.rs"));

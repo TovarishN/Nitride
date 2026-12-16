@@ -31,15 +31,15 @@ fn shared_parsing_preserves_compact_trees() {
         "  <root><item key=\"a\">value</item><item/></root>  ",
     );
     compare(
-        &nitride_cli::csharp4::LANGUAGE,
-        "class C { int F() { return (((1+2)*(3+4))); } }",
+        &nitride_cli::engine::LANGUAGE,
+        "type C { int F() { return (((1+2)*(3+4))); } }",
     );
 }
 #[test]
 fn memo_hit_reuses_root_without_descendant_copy() {
     let snapshot = parse_snapshot(
-        &nitride_cli::csharp4::LANGUAGE,
-        "class C { int F() { return (((1+2)*(3+4))); } }",
+        &nitride_cli::engine::LANGUAGE,
+        "type C { int F() { return (((1+2)*(3+4))); } }",
         Limits::default(),
         SnapshotMode::Strict(ParseOptions::default()),
     )
@@ -54,30 +54,33 @@ fn cross_piece_token_and_comment_preserve_spans() {
     compare(&nitride_cli::xml::LANGUAGE, &source);
 }
 
+/// Engine programs, whole and with one mistake.
+fn corpus() -> impl Iterator<Item = String> {
+    use nitride_engine_fixture::programs::{damaged, program};
+    (0..200).flat_map(|index| [program(index), damaged(&program(index), index)])
+}
+
 #[test]
-fn shared_parser_matches_entire_frozen_csharp_corpus() {
-    let cases: serde_json::Value =
-        serde_json::from_str(include_str!("../../../fixtures/csharp4-reference.json")).unwrap();
-    for case in cases.as_array().unwrap() {
-        let source = case["source"].as_str().unwrap();
-        let old = parse(&nitride_cli::csharp4::LANGUAGE, source, Limits::default());
+fn shared_parser_matches_compact_trees_on_every_program() {
+    for source in &corpus().collect::<Vec<_>>() {
+        let old = parse(&nitride_cli::engine::LANGUAGE, source, Limits::default());
         let shared = parse_snapshot(
-            &nitride_cli::csharp4::LANGUAGE,
+            &nitride_cli::engine::LANGUAGE,
             source,
             Limits::default(),
             SnapshotMode::Strict(ParseOptions::default()),
         );
         match (old, shared) {
-            (Ok(_), Ok(_)) => compare(&nitride_cli::csharp4::LANGUAGE, source),
-            (Err(old), Err(shared)) => assert_eq!(old, shared, "{}", case["name"]),
-            _ => panic!("acceptance mismatch: {}", case["name"]),
+            (Ok(_), Ok(_)) => compare(&nitride_cli::engine::LANGUAGE, source),
+            (Err(old), Err(shared)) => assert_eq!(old, shared, "{source}"),
+            _ => panic!("acceptance mismatch: {source}"),
         }
     }
 }
 #[test]
 fn shared_parser_preserves_all_parse_modes() {
-    let language = &nitride_cli::csharp4::LANGUAGE;
-    let source = "class Abcdef { int ghijkl; }";
+    let language = &nitride_cli::engine::LANGUAGE;
+    let source = "type Abcdef { int ghijkl; }";
     for bits in 0..8 {
         let options = ParseOptions {
             strict_comments: bits & 1 != 0,

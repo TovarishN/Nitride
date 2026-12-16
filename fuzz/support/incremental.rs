@@ -84,10 +84,7 @@ pub fn exercise(data: &[u8]) -> usize {
             &nitride_cli::json_language::PARSER,
         ),
         2 => (&nitride_cli::xml::LANGUAGE, &nitride_cli::xml::PARSER),
-        _ => (
-            &nitride_cli::csharp4::LANGUAGE,
-            &nitride_cli::csharp4::PARSER,
-        ),
+        _ => (&nitride_cli::engine::LANGUAGE, &nitride_cli::engine::PARSER),
     };
     let mode = if flags & 4 == 0 {
         SnapshotMode::Strict(ParseOptions {

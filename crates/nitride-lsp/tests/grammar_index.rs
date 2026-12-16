@@ -63,8 +63,10 @@ fn uses_span_files() {
 }
 
 #[test]
-fn contextual_function_calls_resolve_in_csharp_lexical_grammar() {
-    let path = repo().join("languages/csharp4/Grammars/Lexical.ngr");
+fn contextual_function_calls_resolve() {
+    let path = scratch("contextual-function").join("Words.ngr");
+    let text = "syntax module Words\n{\n  token Add = Contextual(\"add\");\n  function Contextual(word: Grammar.Text): Grammar.Rule = word;\n}\n";
+    std::fs::write(&path, text).unwrap();
     let index = grammar_index::build(
         std::slice::from_ref(&path),
         &|_| None,
@@ -78,5 +80,5 @@ fn contextual_function_calls_resolve_in_csharp_lexical_grammar() {
     assert_eq!(definition.item.name, "Contextual");
     let span = definition.item.name_span;
     assert_eq!(&file.text[span[0]..span[1]], "Contextual");
-    assert_eq!(file.text[..span[0]].lines().count(), 64);
+    assert_eq!(file.text[..span[0]].lines().count(), 4);
 }

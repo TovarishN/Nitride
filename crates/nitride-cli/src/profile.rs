@@ -184,7 +184,7 @@ static LANGUAGES: &[ProfileLanguage] = compiled! {
     "functions" => crate::functions,
     "dates" => crate::dates,
     "rewrites" => crate::rewrites,
-    "csharp4" => crate::csharp4,
+    "engine" => crate::engine,
     "context" => crate::context,
     "grammar" => crate::grammar_fixture,
 };

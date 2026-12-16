@@ -124,7 +124,7 @@ pub fn prepare_project_with(
     path: &Path,
     reader: &dyn ProjectReader,
 ) -> Result<PreparedProject, PrepareError> {
-    prepare_project_in(path, reader, &nitride_core::csharp::NATIVES)
+    prepare_project_in(path, reader, &nitride_core::natives::Natives::NONE)
 }
 /// `prepare_project_with`, with the host functions of `natives`.
 pub fn prepare_project_in(

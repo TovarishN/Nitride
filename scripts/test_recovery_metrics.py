@@ -1,8 +1,6 @@
 """Hand-checked source-mapping and preservation contracts."""
 import unittest
-from recovery_corpus import ROOT, Edit, map_span, preservation, inverse_span, semantic_items
-import json
-import subprocess
+from recovery_corpus import Edit, map_span, preservation, inverse_span, semantic_items
 from recovery_compare import quality_failures
 
 
@@ -47,22 +45,9 @@ class SemanticMappingTests(unittest.TestCase):
         self.assertEqual(inverse_span([5,9],edit),[4,8])
         self.assertIsNone(inverse_span([3,6],edit))
 
-    def test_limit_diagnostics_count_toward_the_roslyn_cascade_gate(self):
-        failures = quality_failures({"csharp4:insert": {"coverage_failures":0,
-            "paired_native_preserved":1,"paired_native_eligible":1,"paired_roslyn_preserved":1,"paired_roslyn_eligible":1,
-            "native_diagnostics":0,"native_total_diagnostics":2,"roslyn_diagnostics":1}})
-        self.assertEqual(len(failures),1)
-        self.assertIn("2 diagnostics",failures[0])
-
-    def test_roslyn_offsets_are_utf8_after_supplementary_scalar(self):
-        source = 'class C { string s = "😀"; int x = ; }'
-        result = subprocess.run(["dotnet",str(ROOT/"tools/Nitride.RecoveryReference/bin/Debug/net10.0/Nitride.RecoveryReference.dll")],
-            input=json.dumps({"source":source})+"\n",capture_output=True,text=True,check=True)
-        observation = json.loads(result.stdout)
-        at = source.encode().index(b';',source.encode().index(b'int x'))
-        self.assertEqual(observation["diagnostics"][0]["span"],[at,at+1])
-        token = next(t for t in observation["tokens"] if '😀' in t["text"])
-        self.assertEqual(source.encode()[slice(*token["span"])].decode(),'"😀"')
+    def test_lost_source_coverage_fails_the_quality_gate(self):
+        self.assertEqual(quality_failures({"xml:insert": {"coverage_failures":0}}),[])
+        self.assertEqual(quality_failures({"xml:insert": {"coverage_failures":1}}),["xml:insert: source coverage failure"])
 
 
 if __name__ == "__main__":

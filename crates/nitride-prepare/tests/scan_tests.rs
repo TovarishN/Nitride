@@ -1,22 +1,38 @@
 //! Preparation of `scan(B)` tests: a call of `scan` naming a boundary lowers
 //! to a zero-width scan of its finder, and misuse is reported at its source.
+use nitride_core::natives::{NativeBoundary, NativeScan, Natives};
 use serde_json::Value;
 
-const ARROW: &str = "CSNitrogen.Syntax.LambdaBoundary.FindArrow";
+/// Functions a program supplies; preparing a grammar never calls them.
+const NATIVES: Natives = Natives {
+    scans: &[NativeScan {
+        name: "Test.Host.FindArrow",
+        path: "find_arrow",
+        find: |_, _| None,
+    }],
+    boundaries: &[NativeBoundary {
+        name: "Test.Host.FindHoleEnd",
+        path: "find_hole_end",
+        find: |_, _| None,
+    }],
+    ..Natives::NONE
+};
+
+const ARROW: &str = "Test.Host.FindArrow";
 
 fn prepare(members: &str) -> Result<Value, nitride_prepare::PrepareError> {
     let text = format!(
-        "syntax module Test {{\n boundary Arrow = {ARROW};\n boundary Hole = CSNitrogen.Syntax.InterpolatedStringBoundary.FindHoleEnd;\n token Name = ['a'..'z']+;\n syntax Value = Name;\n {members}\n}}"
+        "syntax module Test {{\n boundary Arrow = {ARROW};\n boundary Hole = Test.Host.FindHoleEnd;\n token Name = ['a'..'z']+;\n syntax Value = Name;\n {members}\n}}"
     );
-    nitride_prepare::prepare_sources(
-        &[nitride_prepare::Source {
-            path: "grammar.ngr".into(),
-            text,
-        }],
-        "{\"types\":[],\"operations\":[],\"statements\":{}}",
-        "Test.Start",
-        "syntax",
-    )
+    let source = nitride_prepare::Source {
+        path: "grammar.ngr".into(),
+        text,
+    };
+    nitride_prepare::catalog(&[])
+        .unwrap()
+        .prepare_all_in(&[source], "Test.Start", "syntax", &NATIVES)
+        .map(|prepared| prepared.data)
+        .map_err(|errors| errors.into_iter().next().unwrap())
 }
 
 fn start(prepared: &Value) -> String {
@@ -82,7 +98,7 @@ fn misuse_is_reported() {
         ),
         (
             "syntax Start = scan(Hole) Value;",
-            "scan finder CSNitrogen.Syntax.InterpolatedStringBoundary.FindHoleEnd is not provided by this program",
+            "scan finder Test.Host.FindHoleEnd is not provided by this program",
         ),
         (
             "function g(): Grammar.Rule = scan(Arrow);\n syntax Start = g();",
