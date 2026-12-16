@@ -214,6 +214,59 @@ fn generates_syntax_bodies_and_infix_tails_with_bounded_fallback() {
 }
 
 #[test]
+fn lexical_blocks_are_called_through_the_parser_and_tests_are_generated() {
+    let mut data: serde_json::Value = serde_json::from_str(
+        &nitride_prepare::prepare_project(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../languages/portable/project.json"
+        )))
+        .unwrap()
+        .data
+        .to_string(),
+    )
+    .unwrap();
+    let rules = data["rules"].as_array_mut().unwrap();
+    let base = rules
+        .iter()
+        .find(|r| r["name"] == "Portable.Let")
+        .unwrap()
+        .clone();
+    let block = rules.len();
+    let reference = |name: &str| serde_json::json!({"kind":"ref","name":name});
+    for (name, expr) in [
+        (
+            "Native.Block",
+            serde_json::json!({"kind":"lexical","inner":reference("Portable.Number")}),
+        ),
+        (
+            "Native.Caller",
+            serde_json::json!({"kind":"sequence","items":[
+                {"kind":"predicate","positive":false,"inner":{"kind":"literal","text":"x"}},
+                reference("Native.Block"),
+            ]}),
+        ),
+    ] {
+        let mut rule = base.clone();
+        rule["name"] = name.into();
+        rule["expr"] = expr;
+        rule["clauses"] = serde_json::json!([]);
+        rules.push(rule);
+    }
+    let output = generate(&data.to_string()).unwrap();
+    // A direct call would skip the memo that keeps alternatives sharing a
+    // block from reading it again.
+    assert!(!output.contains(&format!("fn nitride_rule_{block}(")));
+    let caller = format!("fn nitride_syntax_{}(", block + 1);
+    let caller = output
+        .lines()
+        .find(|line| line.starts_with(&caller))
+        .unwrap();
+    assert!(caller.contains(&format!("c.call({block},")), "{caller}");
+    assert!(caller.contains("c.begin_test()"), "{caller}");
+    assert!(!caller.contains("c.interpret("), "{caller}");
+}
+
+#[test]
 fn fused_ascii_tables_keep_guards_fallback_and_ref_boundaries() {
     let mut data: serde_json::Value = serde_json::from_str(
         &nitride_prepare::prepare_project(std::path::Path::new(concat!(

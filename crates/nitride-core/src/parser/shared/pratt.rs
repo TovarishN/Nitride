@@ -319,27 +319,38 @@ impl<'a, 'g> Parser<'a, 'g> {
             0,
             plan.prefixes.len() as u32,
         );
-        for index in plan.prefix_candidates(character) {
+        let mut attempt = |p: &mut Self, index: usize| {
             let prefix = &plan.prefixes[index];
-            if let Some(lead) = dispatch.lead(prefix.id) {
-                if let Some(failure) = self.lead_rejects(lead, &mut peek, depth + 1) {
-                    self.furthest = self.furthest.max(failure);
-                    continue;
-                }
-            }
             if attempted != 0 {
-                self.restore(prefix_mark);
+                p.restore(prefix_mark);
             }
             attempted += 1;
-            let node = self.counted(
+            let node = p.counted(
                 &mut decision,
                 |p| p.prefix_rule(prefix.id, prefix.power, depth + 1),
                 Option::is_none,
             )?;
             if let Some(node) = node {
-                if self.position > prefix_mark.position {
-                    self.consider(prefix_mark, node, prefix.precedence, &mut winner);
+                if p.position > prefix_mark.position {
+                    p.consider(prefix_mark, node, prefix.precedence, &mut winner);
                 }
+            }
+            Ok(())
+        };
+        if let Some(fork) = plan.fork(character, dispatch) {
+            let accepted = self.fork_accepts(fork, &mut peek, depth + 1);
+            for index in fork.indexes(accepted) {
+                attempt(self, index)?;
+            }
+        } else {
+            for index in plan.prefix_candidates(character) {
+                if let Some(lead) = dispatch.lead(plan.prefixes[index].id) {
+                    if let Some(failure) = self.lead_rejects(lead, &mut peek, depth + 1) {
+                        self.furthest = self.furthest.max(failure);
+                        continue;
+                    }
+                }
+                attempt(self, index)?;
             }
         }
         decision.finish(winner.is_some());

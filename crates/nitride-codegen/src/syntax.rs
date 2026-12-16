@@ -38,14 +38,12 @@ pub(super) fn generate(
             Call::Token
         } else if r["expr"]["kind"] == "pratt" {
             Call::Point
-        } else if r["operand_arms"] == true {
-            // A shared context choice passes its operand through its arms;
-            // the interpreter runs it.
-            Call::General
         } else {
             let e = pair_surrogates(&r["expr"]);
             if bounded(&e, 0, &mut 4096, &mut global) {
-                let direct = !matches!(e["kind"].as_str(), Some("predicate" | "class" | "any"));
+                // `Parser::rule` remembers a lexical block's result for the
+                // other alternatives that start with it.
+                let direct = !matches!(e["kind"].as_str(), Some("class" | "any" | "lexical"));
                 expr = Some(e);
                 if direct { Call::Direct } else { Call::General }
             } else {
@@ -60,6 +58,7 @@ pub(super) fn generate(
         starts,
         labels: HashMap::new(),
         pending: None,
+        arms: false,
     };
     let mut bodies = vec!["None".to_owned(); rules.len()];
     let mut tails = bodies.clone();
@@ -75,11 +74,13 @@ pub(super) fn generate(
             Some(lookup(ids, text(&r["owner"])?)?)
         };
         if emitter.calls[id] == Call::Direct {
-            let body = if owner.is_some() && e["kind"] == "sequence" {
-                emitter.parts(array(&e["items"])?, owner)?
-            } else {
+            emitter.arms = r["operand_arms"] == true;
+            let body = if emitter.arms || owner.is_none() || e["kind"] != "sequence" {
                 emitter.block(&e, owner, 0)?
+            } else {
+                emitter.parts(array(&e["items"])?, owner)?
             };
+            emitter.arms = false;
             output += &function(&format!("nitride_syntax_{id}"), &body);
             output += &format!(
                 "#[allow(dead_code)]\nfn nitride_rule_{id}(c:&mut nitride_core::SyntaxContext<'_, '_, '_>,minimum:u32,d:u32)->Result<bool,nitride_core::Stop>{{c.enter::<{},{},{}>({id},minimum,d,nitride_syntax_{id})}}\n",
@@ -132,6 +133,9 @@ struct Emitter<'a> {
     /// Labels in order of first use.
     labels: HashMap<String, usize>,
     pending: Option<(u32, u32)>,
+    /// Emitting a shared context choice (`Rule::operand_arms`), whose operand
+    /// passes through choices and to the last part of sequences.
+    arms: bool,
 }
 fn as_result(body: &str) -> String {
     if body.starts_with("c.interpret(") {
@@ -141,6 +145,15 @@ fn as_result(body: &str) -> String {
             .to_owned()
     } else {
         format!("Ok({body})")
+    }
+}
+/// The result of `body`, which may stop, for the code around it to handle.
+fn attempt(body: &str) -> String {
+    let result = as_result(body);
+    if body.starts_with("c.interpret(") {
+        result
+    } else {
+        format!("(||->Result<bool,nitride_core::Stop>{{{result}}})()")
     }
 }
 fn function(name: &str, body: &str) -> String {
@@ -207,7 +220,7 @@ impl Emitter<'_> {
         let kind = text(&e["kind"])?;
         match kind {
             "literal" | "ref" | "sequence" | "choice" | "context" | "scan" | "scope" | "label"
-            | "repeat" => self.step(depth),
+            | "repeat" | "predicate" => self.step(depth),
             // The interpreter charges its own steps.
             _ => {
                 let owner = owner.map_or_else(|| "None".into(), |n| format!("Some({n})"));
@@ -248,24 +261,30 @@ impl Emitter<'_> {
                 })
             }
             "sequence" => {
-                let parts = array(&e["items"])?
+                let items = array(&e["items"])?;
+                let operand = owner.filter(|_| self.arms);
+                let parts = items
                     .iter()
-                    .map(|e| self.emit(e, None, next))
+                    .enumerate()
+                    .map(|(index, e)| {
+                        let owner = operand.filter(|_| index + 1 == items.len());
+                        self.emit(e, owner, next)
+                    })
                     .collect::<Result<Vec<_>, _>>()?;
                 // An empty sequence still charges its step.
                 let body = conjunction(parts);
                 self.charged(body)
             }
             // Alternatives are generated; the parser picks candidates by the
-            // static expression, as for an interpreted choice. Alternatives
-            // take no extensible operand, as in the interpreter.
+            // static expression, as for an interpreted choice.
             "choice" => {
                 let pending = self.pending.take();
+                let operand = owner.filter(|_| self.arms);
                 let arms = array(&e["items"])?
                     .iter()
                     .enumerate()
                     .map(|(index, item)| {
-                        let body = self.block(item, None, next)?;
+                        let body = self.block(item, operand, next)?;
                         Ok(format!("{index}=>{}", as_result(&body)))
                     })
                     .collect::<Result<Vec<_>, String>>()?;
@@ -295,6 +314,15 @@ impl Emitter<'_> {
                     as_result(&inner)
                 )
             }
+            // The steps so far are charged inside the test, at its position.
+            "predicate" => {
+                let inner = self.emit(&e["inner"], None, next)?;
+                format!(
+                    "{{let mark=c.begin_test();let result={};c.end_test(mark,result,{})?}}",
+                    attempt(&inner),
+                    e["positive"].as_bool().ok_or("invalid predicate")?
+                )
+            }
             "label" => {
                 let label = text(&e["label"])?;
                 let inner = self.emit(&e["inner"], owner, next)?;
@@ -313,14 +341,7 @@ impl Emitter<'_> {
                 }
                 let pending = self.pending.take();
                 let inner = self.block(&e["inner"], None, next)?;
-                let inner = if inner.starts_with("c.interpret(") {
-                    as_result(&inner)
-                } else {
-                    format!(
-                        "(||->Result<bool,nitride_core::Stop>{{{}}})()",
-                        as_result(&inner)
-                    )
-                };
+                let inner = attempt(&inner);
                 self.pending = pending;
                 // Nested repeats shadow this one's count only inside its body.
                 let many = max > 1;

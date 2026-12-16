@@ -133,6 +133,14 @@ pub struct SyntaxMark {
     /// The enclosing census reach, while a census measures the iteration's.
     census_reach: Option<usize>,
 }
+/// A lookahead test under way; as for `SyntaxMark`.
+pub struct SyntaxTest {
+    mark: Mark,
+    furthest: usize,
+    len: usize,
+    last_end: u32,
+    census_reach: Option<usize>,
+}
 /// Borrowed access to the current parser and child buffer. This is a concrete
 /// context so generated primitive calls can inline without virtual dispatch.
 pub struct SyntaxContext<'p, 's, 'g> {
@@ -488,6 +496,36 @@ impl<'p, 's, 'g> SyntaxContext<'p, 's, 'g> {
         }
         Ok(true)
     }
+    /// Starts `&x` or `!x`, which `end_test` ends.
+    #[inline]
+    pub fn begin_test(&mut self) -> SyntaxTest {
+        super::census::predicate();
+        SyntaxTest {
+            mark: self.parser.mark(),
+            furthest: self.parser.furthest,
+            len: self.children.len(),
+            last_end: self.children.last_end(),
+            census_reach: super::census::active().then(|| self.parser.census_reach_begin()),
+        }
+    }
+    /// Ends a test whose inner expression gave `result`: whether that is the
+    /// `expected` one. The test moves nothing and leaves nothing behind.
+    #[inline]
+    pub fn end_test(
+        &mut self,
+        test: SyntaxTest,
+        result: Result<bool, Stop>,
+        expected: bool,
+    ) -> Result<bool, Stop> {
+        if let Some(reach) = test.census_reach {
+            self.parser.census_reach_discard(reach);
+        }
+        self.parser.restore(test.mark);
+        self.parser.furthest = test.furthest;
+        self.children.rewind(test.len, test.last_end);
+        let matched = result? == expected;
+        Ok(self.finish(matched))
+    }
     /// An ordered choice whose alternatives are generated: `alternative`
     /// attempts alternative `index` of `expr`, which must be a choice. The
     /// parser selects candidates as it does for interpreted choices.
@@ -565,8 +603,15 @@ mod tests {
         }],
     };
     fn parser<'a>(text: &'a SourceText, source: &'a str) -> Parser<'a, 'static> {
+        parser_of(&LANGUAGE, text, source)
+    }
+    fn parser_of<'a>(
+        language: &'static Language<'static>,
+        text: &'a SourceText,
+        source: &'a str,
+    ) -> Parser<'a, 'static> {
         Parser::new(
-            &LANGUAGE,
+            language,
             Input {
                 tables: None,
                 compiled: None,
@@ -673,6 +718,132 @@ mod tests {
         let extents: Vec<_> = out.iter().map(|child| child.extent).collect();
         assert_eq!(extents, [2, 2]);
         assert_eq!(p.arena.mark(), 2);
+    }
+    #[test]
+    fn lookahead_tests_leave_only_their_reads_and_work() {
+        let source = "x xyz";
+        let text = SourceText::new(source).unwrap();
+        for (expected, found) in [(true, true), (true, false), (false, true), (false, false)] {
+            let mut p = parser(&text, source);
+            let mut out = Children::new(0, None);
+            let mut c = SyntaxContext::new(&mut p, &mut out);
+            assert!(c.call(0, 0, 0).unwrap());
+            let (nodes, work) = (c.parser.arena.mark(), c.parser.work);
+            let test = c.begin_test();
+            // Adds a child and moves on, then fails.
+            assert!(c.literal::<1, false>(b"x").unwrap());
+            c.parser.position = 0;
+            assert!(c.call(0, 0, 0).unwrap());
+            assert!(!c.literal::<2, false>(b"yz").unwrap());
+            assert_eq!((c.parser.furthest, c.children_len()), (2, 2));
+            let result = Ok(found);
+            let matched = c.end_test(test, result, expected).unwrap();
+            assert_eq!(matched, expected == found);
+            assert_eq!((c.parser.position, c.children_len()), (1, 1));
+            // A failed test fails at its own position, not where it read to.
+            assert_eq!(c.parser.furthest, usize::from(!matched));
+            assert_eq!(c.parser.arena.mark(), nodes);
+            assert!(c.parser.work > work);
+            assert!(c.parser.source.observed() > 3);
+        }
+        let mut p = parser(&text, source);
+        let mut out = Children::new(0, None);
+        let mut c = SyntaxContext::new(&mut p, &mut out);
+        let test = c.begin_test();
+        let error = Diagnostic::new("limit", [0, 0], "inside");
+        let stop = c.parser.stop(error.clone());
+        let stopped = c.end_test(test, Err(stop), false);
+        assert_eq!(c.parser.resumed(stopped), Err(error));
+    }
+    #[test]
+    fn forks_decide_operands_as_their_leads_do() {
+        const WORD: Expr = Expr::Ref(1);
+        const A: Expr = Expr::Literal("a");
+        let bodies: Vec<(bool, Expr<'static>)> = vec![
+            (
+                false,
+                Expr::Pratt {
+                    prefixes: &[2, 3, 4, 5, 6, 7, 8, 9, 10],
+                    infixes: &[],
+                    memoize: false,
+                },
+            ),
+            (
+                true,
+                Expr::Repeat {
+                    inner: &Expr::Class(&[('a', 'z'), ('é', 'é')]),
+                    min: 1,
+                    max: u32::MAX,
+                },
+            ),
+            (false, A),
+            (false, Expr::Sequence(&[A, Expr::Literal("x"), A])),
+            (false, Expr::Sequence(&[A, Expr::Literal("y")])),
+            (false, Expr::Literal("ab")),
+            (false, Expr::Sequence(&[WORD, Expr::Literal("=>")])),
+            (
+                false,
+                Expr::Choice(&[
+                    Expr::Sequence(&[WORD, Expr::Literal("=>")]),
+                    Expr::Sequence(&[A, WORD]),
+                    Expr::Literal("("),
+                ]),
+            ),
+            (false, Expr::Sequence(&[Expr::Any, A])),
+            (false, Expr::Sequence(&[Expr::Literal("é"), WORD])),
+            (false, Expr::Sequence(&[Expr::Literal("("), WORD])),
+        ];
+        let rules: Vec<_> = bodies
+            .into_iter()
+            .map(|(lexical, expr)| Rule {
+                name: "Test",
+                lexical,
+                expr,
+                action: Action::None,
+                ..LANGUAGE.rules[0]
+            })
+            .collect();
+        let language: &'static Language<'static> = Box::leak(Box::new(Language {
+            rules: Box::leak(rules.into_boxed_slice()),
+            ..LANGUAGE
+        }));
+        let mut decisions = std::collections::HashSet::new();
+        for source in [
+            "a", "a x", "a x a", "a  y", "a b", "ab", "ab => a", "a => a", "a/*c*/=>", "b", "b =>",
+            "é", "é =>", "é a", "(", "( a", "(1", "1", "", " a x",
+        ] {
+            let text = SourceText::new(source).unwrap();
+            let decide = |forked: bool| {
+                let mut p = parser_of(language, &text, source);
+                let dispatch = LocalArc::clone(&p.dispatch);
+                let plan = dispatch.pratt(0).unwrap();
+                let (at, character) = p.dispatch_peek(true).unwrap();
+                p.furthest = 0;
+                let mut peek = Peek::new(at, character);
+                let accepted: Vec<usize> = if forked {
+                    let fork = plan.fork(character, &dispatch)?;
+                    let accepted = p.fork_accepts(fork, &mut peek, 1);
+                    fork.indexes(accepted).collect()
+                } else {
+                    plan.prefix_candidates(character)
+                        .filter(|&index| {
+                            let Some(lead) = dispatch.lead(plan.prefixes[index].id) else {
+                                return true;
+                            };
+                            let failure = p.lead_rejects(lead, &mut peek, 1);
+                            p.furthest = p.furthest.max(failure.unwrap_or(0));
+                            failure.is_none()
+                        })
+                        .collect()
+                };
+                Some((accepted, p.furthest, p.position))
+            };
+            if let Some(forked) = decide(true) {
+                assert_eq!(Some(&forked), decide(false).as_ref(), "{source:?}");
+                decisions.insert(forked.0);
+            }
+        }
+        assert!(decisions.len() >= 6, "{decisions:?}");
     }
     #[test]
     fn native_callback_guard_checks_stack_without_charging_logical_work() {
