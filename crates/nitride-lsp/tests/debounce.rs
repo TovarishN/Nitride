@@ -66,7 +66,10 @@ fn run_with(
     nitride_lsp::serve(
         std::io::Cursor::new(input),
         &mut output,
-        nitride_lsp::ServeOptions { debounce },
+        nitride_lsp::ServeOptions {
+            debounce,
+            ..Default::default()
+        },
     )
     .unwrap();
     unframe(&output.bytes)

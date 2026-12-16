@@ -55,7 +55,7 @@ fn nproj_wins_over_nitrogen_json() {
         "nitrogen.json",
         r#"{"languages":[{"name":"B","extensions":[".b"],"grammars":["a/m.ngr"],"start":"M.Program"}]}"#,
     );
-    let read = manifest::read(&dir, &no_buffers);
+    let read = manifest::read(&dir, &no_buffers, &Default::default());
     let paths: Vec<_> = read.iter().map(|(p, _)| p.clone()).collect();
     assert_eq!(paths, [root, dir.join("a/A.nproj")]);
     let names: Vec<_> = read
@@ -74,7 +74,7 @@ fn falls_back_to_nitrogen_json() {
         "nitrogen.json",
         r#"{"languages":[{"name":"B","extensions":[".b"],"grammars":["m.ngr"],"start":"M.Program","catalog":"c.json","mode":"typed","sources":["x.cs"]}]}"#,
     );
-    let read = manifest::read(&dir, &no_buffers);
+    let read = manifest::read(&dir, &no_buffers, &Default::default());
     assert_eq!(read.len(), 1);
     assert_eq!(read[0].0, dir.join("nitrogen.json"));
     let entry = &read[0].1.as_ref().unwrap().0[0];
@@ -85,7 +85,7 @@ fn falls_back_to_nitrogen_json() {
 
 #[test]
 fn no_manifest_reads_nothing() {
-    assert!(manifest::read(&scratch("empty"), &no_buffers).is_empty());
+    assert!(manifest::read(&scratch("empty"), &no_buffers, &Default::default()).is_empty());
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn typed_follows_catalog() {
         "language S { extensions .s; grammar ../m.ngr; start M.Program; }",
     );
     workspace(&dir, &["t", "s"]);
-    let entries: Vec<_> = manifest::read(&dir, &no_buffers)
+    let entries: Vec<_> = manifest::read(&dir, &no_buffers, &Default::default())
         .into_iter()
         .flat_map(|(_, parsed)| parsed.unwrap().0)
         .collect();

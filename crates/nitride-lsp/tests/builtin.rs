@@ -1,0 +1,197 @@
+//! Languages a program builds in, with host functions of its own: the Engine
+//! language, whose functions only its fixture crate has.
+mod support;
+use nitride_core::{CancellationToken, with_cancellation};
+use nitride_engine_fixture::{GRAMMAR, NATIVES, PROJECT, SAMPLE};
+use nitride_lsp::registry::Registry;
+use nitride_lsp::{BuiltinLanguage, Builtins, ServeOptions, analysis};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+use support::*;
+
+/// Engine, and a second language of the same suffix, whose only text is
+/// `later`.
+const LATER: &str = "syntax module Later { syntax File = \"later\"; }";
+static BUILTINS: Builtins = Builtins {
+    languages: &[
+        BuiltinLanguage {
+            name: "Engine",
+            project: "engine/Engine.nproj",
+            extensions: &[".engine"],
+        },
+        BuiltinLanguage {
+            name: "Later",
+            project: "later/Later.nproj",
+            extensions: &[".engine"],
+        },
+    ],
+    files: &[
+        ("engine/Engine.nproj", PROJECT),
+        ("engine/Engine.ngr", GRAMMAR),
+        (
+            "later/Later.nproj",
+            "language Later { extensions .engine; grammar ../shared/Later.ngr; start Later.File; }",
+        ),
+        ("shared/Later.ngr", LATER),
+    ],
+    versioned: Some((".engine", "Engine")),
+};
+
+fn options(debounce: Duration) -> ServeOptions {
+    ServeOptions {
+        debounce,
+        natives: NATIVES,
+        builtins: Some(&BUILTINS),
+    }
+}
+
+/// A session that names `version`; returns every server message.
+fn run(root: &Path, version: Option<&str>, messages: Vec<Value>) -> Vec<Value> {
+    let mut first = initialize(1, root);
+    if let Some(version) = version {
+        first["params"]["initializationOptions"] = json!({"languageVersion": version});
+    }
+    let mut input = frame(&first);
+    for message in &messages {
+        input.extend(frame(message));
+    }
+    input.extend(frame(&request(9999, "shutdown", Value::Null)));
+    input.extend(frame(&notification("exit", Value::Null)));
+    let mut output = Vec::new();
+    nitride_lsp::serve(
+        std::io::Cursor::new(input),
+        &mut output,
+        options(Duration::ZERO),
+    )
+    .unwrap();
+    unframe(&output)
+}
+
+fn tokens(id: u64, path: &Path) -> Value {
+    request(
+        id,
+        "textDocument/semanticTokens/full",
+        json!({"textDocument":{"uri":uri(path)}}),
+    )
+}
+
+fn shown(messages: &[Value]) -> Vec<&str> {
+    messages
+        .iter()
+        .filter(|m| m["method"] == "window/showMessage")
+        .map(|m| m["params"]["message"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_builtin_language_serves_a_file_without_a_workspace() {
+    let root = scratch("builtin-serves");
+    let path = root.join("a.engine");
+    let messages = run(&root, None, vec![open(&path, SAMPLE), tokens(2, &path)]);
+    assert_eq!(diagnostics(&messages, &path), json!([]));
+    let data = &response(&messages, 2)["result"]["data"];
+    assert!(data.as_array().unwrap().len() > 100, "{data}");
+    assert!(shown(&messages).is_empty());
+
+    let broken = run(&root, None, vec![open(&path, "type A { int }")]);
+    assert_ne!(diagnostics(&broken, &path), json!([]));
+}
+
+#[test]
+fn builtins_load_on_first_use() {
+    let mut registry = Registry::new(NATIVES, Some(&BUILTINS), None);
+    registry.reload(&[scratch("builtin-lazy")], &|_| None);
+    assert!(registry.loaded_builtins().is_empty());
+    let copy = registry.clone();
+    let path = PathBuf::from("/x/a.engine");
+    assert!(analysis::analyze(&copy, Path::new("/x/a.txt"), "", &|_| None).is_none());
+    assert!(registry.loaded_builtins().is_empty());
+    // Analysis runs on a copy of the registry; what it loads is shared.
+    assert!(analysis::analyze(&copy, &path, SAMPLE, &|_| None).is_some());
+    assert_eq!(registry.loaded_builtins(), ["Engine"]);
+}
+
+#[test]
+fn a_cancelled_first_analysis_still_leaves_a_working_language() {
+    let path = Path::new("/x/a.engine");
+    // An edit can supersede the analysis at any of its checks.
+    for checks in [1, 2, 3, 5, 10, 100] {
+        let registry = Registry::new(NATIVES, Some(&BUILTINS), None);
+        let seen = AtomicUsize::new(0);
+        let token = CancellationToken::from_predicate(move || {
+            seen.fetch_add(1, Ordering::Relaxed) >= checks
+        });
+        let _ = with_cancellation(&token, || {
+            analysis::analyze(&registry, path, SAMPLE, &|_| None)
+        });
+        let analysis = analysis::analyze(&registry, path, SAMPLE, &|_| None).unwrap();
+        assert!(
+            analysis.problems.is_empty(),
+            "{checks}: {:?}",
+            analysis.problems
+        );
+    }
+}
+
+#[test]
+fn the_version_option_selects_the_language() {
+    let root = scratch("builtin-version");
+    let path = root.join("a.engine");
+    let named = run(&root, Some("Later"), vec![open(&path, "later")]);
+    assert_eq!(diagnostics(&named, &path), json!([]));
+    let default = run(&root, None, vec![open(&path, "later")]);
+    assert_ne!(diagnostics(&default, &path), json!([]));
+}
+
+#[test]
+fn an_unknown_version_keeps_the_default_and_warns() {
+    let root = scratch("builtin-unknown");
+    let path = root.join("a.engine");
+    let messages = run(&root, Some("Sooner"), vec![open(&path, SAMPLE)]);
+    assert_eq!(
+        shown(&messages),
+        ["Unknown language version Sooner; using Engine. Available: Engine, Later."]
+    );
+    assert_eq!(diagnostics(&messages, &path), json!([]));
+}
+
+#[test]
+fn workspace_languages_win_over_builtins() {
+    let root = scratch("builtin-workspace");
+    let grammar = root.join("Mine.ngr");
+    let text = |word: &str| format!("syntax module Mine {{ syntax File = \"{word}\"; }}");
+    std::fs::write(&grammar, text("mine")).unwrap();
+    std::fs::write(
+        root.join("nitride.nproj"),
+        "language Mine { extensions .engine; grammar Mine.ngr; start Mine.File; }",
+    )
+    .unwrap();
+    let path = root.join("a.engine");
+    let messages = run(
+        &root,
+        None,
+        vec![
+            open(&path, "mine"),
+            marker(2),
+            open(&grammar, &text("mine")),
+            change(&grammar, 2, &text("yours")),
+            marker(3),
+        ],
+    );
+    let before = &messages[..messages.iter().position(|m| m["id"] == 2).unwrap()];
+    assert_eq!(diagnostics(before, &path), json!([]));
+    assert_ne!(diagnostics(after(&messages, 2), &path), json!([]));
+}
+
+#[test]
+fn builtin_extensions_are_reported_to_the_client() {
+    let root = scratch("builtin-extensions");
+    let messages = run(
+        &root,
+        None,
+        vec![request(2, "nitride/languageExtensions", json!({}))],
+    );
+    assert_eq!(response(&messages, 2)["result"], json!([".engine"]));
+}

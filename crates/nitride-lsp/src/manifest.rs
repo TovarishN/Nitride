@@ -1,5 +1,6 @@
 //! Workspace manifests: `nitride.nproj` and the language files it includes,
 //! else Nitrogen's `nitrogen.json` (until Nitrogen reads `.nproj`).
+use nitride_core::natives::Natives;
 use nitride_prepare::{ProjectLanguage, Source};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -45,11 +46,15 @@ pub type Parsed = Result<(Vec<Entry>, Vec<ManifestError>), Vec<ManifestError>>;
 /// problems: `nitride.nproj` (problems only) and every `.nproj` it includes,
 /// else `nitrogen.json`, whose languages are syntax-only. `open` supplies
 /// editor buffers, which win over disk.
-pub fn read(folder: &Path, open: &dyn Fn(&Path) -> Option<String>) -> Vec<(PathBuf, Parsed)> {
+pub fn read(
+    folder: &Path,
+    open: &dyn Fn(&Path) -> Option<String>,
+    natives: &Natives,
+) -> Vec<(PathBuf, Parsed)> {
     let text = |path: &Path| open(path).or_else(|| std::fs::read_to_string(path).ok());
     let workspace = folder.join(NAMES[0]);
     if let Some(source) = text(&workspace) {
-        return projects(&workspace, source, &text, open);
+        return projects(&workspace, source, &text, open, natives);
     }
     let fallback = folder.join(NAMES[1]);
     match text(&fallback) {
@@ -63,6 +68,7 @@ fn projects(
     text: String,
     read: &dyn Fn(&Path) -> Option<String>,
     open: &dyn Fn(&Path) -> Option<String>,
+    natives: &Natives,
 ) -> Vec<(PathBuf, Parsed)> {
     let source = Source {
         path: workspace.display().to_string(),
@@ -72,7 +78,7 @@ fn projects(
     if nitride_prepare::project_outline(&source)
         .is_ok_and(|items| items.first().is_some_and(|i| i.kind == "language"))
     {
-        let parsed = nitride_prepare::read_language(&source, &exists)
+        let parsed = nitride_prepare::read_language_in(&source, &exists, natives)
             .map(|language| (vec![entry(language)], vec![]))
             .map_err(|errors| {
                 errors
@@ -85,7 +91,7 @@ fn projects(
             });
         return vec![(workspace.to_owned(), parsed)];
     }
-    let resolved = nitride_prepare::read_workspace(&source, read, &exists);
+    let resolved = nitride_prepare::read_workspace_in(&source, read, &exists, natives);
     if resolved.damaged {
         // Mid-edit, often: the registry keeps the languages it included.
         let problems = resolved.errors.into_iter().map(|e| ManifestError {
@@ -120,6 +126,7 @@ fn projects(
 pub fn language_beside(
     grammar: &Path,
     open: &dyn Fn(&Path) -> Option<String>,
+    natives: &Natives,
 ) -> Option<(PathBuf, Entry)> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(grammar.parent()?)
         .ok()?
@@ -136,7 +143,7 @@ pub fn language_beside(
                 path: path.display().to_string(),
                 text,
             };
-            let language = nitride_prepare::read_language(&source, &exists).ok()?;
+            let language = nitride_prepare::read_language_in(&source, &exists, natives).ok()?;
             language
                 .grammars
                 .iter()
@@ -147,7 +154,7 @@ pub fn language_beside(
     (found.len() == 1).then(|| found.remove(0))
 }
 
-fn entry(language: ProjectLanguage) -> Entry {
+pub(crate) fn entry(language: ProjectLanguage) -> Entry {
     Entry {
         trivia: language.trivia,
         mode: if language.typed() {

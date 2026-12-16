@@ -8,7 +8,7 @@ use crate::grammar_index::{self, GrammarIndex};
 use crate::lines::LineIndex;
 use crate::navigation::{self, GrammarAt};
 use crate::registry::Registry;
-use crate::{ServeOptions, rpc, structure, tokens, uri};
+use crate::{Builtins, ServeOptions, rpc, structure, tokens, uri};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, BufRead, Write};
@@ -48,6 +48,9 @@ pub struct Server<W: Write> {
     timing: schedule::Schedule,
     folders: Vec<PathBuf>,
     pub registry: Registry,
+    builtins: Option<&'static Builtins>,
+    /// A warning to show once the client is initialized.
+    notice: Option<String>,
     /// Manifests, grammars or catalogs changed since languages were loaded.
     reload: bool,
     pub analyses: HashMap<String, Arc<Analysis>>,
@@ -96,7 +99,7 @@ fn run_with_analyzer(
         }
         let _ = input_sender.send(Incoming::End);
     });
-    let mut server = Server::new(output, options.debounce);
+    let mut server = Server::new(output, &options);
     if !options.debounce.is_zero() {
         server.jobs.worker = Some(background::Worker::spawn(
             move |done| {
@@ -175,7 +178,7 @@ impl<W: Write> Drop for Server<W> {
 }
 
 impl<W: Write> Server<W> {
-    fn new(output: W, debounce: Duration) -> Self {
+    fn new(output: W, options: &ServeOptions) -> Self {
         Self {
             output,
             shutdown: false,
@@ -185,10 +188,12 @@ impl<W: Write> Server<W> {
             disk_pending: BTreeSet::new(),
             disk_published: BTreeSet::new(),
             workspace_folders_changed: false,
-            debounce,
+            debounce: options.debounce,
             timing: schedule::Schedule::default(),
             folders: Vec::new(),
-            registry: Registry::default(),
+            registry: Registry::new(options.natives, options.builtins, None),
+            builtins: options.builtins,
+            notice: None,
             reload: false,
             analyses: HashMap::new(),
             grammars: None,
@@ -242,7 +247,13 @@ impl<W: Write> Server<W> {
             _ => self.request(&method, &params),
         };
         match result {
-            Ok(result) => self.send(json!({"jsonrpc":"2.0","id":id,"result":result}))?,
+            Ok(result) => {
+                self.send(json!({"jsonrpc":"2.0","id":id,"result":result}))?;
+                if let Some(notice) = self.notice.take() {
+                    self.send(json!({"jsonrpc":"2.0","method":"window/showMessage",
+                        "params":{"type":2,"message":notice}}))?;
+                }
+            }
             Err((code, message)) => self.error(id, code, &message)?,
         }
         Ok(false)
@@ -255,6 +266,13 @@ impl<W: Write> Server<W> {
             .unwrap_or_else(|| params["rootUri"].as_str().into_iter().collect::<Vec<_>>());
         self.folders = folders.into_iter().filter_map(uri::to_path).collect();
         self.reload = true;
+        if let Some(builtins) = self.builtins
+            && let Some(name) = params["initializationOptions"]["languageVersion"].as_str()
+        {
+            let version = builtins.version(name);
+            self.notice = version.as_ref().err().cloned();
+            self.registry = Registry::new(*self.registry.natives(), self.builtins, version.ok());
+        }
         self.project_create = params["capabilities"]["workspace"]["workspaceEdit"]["documentChanges"]
             == true
             && params["capabilities"]["workspace"]["workspaceEdit"]["resourceOperations"]
@@ -647,12 +665,7 @@ impl<W: Write> Server<W> {
                     self.reload_languages()
                         .map_err(|e| (INVALID_REQUEST, e.to_string()))?;
                 }
-                let mut extensions: Vec<&str> = self
-                    .registry
-                    .languages()
-                    .iter()
-                    .flat_map(|l| l.entry.extensions.iter().map(String::as_str))
-                    .collect();
+                let mut extensions = self.registry.extensions();
                 extensions.sort_unstable();
                 extensions.dedup();
                 Ok(json!(extensions))
@@ -744,8 +757,11 @@ impl<W: Write> Server<W> {
             let mut libraries = self.registry.libraries_at(&path);
             if self.registry.using_grammar(&path).next().is_none()
                 && self.registry.using_catalog(&path).next().is_none()
-                && let Some((manifest, entry)) =
-                    crate::manifest::language_beside(&path, &|p| buffers.get(p))
+                && let Some((manifest, entry)) = crate::manifest::language_beside(
+                    &path,
+                    &|p| buffers.get(p),
+                    self.registry.natives(),
+                )
             {
                 let text = buffers
                     .get(&manifest)
@@ -794,7 +810,7 @@ impl<W: Write> Server<W> {
                 return None;
             };
         let path = uri::to_path(uri)?;
-        let language = self.registry.for_path(&path)?;
+        let language = self.registry.workspace_language(&path)?;
         let set: Vec<PathBuf> = language
             .entry
             .catalogs
@@ -1225,7 +1241,13 @@ mod scheduling_tests {
 
     #[test]
     fn unrelated_stale_and_invalid_notifications_keep_the_edit_deadline() {
-        let mut server = Server::new(Vec::new(), Duration::from_millis(20));
+        let mut server = Server::new(
+            Vec::new(),
+            &ServeOptions {
+                debounce: Duration::from_millis(20),
+                ..Default::default()
+            },
+        );
         let uri = "file:///document.simple";
         server
             .notification(
@@ -1273,7 +1295,13 @@ mod scheduling_tests {
 
     #[test]
     fn initial_reload_waits_for_the_initialized_notification() {
-        let mut server = Server::new(Vec::new(), Duration::from_millis(20));
+        let mut server = Server::new(
+            Vec::new(),
+            &ServeOptions {
+                debounce: Duration::from_millis(20),
+                ..Default::default()
+            },
+        );
         server.initialize(&json!({}));
         assert!(server.reload);
         assert!(server.timing.reload.is_none());
@@ -1293,7 +1321,13 @@ mod navigation_cache_tests {
     fn navigation_reuses_grammar_index_until_document_changes() {
         let uri = "file:///nitride-navigation-cache.ngr";
         let text = "syntax module Example { function Identity(word: Grammar.Text): Grammar.Rule = word; token Word = Identity(\"word\"); }";
-        let mut server = Server::new(Vec::new(), Duration::ZERO);
+        let mut server = Server::new(
+            Vec::new(),
+            &ServeOptions {
+                debounce: Duration::ZERO,
+                ..Default::default()
+            },
+        );
         server
             .notification(
                 "textDocument/didOpen",

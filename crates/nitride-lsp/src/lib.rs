@@ -5,6 +5,7 @@
 pub mod actions;
 pub mod analysis;
 mod background;
+mod builtin;
 mod completion;
 pub mod document;
 mod format;
@@ -26,6 +27,8 @@ mod tokens;
 pub(crate) mod uri;
 mod values;
 
+pub use builtin::{BuiltinLanguage, Builtins};
+use nitride_core::natives::Natives;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug)]
@@ -34,12 +37,18 @@ pub struct ServeOptions {
     /// background document analysis. Zero keeps synchronous analysis after
     /// every message, which preserves exact scripted sessions.
     pub debounce: Duration,
+    /// The host functions and preprocessors grammars may name.
+    pub natives: Natives,
+    /// Languages for files no workspace language claims.
+    pub builtins: Option<&'static Builtins>,
 }
 
 impl Default for ServeOptions {
     fn default() -> Self {
         Self {
             debounce: Duration::from_millis(150),
+            natives: nitride_core::csharp::NATIVES,
+            builtins: None,
         }
     }
 }
