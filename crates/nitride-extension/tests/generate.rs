@@ -90,6 +90,11 @@ fn writes_both_extensions() {
     let languages = &package["contributes"]["languages"];
     assert_eq!(languages[0]["id"], "enginelike");
     assert_eq!(languages[0]["extensions"], json!([".engine", ".engine2"]));
+    // VS Code starts an extension by itself only for languages it configures.
+    assert_eq!(
+        package["activationEvents"],
+        json!(["onLanguage:enginelike"])
+    );
     let settings = &package["contributes"]["configuration"]["properties"];
     let version = &settings["engine-lang.languageVersion"];
     assert_eq!(version["enum"], json!(["One", "Two"]));

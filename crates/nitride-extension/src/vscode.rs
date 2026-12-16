@@ -80,6 +80,12 @@ fn package(description: &Description, options: &Options) -> Value {
             }),
         })
         .collect();
+    // VS Code starts the extension by itself only for languages it configures.
+    let existing = description.languages.iter();
+    let activation: Vec<_> = existing
+        .filter_map(|l| l.existing.vscode.as_ref())
+        .map(|name| format!("onLanguage:{name}"))
+        .collect();
     let mut properties = Map::new();
     properties.insert(
         format!("{id}.server.path"),
@@ -118,7 +124,7 @@ fn package(description: &Description, options: &Options) -> Value {
         "categories": ["Programming Languages"],
         "engines": pinned["engines"],
         "main": "./out/extension.js",
-        "activationEvents": [],
+        "activationEvents": activation,
         "contributes": {
             "languages": languages,
             "configuration": {"title": description.name, "properties": properties},
