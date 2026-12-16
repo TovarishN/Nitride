@@ -32,15 +32,15 @@ function build(name, flags, features = []) {
   command('cargo', ['build', '--offline', '--verbose', '--release', '--manifest-path', manifest,
     '--target', target, '--target-dir', path.join(out, name), ...features], { RUSTFLAGS: flags }, `${name}-build.log`);
 }
-// Same deterministic valid source generator as csharp4_scaling.py, LF bytes.
+// The same source as `generated` in scripts/workloads.py, LF bytes.
 function generated(size) {
-  let source = 'using System;\nusing System.Linq;\n';
+  let source = 'use System;\nuse System.Linq;\n';
   for (let i = 0; source.length < size; i++) source +=
-    `namespace N${i} { public class C${i}<T> where T : class {\n` +
+    `type N${i} { type C${i}<T> {\n` +
     `int f${i} = ${i};\n` +
-    `public string Name { get { return "n${i}"; } set { } }\n` +
-    `int F(int x) { if (x > ${i}) { return x * 2 + f${i}; } else { for (int i = 0; i < x; i++) { x += i; } return x; } }\n` +
-    `void Q() { var xs = from a in new[] { ${i}, 2, 3 } where a > 1 select a * 2; Func<int, int> g = y => y + ${i}; g(1); }\n` + '} }\n';
+    `string Name { get; set; }\n` +
+    `int F(int x) { if (x > ${i}) { return x * 2 + f${i}; } else { while (i < x) { x = x + i; } return x; } }\n` +
+    `void Q() { var xs = from a in new List(${i}, 2, 3) where a > 1 select a * 2; Func<int, int> g = (y) => y + ${i}; g(1); }\n` + '} }\n';
   return source;
 }
 function damage(source, pattern) {
@@ -51,7 +51,7 @@ function damage(source, pattern) {
     : source.slice(0, at) + '@ '.repeat(64) + source.slice(at);
 }
 function fixture(id, source, mode) {
-  const file = path.join(out, id + '.cs');
+  const file = path.join(out, id + '.engine');
   fs.writeFileSync(file, source);
   return { id, file, mode, bytes: Buffer.byteLength(source), sha256: sha(file) };
 }
@@ -62,8 +62,8 @@ for (const size of [256 << 10, 4 << 20]) {
     cases.push(fixture(`${size}-${pattern}`, damage(source, pattern), pattern === 'valid' ? 'strict' : 'recover'));
 }
 cases.push(fixture('16m-valid', generated(16 << 20), 'strict'));
-cases.push(fixture('long-trivia', `/*${' long comment '.repeat(18000)}*/\nclass C { string s = "${'abcdef'.repeat(16000)}"; }`, 'strict'));
-cases.push(fixture('unicode', '// café Ελληνικά 日本語\nclass Café { string s = "日本語😀"; }\n'.repeat(1), 'strict'));
+cases.push(fixture('long-trivia', `/*${' long comment '.repeat(18000)}*/\ntype C { string s = "${'abcdef'.repeat(16000)}"; }`, 'strict'));
+cases.push(fixture('unicode', '// café Ελληνικά 日本語\ntype Café { string s = "日本語😀"; }\n'.repeat(1), 'strict'));
 const training = ['valid', 'one', 'junk', 'dense'].map(p => fixture(`train-${p}`, damage(generated(64 << 10), p), p === 'valid' ? 'strict' : 'recover'));
 const variants = { portable: '', native: '-Ctarget-cpu=native' };
 for (const [name, flags] of Object.entries(variants)) build(name, flags);
@@ -97,14 +97,14 @@ if (process.env.NITRIDE_AUDIT_ASCII === '1') {
     variants['ascii-feature-pgo'] = `-Cprofile-use=${merged} -Cllvm-args=-pgo-warn-missing-function`;
     build('ascii-feature-pgo', variants['ascii-feature-pgo'], features);
   }
-  cases.push(fixture('string-1m', `class C { string s = "${'a'.repeat(1 << 20)}"; }`, 'strict'));
+  cases.push(fixture('string-1m', `type C { string s = "${'a'.repeat(1 << 20)}"; }`, 'strict'));
 }
 const report = { date: new Date().toISOString(), host: os.platform(), cpu: os.cpus()[0].model,
   toolchain: command('rustc', ['-vV']), revision: command('git', ['rev-parse', 'HEAD']),
   method: '5 fresh processes per case/variant, rotating and reversing variant order; one untimed warmup per case/variant. Ordinary allocator. Parse phase excludes source I/O, export, fingerprint and process launch. Separate 64 KiB PGO training, same generator family. LF UTF-8 input. No affinity pinning.',
   variants: Object.fromEntries(Object.entries(variants).map(([name, flags]) => [name, { flags, features: name.startsWith('ascii-feature') ? ['nitride-core/simd-ascii-runs'] : [], binary_sha256: sha(binary(name)), binary_bytes: fs.statSync(binary(name)).size }])),
   cases: [], mismatches: [] };
-report.harness_sources = Object.fromEntries(['Cargo.toml', 'Cargo.lock', 'build.rs', 'src/main.rs'].map(f => [f, sha(path.join(root, 'scripts/compiler-audit', f))]));
+report.harness_sources = Object.fromEntries(['Cargo.toml', 'Cargo.lock', 'src/main.rs'].map(f => [f, sha(path.join(root, 'scripts/compiler-audit', f))]));
 report.training = { bytes_target: 64 << 10, patterns: ['valid', 'one', 'junk', 'dense'],
   profile: 'Portable profile shared by pgo/native-pgo; separate feature-enabled training for ascii-feature-pgo when requested. Training includes export/fingerprint validation.',
   ascii_profile_sha256: fs.existsSync(path.join(out, 'ascii-training.profdata')) ? sha(path.join(out, 'ascii-training.profdata')) : null,

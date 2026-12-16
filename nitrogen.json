@@ -149,46 +149,6 @@
       "namespace": "Nitride.Grammar.Syntax"
     },
     {
-      "name": "CSharp4",
-      "extensions": [
-        ".csharp4"
-      ],
-      "grammars": [
-        "languages/csharp/Grammars/Core.ngr",
-        "languages/csharp/Grammars/Lexical.ngr",
-        "languages/csharp/Grammars/NamesTypes.ngr",
-        "languages/csharp/Grammars/Expressions.ngr",
-        "languages/csharp/Grammars/Statements.ngr",
-        "languages/csharp/Grammars/Attributes.ngr",
-        "languages/csharp/Grammars/Declarations.ngr",
-        "languages/csharp/Grammars/CompilationUnits.ngr",
-        "languages/csharp/Grammars/Unsafe.ngr",
-        "languages/csharp/Grammars/GlobalTargetsThird.ngr",
-        "languages/csharp/Grammars/Generics.ngr",
-        "languages/csharp/Grammars/NullableValues.ngr",
-        "languages/csharp/Grammars/AnonymousMethods.ngr",
-        "languages/csharp/Grammars/Iterators.ngr",
-        "languages/csharp/Grammars/DefaultValues.ngr",
-        "languages/csharp/Grammars/DeclarationForms.ngr",
-        "languages/csharp/Grammars/AliasQualification.ngr",
-        "languages/csharp/Grammars/GenericUnsafe.ngr",
-        "languages/csharp/Grammars/FixedBuffers.ngr",
-        "languages/csharp/Grammars/Lambdas.ngr",
-        "languages/csharp/Grammars/Queries.ngr",
-        "languages/csharp/Grammars/ObjectInitializers.ngr",
-        "languages/csharp/Grammars/AnonymousTypes.ngr",
-        "languages/csharp/Grammars/ImplicitArrays.ngr",
-        "languages/csharp/Grammars/ExtensionReceivers.ngr",
-        "languages/csharp/Grammars/GenericFollowersThird.ngr",
-        "languages/csharp/Grammars/NamedArguments.ngr",
-        "languages/csharp/Grammars/OptionalParameters.ngr",
-        "languages/csharp/Grammars/Variance.ngr",
-        "languages/csharp/Grammars/GenericFollowersFourth.ngr"
-      ],
-      "start": "CSharp.CompilationUnits.CompilationUnit",
-      "namespace": "Nitride.Reference.CSharp4"
-    },
-    {
       "name": "Context",
       "extensions": [
         ".context"

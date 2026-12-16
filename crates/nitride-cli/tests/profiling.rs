@@ -94,9 +94,9 @@ fn profile_separates_engine_and_export_storage() {
 #[test]
 fn snapshot_profile_keeps_export_out_of_parse_measurement() {
     let path = std::env::temp_dir().join(format!("nitride-snapshot-{}.cs", std::process::id()));
-    std::fs::write(&path, "class C { int A(){return 123;} }").unwrap();
+    std::fs::write(&path, "type C { int A(){return 123;} }").unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_nitride-profile"))
-        .args(["--snapshot", "csharp4", path.to_str().unwrap()])
+        .args(["--snapshot", "engine", path.to_str().unwrap()])
         .output()
         .unwrap();
     std::fs::remove_file(path).unwrap();
@@ -121,9 +121,9 @@ fn recovered_snapshot_storage_matches_allocator() {
         "nitride-snapshot-recover-{}.cs",
         std::process::id()
     ));
-    std::fs::write(&path, "class C { int A(){ return 1 } }").unwrap();
+    std::fs::write(&path, "type C { int A(){ return 1 } }").unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_nitride-profile"))
-        .args(["--snapshot-recover", "csharp4", path.to_str().unwrap()])
+        .args(["--snapshot-recover", "engine", path.to_str().unwrap()])
         .output()
         .unwrap();
     std::fs::remove_file(path).unwrap();
@@ -145,7 +145,7 @@ fn profiler_edits_measure_reuse_and_shared_reader_storage() {
     let prefix = std::env::temp_dir().join(format!("nitride-edits-{}", std::process::id()));
     let source = prefix.with_extension("cs");
     let edits = prefix.with_extension("json");
-    let text = "class C { int A(){ return 111; } int B(){ return 222; } }";
+    let text = "type C { int A(){ return 111; } int B(){ return 222; } }";
     let at = text.find("111").unwrap();
     std::fs::write(&source, text).unwrap();
     std::fs::write(
@@ -157,7 +157,7 @@ fn profiler_edits_measure_reuse_and_shared_reader_storage() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_nitride-profile"))
         .args([
             "--edits",
-            "csharp4",
+            "engine",
             source.to_str().unwrap(),
             edits.to_str().unwrap(),
         ])
@@ -191,10 +191,10 @@ fn dropping_all_snapshot_readers_releases_all_dynamic_storage() {
 }
 
 #[test]
-fn dropping_csharp_snapshot_excludes_spill_thread_runtime_storage() {
+fn dropping_a_snapshot_excludes_spill_thread_runtime_storage() {
     // This grammar spills to a parser thread in musl debug builds. Runtime
     // storage that outlives that thread must not be charged to the snapshot.
-    check_snapshot_drop("csharp4", "class C { int A(){return 123;} }");
+    check_snapshot_drop("engine", "type C { int A(){return 123;} }");
 }
 
 fn check_snapshot_drop(language: &str, text: &str) {

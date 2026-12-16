@@ -11,8 +11,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from benchmark_checkpoint import ROOT, command, sha, source_identity
-from csharp4_scaling import generated
-from recovery_scaling import damaged
+from workloads import damaged, grammar
 
 PHASES = ('incremental_ns', 'fresh_ns', 'parse_update_ns', 'materialize_ns',
           'semantic_ns', 'editor_ns')
@@ -75,7 +74,7 @@ def measure(args, report):
               'separate. Medians are medians of process medians; no improvement claim.',
               'rows': []})
     with tempfile.TemporaryDirectory(prefix='nitride-editor-baseline-') as directory:
-        for language, sizes, make in [('csharp4', [256 << 10, 4 << 20], generated),
+        for language, sizes, make in [('nitridegrammar', [256 << 10, 4 << 20], grammar),
                                      ('portable', [16 << 10, 64 << 10], portable)]:
             for size in sizes:
                 for state in ['valid', 'missing-semicolon']:

@@ -1,4 +1,7 @@
-"""Compare frozen damage against each parser's own original tree; never rewrite inputs implicitly."""
+"""Compare frozen damage against the parser's own original tree; never rewrite inputs implicitly.
+
+CSNitride compares C# recovery against Roslyn the same way.
+"""
 import argparse
 from report_paths import report_path
 from collections import defaultdict
@@ -39,9 +42,8 @@ def native_items(source, observation):
     for node in observation["nodes"]:
         value = [node["rule"], node["missing"], raw[node["span"][0]:node["span"][1]].decode("utf-8") if node["lexical"] else [(e["label"], shapes[e["node"]]) for e in node["children"]]]
         shapes[node["id"]] = hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
-        csharp_unit = node["rule"].rsplit(".",1)[-1] in {"MemberDeclaration","StandardStatement","ClassTypeDeclaration","StructTypeDeclaration","InterfaceTypeDeclaration","EnumTypeDeclaration","ClassDeclaration","StructDeclaration","InterfaceDeclaration","EnumDeclaration","NamespaceDeclaration"}
         syntax_unit = node["rule"].rsplit(".",1)[-1] in {"Element","Empty"}
-        if node.get("item") or csharp_unit or syntax_unit:
+        if node.get("item") or syntax_unit:
             result.append({"span":node["span"],"shape":shapes[node["id"]],"kind":node["rule"]})
     return result
 
@@ -61,7 +63,7 @@ def coverage_complete(observation, source):
     return at == len(raw)
 
 
-def freeze(path, native, roslyn):
+def freeze(path, native):
     baselines, variants, skipped, excluded = [], [], [], []
     for baseline in [*frozen_baselines(),*generated_baselines()]:
         observation = native.query(baseline["profile"],baseline["source"])
@@ -71,11 +73,7 @@ def freeze(path, native, roslyn):
             continue
         baseline["sha256"] = hashlib.sha256(baseline["source"].encode()).hexdigest()
         baselines.append(baseline)
-        if baseline["profile"] == "csharp4":
-            reference = roslyn.query("csharp4",baseline["source"])
-            tokens = [t["span"] for t in reference["tokens"]]
-        else:
-            tokens = token_spans(baseline["source"])
+        tokens = token_spans(baseline["source"])
         for kind, edit in damages(baseline["source"],tokens,baseline["id"]):
             if edit is None:
                 skipped.append({"baseline":baseline["id"],"operation":kind,"reason":"no eligible source token/boundary"})
@@ -87,16 +85,14 @@ def freeze(path, native, roslyn):
     print(f"froze {len(baselines)} baselines, {len(variants)} edits, {len(skipped)} inapplicable operations",flush=True)
 
 
-def measure(manifest, native, roslyn):
-    originals, reference_originals, semantic_originals = {}, {}, {}
+def measure(manifest, native):
+    originals, semantic_originals = {}, {}
     cases = []
     for baseline in manifest["baselines"]:
         profile, source = baseline["profile"], baseline["source"]
         obs = native.query(profile,source)
         originals[baseline["id"]] = native_items(source,obs)
         semantic_originals[baseline["id"]] = semantic_items(obs)
-        if profile == "csharp4":
-            reference_originals[baseline["id"]] = roslyn.query(profile,source)
     by_id = {b["id"]:b for b in manifest["baselines"]}
     for index, variant in enumerate(manifest["variants"]):
         baseline = by_id[variant["baseline"]]
@@ -110,13 +106,6 @@ def measure(manifest, native, roslyn):
         error_end = edit.start + len(edit.replacement.encode("utf-8"))
         distance = min((max(edit.start-b,a-error_end,0) for a,b in diagnostic_spans),default=None)
         row = {"baseline":baseline["id"],"profile":profile,"operation":variant["operation"],"edit":variant["edit"],"native":native_score,"semantic":preservation(semantic_originals[baseline["id"]],semantic_items(obs,edit),edit),"native_diagnostics":len(diagnostic_spans),"native_total_diagnostics":len(obs["diagnostics"]),"diagnostic_distance":distance,"coverage":coverage_complete(obs,source),"parse_ns":obs["parse_ns"],"stats":obs["stats"]}
-        if profile == "csharp4":
-            reference = roslyn.query(profile,source)
-            original_ref = reference_originals[baseline["id"]]
-            common = {tuple(n["span"]) for n in before} & {tuple(n["span"]) for n in original_ref["items"]}
-            paired_native = preservation([n for n in before if tuple(n["span"]) in common],after,edit)
-            paired_ref = preservation([n for n in original_ref["items"] if tuple(n["span"]) in common],reference["items"],edit)
-            row.update({"roslyn":preservation(original_ref["items"],reference["items"],edit),"paired_native":paired_native,"paired_roslyn":paired_ref,"roslyn_diagnostics":len(reference["diagnostics"]),"roslyn_baseline_diagnostics":len(original_ref["diagnostics"]),"roslyn_parse_ns":reference["parse_ns"],"roslyn_version":reference["version"]})
         skipped = [r["span"] for r in obs["repairs"] if r["kind"] == "skipped"]
         row["skipped_bytes"] = sum(b-a for a,b in skipped)
         row["skipped_extent"] = [min(a for a,b in skipped),max(b for a,b in skipped)] if skipped else None
@@ -131,12 +120,10 @@ def measure(manifest, native, roslyn):
         group["fallbacks"] += row["stats"]["fallback_count"]
         group["native_diagnostics"] += row["native_diagnostics"]
         group["native_total_diagnostics"] += row["native_total_diagnostics"]
-        for engine in ["native","semantic","roslyn","paired_native","paired_roslyn"]:
+        for engine in ["native","semantic"]:
             if engine in row:
                 group[engine+"_eligible"] += row[engine]["eligible"]
                 group[engine+"_preserved"] += row[engine]["preserved"]
-        if "roslyn_diagnostics" in row:
-            group["roslyn_diagnostics"] += row["roslyn_diagnostics"]
     failures = quality_failures(totals)
     return {"native_sha256":hashlib.sha256((ROOT/"target/release/nitride").read_bytes()).hexdigest(),"seed":manifest["seed"],"baseline_diagnostics":[{"id":b["id"],"diagnostics":b["native_baseline_diagnostics"]} for b in manifest["baselines"] if b["native_baseline_diagnostics"]],"invalid_generated":len(manifest.get("invalid_generated",[])),"baselines":len(manifest["baselines"]),"variants":len(cases),"groups":dict(totals),"failures":failures,"cases":cases}
 
@@ -146,11 +133,6 @@ def quality_failures(totals):
     for name, group in totals.items():
         if group["coverage_failures"]:
             failures.append(f"{name}: source coverage failure")
-        if name.startswith("csharp4:"):
-            if group["paired_native_preserved"] < group["paired_roslyn_preserved"]:
-                failures.append(f"{name}: preserved {group['paired_native_preserved']}/{group['paired_native_eligible']}, Roslyn {group['paired_roslyn_preserved']}/{group['paired_roslyn_eligible']}")
-            if group["native_total_diagnostics"] > group["roslyn_diagnostics"]:
-                failures.append(f"{name}: {group['native_total_diagnostics']} diagnostics, Roslyn {group['roslyn_diagnostics']}")
     return failures
 
 
@@ -161,18 +143,16 @@ def main():
     parser.add_argument("--report",type=pathlib.Path,default=report_path("stage14-recovery-quality.json"))
     args = parser.parse_args()
     native = Runner([str(ROOT/"target/release/nitride"),"--recover-batch"])
-    roslyn = Runner(["dotnet",str(ROOT/"tools/Nitride.RecoveryReference/bin/Debug/net10.0/Nitride.RecoveryReference.dll")])
     try:
         if args.freeze:
-            freeze(args.manifest,native,roslyn)
-        report = measure(json.loads(args.manifest.read_text()),native,roslyn)
+            freeze(args.manifest,native)
+        report = measure(json.loads(args.manifest.read_text()),native)
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report,indent=2)+"\n")
         print(json.dumps({"variants":report["variants"],"failures":report["failures"]},indent=2))
         return bool(report["failures"])
     finally:
         native.close()
-        roslyn.close()
 
 
 if __name__ == "__main__":

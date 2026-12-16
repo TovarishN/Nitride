@@ -1374,7 +1374,7 @@ impl Decoder<'_> {
                     && self.tree.field(primary, "Separator").is_some()
                 {
                     let item = self.expr(self.field(primary, "Inner"))?;
-                    // Any expression delimits, as in Nitrogen (CSNitrogen's
+                    // Any expression delimits, as in Nitrogen (CSNitride's
                     // interpolated strings separate holes by a token); an
                     // empty literal is already refused as a literal.
                     let separator =

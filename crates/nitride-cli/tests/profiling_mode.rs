@@ -32,12 +32,12 @@ fn profiler_native_lexers_are_explicit_and_counted() {
         "nitride-native-profiler-{}.txt",
         std::process::id()
     ));
-    std::fs::write(&path, "class C { int F() { return 123; } }").unwrap();
+    std::fs::write(&path, "type C { int F() { return 123; } }").unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_nitride-profile"))
         .args([
             "--native-lexers",
             "--snapshot",
-            "csharp4",
+            "engine",
             path.to_str().unwrap(),
         ])
         .output()
@@ -59,12 +59,12 @@ fn profiler_generated_syntax_is_explicit_and_counted() {
         "nitride-syntax-profiler-{}.txt",
         std::process::id()
     ));
-    std::fs::write(&path, "class C { int F(){return 1+2*3;} }").unwrap();
+    std::fs::write(&path, "type C { int F(){return 1+2*3;} }").unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_nitride-profile"))
         .args([
             "--native-syntax",
             "--snapshot",
-            "csharp4",
+            "engine",
             path.to_str().unwrap(),
         ])
         .output()

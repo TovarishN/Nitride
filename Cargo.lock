@@ -571,6 +571,7 @@ dependencies = [
  "nitride",
  "nitride-codegen",
  "nitride-core",
+ "nitride-engine-fixture",
  "nitride-extension",
  "nitride-lsp",
  "nitride-prepare",

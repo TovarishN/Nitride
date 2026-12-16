@@ -103,7 +103,7 @@ def load_generator(path, name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", choices=["csharp", "json", "edits", "all"], default="all")
+    parser.add_argument("--suite", choices=["engine", "json", "edits", "all"], default="all")
     parser.add_argument("--output", type=pathlib.Path, required=True)
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--audit", type=pathlib.Path, default=ROOT / "scripts/compiler-audit/target/release/nitride-compiler-audit")
@@ -112,8 +112,7 @@ def main():
     parser.add_argument("--profile", type=pathlib.Path, default=ROOT / "target/release/nitride-profile")
     args = parser.parse_args()
     identity = source_identity()
-    csharp = load_generator(ROOT / "scripts/csharp4_scaling.py", "csharp")
-    recovery = load_generator(ROOT / "scripts/recovery_scaling.py", "recovery")
+    workloads = load_generator(ROOT / "scripts/workloads.py", "workloads")
     # The corpus generator reads argv at import; give it its output path below.
     original = sys.argv
     with tempfile.TemporaryDirectory(prefix="nitride-checkpoint-") as folder:
@@ -149,16 +148,16 @@ def main():
             rows.append(row)
             print(f"{case}: {row['medians']}", file=sys.stderr, flush=True)
 
-        if args.suite in ("csharp", "all"):
+        if args.suite in ("engine", "all"):
             for size in ([64 << 10] if args.smoke else [64 << 10, 256 << 10, 4 << 20]):
-                base = csharp.generated(size)
+                base = workloads.generated(size)
                 for pattern in ("valid", "one", "dense"):
-                    path = folder / f"csharp-{size}-{pattern}.cs"
-                    path.write_text(base if pattern == "valid" else recovery.damaged(base, pattern))
+                    path = folder / f"engine-{size}-{pattern}.engine"
+                    path.write_text(base if pattern == "valid" else workloads.damaged(base, pattern))
                     collect(path.stem, path, args.audit, ["strict" if pattern == "valid" else "recover", path])
                     if args.profile.is_file():
                         collect(path.stem + "-heap", path, args.profile,
-                                ["--native-syntax", "--snapshot" if pattern == "valid" else "--snapshot-recover", "csharp4", path])
+                                ["--native-syntax", "--snapshot" if pattern == "valid" else "--snapshot-recover", "engine", path])
         if args.suite in ("json", "all"):
             for shape in ("records", "numbers", "strings"):
                 for size in (["64k"] if args.smoke else ["64k", "1m", "16m"]):
@@ -168,16 +167,16 @@ def main():
                         collect(path.stem + "-heap", path, args.heap, ["heap", path])
         if args.suite in ("edits", "all"):
             for size in ([256 << 10] if args.smoke else [256 << 10, 4 << 20]):
-                base = csharp.generated(size)
+                base = workloads.generated(size)
                 for pattern in ("valid", "one"):
-                    path = folder / f"csharp-edit-{size}-{pattern}.cs"
-                    source = base if pattern == "valid" else recovery.damaged(base, "one")
+                    path = folder / f"engine-edit-{size}-{pattern}.engine"
+                    source = base if pattern == "valid" else workloads.damaged(base, "one")
                     path.write_text(source)
                     at = source.index("2", len(source) // 2)
                     edits = [{"range": [at, at + 1], "replacement": "3" if i % 2 == 0 else "2"} for i in range(10)]
                     config = folder / "edits.json"
                     config.write_text(json.dumps({"recover": pattern != "valid", "retain": 2, "validate": True, "edits": edits}))
-                    collect(path.stem, path, args.profile, ["--native-syntax", "--edits", "csharp4", path, config])
+                    collect(path.stem, path, args.profile, ["--native-syntax", "--edits", "engine", path, config])
                     for sample in rows[-1]["samples"]:
                         if not sample["cold"]["equivalent"] or not all(e["equivalent"] for e in sample["edits"]):
                             raise ValueError("edit differs from fresh parse")

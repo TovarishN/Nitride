@@ -370,31 +370,30 @@ fn xml_sample_matches_nitrogen() {
 
 #[test]
 fn tied_extensible_alternatives_are_an_error_not_a_failed_parse() {
-    // C# 6 `nameof(P)` is both a nameof expression and an invocation.
+    // `nameof(p)` is both a NameOf and a Call.
     let dir = scratch("ambiguous-nameof");
-    let profile = lang("csharp/CSharp6").canonicalize().unwrap();
-    std::fs::write(
-        dir.join("nitride.nproj"),
-        format!(
-            "workspace\n{{\n  include {};\n}}\n",
-            relative(&dir, &profile)
+    std::fs::create_dir(dir.join("tied")).unwrap();
+    for (name, text) in [
+        ("nitride.nproj", "workspace\n{\n  include tied;\n}\n"),
+        (
+            "tied/Tied.nproj",
+            "language Tied\n{\n  extensions .tied;\n  grammar Tied.ngr;\n  start Tied.Start;\n}\n",
         ),
-    )
-    .unwrap();
-    let program = dir.join("ambiguous-nameof.csharp6");
-    let messages = Session::run(
-        &dir,
-        vec![open(&program, "class C { string N => nameof(P); }")],
-    );
+        (
+            "tied/Tied.ngr",
+            "syntax module Tied\n{\n  token Name = ['a'..'z']+;\n  syntax Start = Name:Name \"=>\" Value:Expr \";\";\n  extensible syntax Expr\n  {\n    | NameOf = \"nameof\" \"(\" Name:Name \")\"\n    | NameExpr = Name:Name\n    | Call = Target:Name \"(\" Value:Expr \")\"\n  }\n}\n",
+        ),
+    ] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let program = dir.join("ambiguous.tied");
+    let messages = Session::run(&dir, vec![open(&program, "n => nameof(p);")]);
     let diagnostics = diagnostics(&messages, &program);
     let errors = diagnostics.as_array().unwrap();
     assert_eq!(errors.len(), 1, "{diagnostics}");
     assert_eq!(errors[0]["severity"], 1);
-    assert_eq!(
-        errors[0]["range"]["start"],
-        json!({"line":0,"character":22})
-    );
-    assert_eq!(errors[0]["range"]["end"], json!({"line":0,"character":31}));
+    assert_eq!(errors[0]["range"]["start"], json!({"line":0,"character":5}));
+    assert_eq!(errors[0]["range"]["end"], json!({"line":0,"character":14}));
     assert!(
         errors[0]["message"]
             .as_str()

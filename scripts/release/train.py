@@ -98,7 +98,7 @@ def train(binary, env):
         if result.get('ok') is not True or result.get('values') != [42]:
             raise RuntimeError(f'typed starter did not evaluate to42: {result}')
     for profile in ['portable', 'power', 'composition', 'xml', 'namespaces', 'inference',
-                    'calls', 'functions', 'dates', 'rewrites', 'csharp4', 'grammar']:
+                    'calls', 'functions', 'dates', 'rewrites', 'grammar']:
         invoke(binary, ['prepare', f'languages/{profile}/project.json'], env)
     for args in [
         ['languages/portable/sample.portable'],
@@ -111,12 +111,15 @@ def train(binary, env):
         ['--functions', 'languages/functions/sample.functions'],
         ['--dates', 'languages/dates/sample.dates', '--today', '2026-10-24'],
         ['--rewrites', 'languages/rewrites/sample.rewrites', '--today', '2026-10-24'],
-        ['--parse-csharp4', 'languages/csharp4/corpus/Mono2008/gtest-linq-01.cs'],
     ]:
         invoke(binary, args, env)
     # More weight on warm parser/compiler execution, without process-start bias.
     invoke(binary, ['--bench', 'languages/portable/sample.portable', '100'], env)
-    for profile, source in [('portable', 'let x = ; show x;'), ('csharp4', 'class C { void M( {')]:
+    for profile, source in [
+            ('portable', 'let x = ; show x;'),
+            ('engine', (ROOT / 'crates/nitride-engine-fixture/language/sample.engine').read_text(encoding='utf-8')),
+            ('engine', 'type C { void M( {'),
+    ]:
         request = json.dumps({'profile': profile, 'source': source}).encode() + b'\n'
         invoke(binary, ['--recover-batch'], env, request)
     lsp(binary, env)

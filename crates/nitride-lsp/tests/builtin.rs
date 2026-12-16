@@ -351,7 +351,10 @@ fn a_builtin_project_can_be_prepared_without_a_server() {
 
 /// `(kind, name, source of its range, children)` of each symbol.
 fn outline(text: &str) -> Vec<(u64, String, String, usize)> {
-    let root = scratch("builtin-outline");
+    // Each call its own folder: the tests run side by side.
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = scratch(&format!("builtin-outline-{call}"));
     let path = root.join("a.engine");
     let symbols = request(
         2,

@@ -3,9 +3,8 @@
 Some languages need a decision a grammar cannot make cheaply: where an
 interpolation hole ends, whether a `=>` lies ahead, or which `#if` sections are
 active. A grammar names such a function, and the program that loads the grammar
-supplies it. The `nitride` program supplies only the C# functions, which are moving
-to [CSNitride](https://github.com/TovarishN/CSNitride), and refuses a grammar that
-names any other.
+supplies it. Nitride itself ships none, so `nitride` refuses a grammar that names
+one.
 
 | In the project | Rust type | What it answers |
 |---|---|---|
@@ -21,7 +20,7 @@ calls directly. Pass the table to the function ending in `_in`:
 - `nitride_prepare::prepare_project_in` and `LoadedLanguage::load_in` at run time;
 - `nitride_lsp::ServeOptions { natives, .. }` for a language server.
 
-The functions without `_in` use the C# table until it moves. An unknown name is an error that
+The functions without `_in` use `Natives::NONE`. An unknown name is an error that
 lists the available ones.
 
 A `ScanFinder` reads through `boundary::Text`, which records what it read, so an

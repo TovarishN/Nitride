@@ -10,7 +10,7 @@
 //! those, so a result computed under one context never answers a lookup under
 //! another. Earlier versions instantiated each rule per reachable context;
 //! that multiplies with every independent flag and exceeded the rule limit
-//! for CSNitrogen's C# 9 and later profiles.
+//! for CSNitride's C# 9 and later profiles.
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 

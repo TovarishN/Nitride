@@ -271,7 +271,7 @@ pub fn missing_file_scaffold_in(
 /// Locate a real language-block boundary, then verify the proposed insertion
 /// with the actual frontend (comments may contain arbitrary braces).
 pub fn library_pin_insertion(source: &crate::Source) -> Option<usize> {
-    library_pin_insertion_in(source, &nitride_core::csharp::NATIVES)
+    library_pin_insertion_in(source, &nitride_core::natives::Natives::NONE)
 }
 
 /// `library_pin_insertion`, with the trivia policies of `natives`.

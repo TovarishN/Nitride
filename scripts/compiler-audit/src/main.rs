@@ -1,10 +1,6 @@
 use nitride_core::*;
 use std::time::Instant;
 
-mod csharp4 {
-    include!(concat!(env!("OUT_DIR"), "/csharp4.rs"));
-}
-
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     assert!(
@@ -20,7 +16,7 @@ fn main() {
     #[cfg(feature = "census")]
     nitride_core::census_begin();
     let start = Instant::now();
-    let snapshot = parse_snapshot_generated(&csharp4::PARSER, &source, Limits::default(), mode)
+    let snapshot = parse_snapshot_generated(&nitride_engine_fixture::engine::PARSER, &source, Limits::default(), mode)
         .expect("parse snapshot");
     let elapsed_ns = start.elapsed().as_nanos();
     // Export and fingerprint outside the timed region. Include every node,

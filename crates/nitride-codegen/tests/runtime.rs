@@ -2,7 +2,7 @@ use nitride_codegen::LoadedLanguage;
 use nitride_core::*;
 use std::path::{Path, PathBuf};
 
-const PROFILES: [&str; 13] = [
+const PROFILES: [&str; 12] = [
     "portable",
     "power",
     "composition",
@@ -13,7 +13,6 @@ const PROFILES: [&str; 13] = [
     "functions",
     "dates",
     "rewrites",
-    "csharp4",
     "context",
     "grammar",
 ];
@@ -30,21 +29,11 @@ fn load(profile: &str) -> LoadedLanguage {
 
 fn samples(profile: &str) -> Vec<PathBuf> {
     let directory = root().join("languages").join(profile);
-    let mut files: Vec<_> = std::fs::read_dir(&directory)
+    let files: Vec<_> = std::fs::read_dir(&directory)
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.file_stem().is_some_and(|s| s == "sample"))
         .collect();
-    if profile == "csharp4" {
-        let corpus = directory.join("corpus/Mono2004");
-        let mut corpus: Vec<_> = std::fs::read_dir(corpus)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "cs"))
-            .collect();
-        corpus.sort();
-        files.extend(corpus.into_iter().take(2));
-    }
     assert!(!files.is_empty(), "no samples for {profile}");
     files
 }
@@ -253,16 +242,4 @@ fn named_patterns_round_trip() {
     let context = context.as_ref().expect("an inside context");
     assert!(!context.parent_only);
     assert_eq!(context.pattern, " <service ..$_>..$_</service> ");
-}
-
-/// Every Pratt point is memoized, including points whose candidates begin
-/// differently: alternatives that share a prefix of such points (C#'s
-/// modifiers and type references) re-parse it from the memo.
-#[test]
-fn every_pratt_point_is_memoized() {
-    let manifest = root().join("languages/csharp4/project.json");
-    let prepared = nitride_prepare::prepare_project(&manifest).unwrap();
-    let generated = nitride_codegen::generate(&prepared.data.to_string()).unwrap();
-    assert!(generated.contains("memoize:true"));
-    assert!(!generated.contains("memoize:false"));
 }

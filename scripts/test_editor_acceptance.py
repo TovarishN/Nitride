@@ -95,17 +95,17 @@ class AcceptanceTests(unittest.TestCase):
     def test_large_fixture_is_isolated_valid_shape_and_at_least_four_mib(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = acceptance.fixture(Path(directory), repository_languages=True, large_document=True)
-            source = (workspace / 'large.csharp4').read_text()
+            source = (workspace / 'large.nitridegrammar').read_text()
             self.assertGreaterEqual(len(source.encode()), 4 << 20)
-            self.assertIn('class AcceptanceTail', source)
+            self.assertIn('syntax module AcceptanceTail', source)
             self.assertTrue(source.endswith('}\n'))
             self.assertEqual(source.count('{'), source.count('}'))
-            self.assertTrue((workspace / 'languages/csharp4').is_dir())
+            self.assertTrue((workspace / 'languages/grammar').is_dir())
 
     def test_ordinary_fixture_keeps_large_document_opt_in(self):
         with tempfile.TemporaryDirectory() as directory:
             workspace = acceptance.fixture(Path(directory))
-            self.assertFalse((workspace / 'large.csharp4').exists())
+            self.assertFalse((workspace / 'large.nitridegrammar').exists())
 
     def test_full_language_fixture_preserves_every_workspace_include(self):
         with tempfile.TemporaryDirectory() as directory:

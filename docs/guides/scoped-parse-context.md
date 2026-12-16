@@ -61,5 +61,5 @@ Grammars without context flags generate exactly as before.
 A language keeps its prepared rule count whatever the number of flags. Rules
 that read context cost an extra mask in their memo keys. (An earlier version
 specialized context away by instantiating each rule per reachable context;
-independent flags multiply those instances, and CSNitrogen's CSharp9 profile
+independent flags multiply those instances, and CSNitride's CSharp9 profile
 needed over 130,000 of them against a limit of 65,535.)

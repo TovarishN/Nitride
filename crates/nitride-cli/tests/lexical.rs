@@ -1,10 +1,10 @@
-//! The `languages/lexical` fixture: lexical blocks with counted runs and
+//! The engine fixture's `lexical` language: lexical blocks with counted runs and
 //! bounded holes parse alike in the flat interpreter, the shared interpreter
 //! and the generated parser, across strict, edited and recovering snapshots.
 use nitride_cli::lexical::{LANGUAGE, PARSER};
 use nitride_core::*;
 
-const SAMPLE: &str = include_str!("../../../languages/lexical/sample.lexical");
+const SAMPLE: &str = include_str!("../../nitride-engine-fixture/lexical/sample.lexical");
 
 /// Rule name and span of every node, in node order.
 fn shape(tree: &SyntaxTree<'_>) -> Vec<(&'static str, [u32; 2])> {

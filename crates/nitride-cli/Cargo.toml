@@ -23,6 +23,8 @@ nitride-core = { path = "../nitride-core" }
 nitride-lsp = { path = "../nitride-lsp", default-features = false }
 nitride-codegen = { path = "../nitride-codegen" }
 nitride-wasm = { path = "../nitride-wasm", optional = true }
+# The engine's own test language, for tests, profiling and benchmarks.
+nitride-engine-fixture = { path = "../nitride-engine-fixture" }
 nitride-extension = { path = "../nitride-extension" }
 nitride-process = { path = "../nitride-process" }
 serde_json = "1"

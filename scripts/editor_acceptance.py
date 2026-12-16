@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from workloads import grammar
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,15 +47,9 @@ def fixture(root, repository_languages=False, large_document=False):
     for name in ['one', 'two']:
         (workspace / f'{name}.portable').write_text(f'let {name} : Scalar = 1;\n{name};\n')
     if large_document:
-        blocks, size, index = [], 0, 0
-        while size < 4 << 20:
-            block = (f'namespace N{index} {{\nclass C{index} {{\n'
-                     f'int Value = {index};\nint Compute(int x) {{ return x + Value; }}\n}}\n}}\n')
-            blocks.append(block)
-            size += len(block)
-            index += 1
-        blocks.append('class AcceptanceTail {\nint Value = 1;\n}\n')
-        (workspace / 'large.csharp4').write_text(''.join(blocks))
+        source = grammar(4 << 20)
+        source += 'syntax module AcceptanceTail\n{\n  syntax Value1 = "x";\n  syntax Start = Value1;\n}\n'
+        (workspace / 'large.nitridegrammar').write_text(source)
     return workspace
 
 
@@ -93,7 +88,7 @@ def main():
     parser.add_argument('--repository-languages', action='store_true',
                         help='load all repository languages instead of only Portable')
     parser.add_argument('--large-document', action='store_true',
-                        help='also exercise a 4 MiB C# document; requires --repository-languages')
+                        help='also exercise a 4 MiB grammar document; requires --repository-languages')
     parser.add_argument('--allow-unfocused', action='store_true',
                         help='record focused editor typing as unavailable when the host cannot activate the window')
     parser.add_argument('--trace', action='store_true', help='enable language-client protocol logging')
@@ -130,7 +125,7 @@ def run(args, report):
             'extension_host': hashlib.sha256((ROOT / 'editors/vscode/acceptance.cjs').read_bytes()).hexdigest(),
         }
         if args.large_document:
-            source = (workspace / 'large.csharp4').read_bytes()
+            source = (workspace / 'large.nitridegrammar').read_bytes()
             report['large_document'] = {'bytes': len(source), 'sha256': hashlib.sha256(source).hexdigest()}
         result = root / 'result.json'
         env = os.environ.copy()
@@ -142,7 +137,7 @@ def run(args, report):
         env['NITRIDE_ACCEPTANCE_GRAMMAR'] = str(workspace / (
             'languages/portable/Portable.ngr' if args.repository_languages else 'portable/Portable.ngr'))
         if args.large_document:
-            env['NITRIDE_ACCEPTANCE_LARGE'] = str(workspace / 'large.csharp4')
+            env['NITRIDE_ACCEPTANCE_LARGE'] = str(workspace / 'large.nitridegrammar')
         else:
             env.pop('NITRIDE_ACCEPTANCE_LARGE', None)
         settings = root / 'user/User/settings.json'

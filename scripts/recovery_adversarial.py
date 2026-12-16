@@ -8,7 +8,6 @@ from recovery_corpus import ROOT, SEED, Edit, map_span, token_spans
 from recovery_compare import Runner, native_items, coverage_complete
 
 SOURCES = {
-    "csharp4": "class C { int A() { return 1; } int B() { return 2; } }",
     "portable": "let x : Scalar = 1; x + 1; 2 + 3;",
     "power": "1 + 2; 3 * 4;",
     "composition": "doc let x = -1; (name) end",
@@ -23,14 +22,13 @@ SOURCES = {
 }
 
 
-def freeze(path, native, roslyn):
+def freeze(path, native):
     baselines, variants, inapplicable = [], [], []
     for profile, source in SOURCES.items():
         assert native.query(profile, source)["ok"], profile
         baselines.append({"id": profile, "profile": profile, "source": source})
         raw = source.encode()
-        tokens = ([t["span"] for t in roslyn.query(profile,source)["tokens"]]
-                  if profile == "csharp4" else token_spans(source))
+        tokens = token_spans(source)
         for i, (a,b) in enumerate(tokens):
             edits = {"delete":Edit(a,b,""),"insert":Edit(a,a,"@ "),"duplicate":Edit(a,b,raw[a:b].decode()*2),"truncate":Edit(a,len(raw),"")}
             if i+1 < len(tokens):
@@ -58,7 +56,7 @@ def freeze(path, native, roslyn):
             variants.append({"baseline":profile,"group":"multiple","index":index,"edits":edits,"source":current})
     # Reviewed isolated errors: one missing delimiter/value, with independent siblings.
     for profile, needle, replacement in [
-        ("csharp4","return 1;","return 1"), ("portable","= 1;","= ;"),
+        ("portable","= 1;","= ;"),
         ("inference","= 1;","= ;"), ("namespaces","= 1;","= ;"),
         ("calls","= 1;","= ;"), ("functions","add(x, 1)","add(x, )"),
         ("composition","-1;","-1"), ("grammar","N;","N"),
@@ -109,15 +107,14 @@ def main():
     args = parser.parse_args()
     path = ROOT/"fixtures/recovery/adversarial.json"
     native = Runner([str(ROOT/"target/release/nitride"),"--recover-batch"])
-    roslyn = Runner(["dotnet",str(ROOT/"tools/Nitride.RecoveryReference/bin/Debug/net10.0/Nitride.RecoveryReference.dll")])
     try:
-        if args.freeze: freeze(path,native,roslyn)
+        if args.freeze: freeze(path,native)
         report = measure(json.loads(path.read_text()),native)
         write_report("stage14-recovery-adversarial.json", report)
         print(json.dumps({"cases":len(report["cases"]),"failures":report["failures"]},indent=2))
         return bool(report["failures"])
     finally:
-        native.close(); roslyn.close()
+        native.close()
 
 
 if __name__ == "__main__":

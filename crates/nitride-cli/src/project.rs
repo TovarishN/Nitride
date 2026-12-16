@@ -99,7 +99,7 @@ pub fn parse_project(manifest: &Path, sources: &[String]) -> Result<Vec<Value>, 
         manifest,
         sources,
         &nitride_prepare::DiskProjectReader,
-        &nitride_core::csharp::NATIVES,
+        &nitride_core::natives::Natives::NONE,
     )
 }
 

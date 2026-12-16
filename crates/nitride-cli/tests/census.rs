@@ -9,7 +9,7 @@ fn census(native: bool, path: &Path) -> serde_json::Value {
         command.arg("--native-syntax");
     }
     let output = command
-        .args(["--census", "csharp4"])
+        .args(["--census", "engine"])
         .arg(path)
         .output()
         .unwrap();
@@ -22,11 +22,11 @@ fn census(native: bool, path: &Path) -> serde_json::Value {
 }
 
 fn sample() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../languages/csharp4/corpus/Mono2004/Boolean.cs")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../nitride-engine-fixture/language/sample.engine")
 }
 
 #[test]
-fn census_reports_csharp4_decisions() {
+fn census_reports_decisions() {
     let report = census(false, &sample());
     assert_eq!(report["diagnostics"], 0);
     let decisions = report["decisions"].as_array().unwrap();

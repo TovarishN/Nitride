@@ -32,7 +32,7 @@ fn list(items: impl IntoIterator<Item = String>) -> String {
 }
 
 pub fn generate(input: &str) -> Result<String, String> {
-    generate_in(input, &nitride_core::csharp::NATIVES)
+    generate_in(input, &nitride_core::natives::Natives::NONE)
 }
 /// `generate`, with the host functions of `natives`.
 pub fn generate_in(input: &str, natives: &Natives) -> Result<String, String> {

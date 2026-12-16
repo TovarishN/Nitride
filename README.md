@@ -58,10 +58,11 @@ The measurements here cover parsing, rather than its full compiler and IDE stack
 | Language definition | Supported `.ngr` subset and catalogs | `.ngr` with .NET semantic integration | Built-in C# and Visual Basic implementations |
 | Semantics | Admitted binding, nominal types, HIR, host operations | Grammar-driven semantics, C# helpers, typed HIR | C# / Visual Basic semantic models and compilation |
 | Editing | Shared syntax snapshots, recovery, LSP, VS Code | Incremental parsing, LSP, VS Code and Rider plugins | Syntax and workspace APIs for editor tooling |
-| C# role here | Syntax-only CSharp4 grammar | Reference grammar through generated modules | Independent C# syntax parser baseline |
+| C# | Syntax-only, in [CSNitride](https://github.com/TovarishN/CSNitride) | Reference grammar through generated modules | Independent C# syntax parser baseline |
 
-The CSharp4 fixture does not make Nitride a C# compiler. It admits a historical
-grammar without Roslyn's C# type system, compilation, or modern language coverage.
+[CSNitride](https://github.com/TovarishN/CSNitride) is the C# parser, language server and
+editor extensions built on Nitride. It has no type system or compilation. The C#
+measurements below were made when that parser was part of this repository.
 XML admission is also syntax-only and omits XML semantic checks.
 
 ### Parsing assessment, 2026-10-30
@@ -134,8 +135,6 @@ cargo build --release --locked
 ./target/release/nitride languages/portable/sample.portable
 ./target/release/nitride --power languages/power/sample.powercalc
 ./target/release/nitride --parse-xml languages/xml/sample.xml
-./target/release/nitride --parse-csharp4 languages/csharp4/corpus/Mono2008/gtest-linq-01.cs
-./target/release/nitride parse languages/csharp/CSharp14/CSharp14.nproj languages/csharp4/corpus/Mono2008/gtest-linq-01.cs
 ./target/release/nitride parse languages/xml/Xml.nproj languages/xml/sample.xml
 cargo run --locked -p nitride-embedded-calculator
 ```
@@ -187,10 +186,10 @@ Unsupported constructs and incompatible catalogs fail preparation.
 - Immutable syntax snapshots with shared subtrees and bounded recovery. Older
   snapshots remain readable. Export and semantic recomputation have separate
   costs; incremental syntax does not imply incremental binding.
-- Every CSNitrogen C# profile, `CSharp1` through `CSharp15`, as a syntax-only
-  workspace language with recorded provenance, including C# 11 raw string
-  literals through [lexical blocks](docs/guides/lexical-blocks.md). See
-  [languages/csharp](languages/csharp).
+- Host [functions from your own program](docs/guides/outside-functions.md) for
+  scans, bounded groups and preprocessing, and a [generator of VS Code and Zed
+  extensions](docs/guides/extensions.md) for any language. [CSNitride](https://github.com/TovarishN/CSNitride)
+  uses both for C# 1 through 15.
 - A native grammar frontend bootstrapped from a checked-in Rust seed, with a
   [regeneration fixed-point check](docs/archive/stages/stage9-evidence.md).
 
@@ -284,10 +283,8 @@ agreement with Nitrogen is not a product acceptance requirement.
 ## Credits
 
 Nitrogen supplies the language-workbench model and independent reference engine.
-The C# grammars and Mono corpus carry provenance and license records under
-[languages/csharp](languages/csharp) and [languages/csharp4](languages/csharp4). Roslyn supplies an independent C# baseline;
-its inclusion implies no affiliation or endorsement. Preserve accompanying
-third-party notices when redistributing those sources.
+Roslyn supplies an independent C# baseline; its inclusion implies no affiliation
+or endorsement.
 
 ## Native releases
 

@@ -19,7 +19,7 @@ suggestions, completed local commits and remaining priorities.
 | `benchmarks/` | Compiler, scanner, JSON and editor/storage measurements |
 | `archive/` | Initial milestones, experiments and stage evidence |
 | `superpowers/` | Dated implementation plans and designs |
-| `stage30-harness/` | Reproducible comparison source, retained at its original path |
+| `stage30-harness/` | Comparison source, retained at its original path; its C# cases need a checkout from before C# moved to CSNitride |
 
 The [archive guide](archive/README.md) explains preservation and legacy-path lookup.
 

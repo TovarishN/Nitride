@@ -8,7 +8,7 @@ hole with as many braces as it has dollar signs.
 ```ngr
 syntax module Lexical
 {
-  boundary HoleEnd = CSNitrogen.Syntax.InterpolatedStringBoundary.FindHoleEnd;
+  boundary HoleEnd = MyLanguage.Holes.FindHoleEnd;
 
   extensible syntax Expr
   {
@@ -55,5 +55,5 @@ see [functions from your own program](outside-functions.md).
 
 Every parser handles blocks alike: the interpreters, generated parsers,
 incremental edits and recovery. Recovery treats a block as one unit, as it does
-a token. The [fixture language](../../languages/lexical) exercises each element,
+a token. The [fixture language](../../crates/nitride-engine-fixture/lexical) exercises each element,
 and `crates/nitride-cli/tests/lexical.rs` checks that every parser path agrees.

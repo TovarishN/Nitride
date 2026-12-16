@@ -44,7 +44,7 @@ def preservation(before, after, edit):
 
 def token_spans(source):
     # The external damage generator needs a lexer, not a language-specific
-    # recovery rule. C# uses Roslyn's actual token spans instead of this fallback.
+    # recovery rule.
     pattern = r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\s+|[\w]+|(?:=>|==|!=|<=|>=|\+\+|--|&&|\|\||::)|[^\w\s]'
     offsets = [0]
     for char in source:
@@ -87,7 +87,7 @@ def damages(source, tokens, key):
 
 
 def frozen_baselines():
-    profiles = [("portable", "reference.json"), ("power", "power-reference.json"), ("namespaces", "namespaces-reference.json"), ("inference", "inference-reference.json"), ("calls", "calls-reference.json"), ("functions", "functions-reference.json"), ("dates", "dates-reference.json"), ("rewrites", "rewrites-reference.json"), ("csharp4", "csharp4-reference.json")]
+    profiles = [("portable", "reference.json"), ("power", "power-reference.json"), ("namespaces", "namespaces-reference.json"), ("inference", "inference-reference.json"), ("calls", "calls-reference.json"), ("functions", "functions-reference.json"), ("dates", "dates-reference.json"), ("rewrites", "rewrites-reference.json")]
     for profile, filename in profiles:
         for case in json.loads((ROOT / "fixtures" / filename).read_text()):
             if case["observation"]["ok"]:
@@ -143,13 +143,6 @@ def generated_baselines():
         for count, profile in loops:
             for index, source, digest in block(filename,count,"source",namespace):
                 yield {"id":f"{profile}:generated:{index}","profile":profile,"source":source,"origin":filename,"generator_sha256":digest}
-
-    path = ROOT/"scripts/csharp4_reference.py"
-    definition = next(node for node in ast.parse(path.read_text()).body if isinstance(node,ast.FunctionDef) and node.name == "generated")
-    namespace = {}
-    exec(compile(ast.fix_missing_locations(ast.Module(body=[definition],type_ignores=[])),str(path),"exec"),namespace)
-    for index in range(64):
-        yield {"id":f"csharp4:generated:{index}","profile":"csharp4","source":namespace["generated"](index),"origin":path.name,"generator_sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
 def inverse_span(span, edit):

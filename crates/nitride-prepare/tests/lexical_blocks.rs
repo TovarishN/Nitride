@@ -1,21 +1,32 @@
 //! Preparation of `lexical { … }` bodies: counted runs, inline syntax, text
 //! leaves and bounded groups lower to the prepared model, and misuse is
 //! reported at its source.
+use nitride_core::natives::{NativeBoundary, Natives};
 use serde_json::Value;
+
+/// Functions a program supplies; preparing a grammar never calls them.
+const NATIVES: Natives = Natives {
+    boundaries: &[NativeBoundary {
+        name: "Test.Host.FindHoleEnd",
+        path: "find_hole_end",
+        find: |_, _| None,
+    }],
+    ..Natives::NONE
+};
 
 fn syntax(body: &str) -> Result<Value, nitride_prepare::PrepareError> {
     let text = format!(
-        "syntax module Test {{\n boundary Hole = CSNitrogen.Syntax.InterpolatedStringBoundary.FindHoleEnd;\n token Name = ['a'..'z']+;\n token Plain = [^ '\"' '{{' '}}'];\n syntax Value = Name;\n syntax Start = {body};\n}}"
+        "syntax module Test {{\n boundary Hole = Test.Host.FindHoleEnd;\n token Name = ['a'..'z']+;\n token Plain = [^ '\"' '{{' '}}'];\n syntax Value = Name;\n syntax Start = {body};\n}}"
     );
-    nitride_prepare::prepare_sources(
-        &[nitride_prepare::Source {
-            path: "grammar.ngr".into(),
-            text,
-        }],
-        "{\"types\":[],\"operations\":[],\"statements\":{}}",
-        "Test.Start",
-        "syntax",
-    )
+    let source = nitride_prepare::Source {
+        path: "grammar.ngr".into(),
+        text,
+    };
+    nitride_prepare::catalog(&[])
+        .unwrap()
+        .prepare_all_in(&[source], "Test.Start", "syntax", &NATIVES)
+        .map(|prepared| prepared.data)
+        .map_err(|errors| errors.into_iter().next().unwrap())
 }
 
 fn rule<'v>(prepared: &'v Value, name: &str) -> &'v Value {
@@ -46,9 +57,7 @@ fn a_block_lowers_to_slots_nodes_text_and_a_bounded_group() {
     );
     assert!(text.contains(r#""kind":"node""#) && text.contains(r#""rule":"Test.Start.Hole""#));
     assert!(text.contains(r#""rule":"Test.Start.Text""#), "{text}");
-    assert!(
-        text.contains(r#""boundary":"CSNitrogen.Syntax.InterpolatedStringBoundary.FindHoleEnd""#)
-    );
+    assert!(text.contains(r#""boundary":"Test.Host.FindHoleEnd""#));
     assert!(
         text.contains(r#""kind":"ref","name":"Test.Value""#),
         "{text}"

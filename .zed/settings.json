@@ -19,7 +19,6 @@
       "dates",
       "rewrites",
       "nitridegrammar",
-      "csharp4",
       "context",
       "calendar",
       "**/languages/json/sample.json",

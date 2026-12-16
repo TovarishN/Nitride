@@ -7,8 +7,7 @@ import pathlib
 import platform
 import subprocess
 import tempfile
-from csharp4_scaling import generated
-from recovery_scaling import damaged
+from workloads import damaged, generated
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -79,14 +78,14 @@ def measure(args):
             return {"process_failure": result.returncode, "stderr": result.stderr}
         return json.loads(result.stdout)
     with tempfile.TemporaryDirectory() as folder:
-        source_path = pathlib.Path(folder)/"input.cs"
+        source_path = pathlib.Path(folder)/"input.engine"
         config_path = pathlib.Path(folder)/"edits.json"
         for size in args.sizes:
             healthy = generated(size)
             for pattern in ["strict"] + args.patterns:
                 source = healthy if pattern == "strict" else damaged(healthy, pattern)
                 source_path.write_text(source)
-                cold = [invoke([str(profiler), "--snapshot" if pattern == "strict" else "--snapshot-recover", "csharp4", str(source_path)]) for _ in range(args.runs)]
+                cold = [invoke([str(profiler), "--snapshot" if pattern == "strict" else "--snapshot-recover", "engine", str(source_path)]) for _ in range(args.runs)]
                 row = {"size_target": size, "pattern": pattern,
                        "source_sha256": hashlib.sha256(source.encode()).hexdigest(), "cold": cold, "edits": []}
                 rows.append(row)
@@ -95,7 +94,7 @@ def measure(args):
                     save()
                     continue
                 if latency_only:
-                    legacy = [invoke([str(profiler)] + ([] if pattern=="strict" else ["--recover"]) + ["csharp4", str(source_path)]) for _ in range(args.runs)]
+                    legacy = [invoke([str(profiler)] + ([] if pattern=="strict" else ["--recover"]) + ["engine", str(source_path)]) for _ in range(args.runs)]
                     row["legacy_cold"] = legacy
                     if any("process_failure" in sample for sample in legacy):
                         report["failures"].append({"size":size,"pattern":pattern,"kind":"legacy process failure"})
@@ -106,7 +105,7 @@ def measure(args):
                     if any(s["parse"].get("allocation_instrumented") is not False for s in cold+legacy):
                         raise ValueError("latency-only requires an uninstrumented-profiler binary")
                 else:
-                    old = next(r for r in previous["measurements"] if r["profile"] == "csharp4" and r["size_target"] == size and r["pattern"] == pattern)
+                    old = next(r for r in previous["measurements"] if r["profile"] == "engine" and r["size_target"] == size and r["pattern"] == pattern)
                     old_phases = [s["result"]["parse"] for s in old["samples"]]
                     metrics = ("elapsed_ns","peak_bytes","retained_bytes")
                 new_phases = [s["parse"] for s in cold]
@@ -136,7 +135,7 @@ def measure(args):
                                            for i in range(args.edits+args.warmups)
                                            for position in [candidates[min(len(candidates)-1,int(len(candidates)*(0.1 if i%2==0 else 0.9)))] if location=="alternating" else at]]}
                         config_path.write_text(json.dumps(config))
-                        result = invoke([str(profiler),"--edits","csharp4",str(source_path),str(config_path)])
+                        result = invoke([str(profiler),"--edits","engine",str(source_path),str(config_path)])
                         case = {"location":location,"readers":readers,"result":result}
                         row["edits"].append(case)
                         if "process_failure" in result:
@@ -221,9 +220,9 @@ def baseline(args):
         cases = []
         for size in args.sizes:
             source = generated(size)
-            cases.append(("csharp4", size, "strict", source))
+            cases.append(("engine", size, "strict", source))
             for pattern in args.patterns:
-                cases.append(("csharp4", size, pattern, damaged(source, pattern)))
+                cases.append(("engine", size, pattern, damaged(source, pattern)))
         cases += [("portable", 0, "strict", "1 + 2 * 3;\n" * 100),
                   ("power", 0, "strict", "let x : Scalar = 2; x ^ 3;"),
                   ("xml", 0, "strict", "<root><item/></root>")]
@@ -254,8 +253,8 @@ def main():
     mode.add_argument("--measure", action="store_true")
     mode.add_argument("--differential", action="store_true")
     parser.add_argument("--manifest", type=pathlib.Path, default=ROOT/"fixtures/recovery/manifest.json")
-    parser.add_argument("--limit", type=int, default=4334)
-    parser.add_argument("--baseline-report", type=pathlib.Path, default=ROOT/"docs/archive/stages/stage15-baseline.json")
+    parser.add_argument("--limit", type=int, default=2822)
+    parser.add_argument("--baseline-report", type=pathlib.Path, default=ROOT/"target/reports/shared-subtrees-baseline.json")
     parser.add_argument("--edits", type=int, default=100)
     parser.add_argument("--warmups", type=int, default=10)
     parser.add_argument("--locations", nargs="+", choices=["early","middle","late","alternating"], default=["early","middle","late","alternating"])

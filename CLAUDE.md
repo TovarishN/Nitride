@@ -1,3 +1,2 @@
 - Run `python3 scripts/version.py check` to validate version consistency.
-- Run `python3 scripts/vendor_csharp.py --check` to verify vendored C# grammars.
-- Do not change bytes in `languages/csharp/Grammars/`; they must match provenance hashes.
+- C# lives in the CSNitride repository. Nitride's own tests that need a large language use `crates/nitride-engine-fixture`.

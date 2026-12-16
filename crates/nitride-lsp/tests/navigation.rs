@@ -783,22 +783,23 @@ fn incomplete_pattern_keeps_outline() {
 
 #[test]
 fn contextual_grammar_function_definition() {
-    let root = repo();
-    let path = lang("csharp4/Grammars/Lexical.ngr");
-    let text = std::fs::read_to_string(&path).unwrap();
+    let dir = scratch("contextual-definition");
+    let path = dir.join("Words.ngr");
+    let text = "syntax module Words\n{\n  function Contextual(word: Grammar.Text): Grammar.Rule = word;\n  token Add = Contextual(\"add\");\n}\n";
+    std::fs::write(&path, text).unwrap();
     let definition = at(
-        &root,
+        &dir,
         &path,
-        &text,
+        text,
         "textDocument/definition",
-        66,
-        24,
+        3,
+        17,
         json!({}),
     );
     assert_eq!(definition["result"]["uri"], uri(&path), "{definition}");
     assert_eq!(
         definition["result"]["range"],
-        location(63, 9, 19),
+        location(2, 11, 21),
         "{definition}"
     );
 }

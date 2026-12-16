@@ -1,7 +1,0 @@
-syntax module CSharp.ExtensionOperators
-{
- extend syntax CSharp.InstanceOperatorSyntax.InstanceOperatorContext
- {
-  | ExtensionInstanceOperatorContext = context(CSharp.Declarations.InExtensionBlock) "void"
- }
-}

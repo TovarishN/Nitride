@@ -17,15 +17,21 @@ fn normalized(tree: &SyntaxTree) -> Vec<NormalNode> {
         })
         .collect()
 }
+/// Engine programs, whole and with one mistake.
+fn corpus() -> impl Iterator<Item = String> {
+    use nitride_engine_fixture::programs::{damaged, program};
+    (0..200).flat_map(|index| [program(index), damaged(&program(index), index)])
+}
+
 fn compare(source: &str, options: ParseOptions, limits: Limits) -> Option<ParseSnapshot> {
     let old = parse_snapshot(
-        &nitride_cli::csharp4::LANGUAGE,
+        &nitride_cli::engine::LANGUAGE,
         source,
         limits,
         SnapshotMode::Strict(options),
     );
     let new = parse_snapshot_compiled(
-        &nitride_cli::csharp4::LEXERS,
+        &nitride_cli::engine::LEXERS,
         source,
         limits,
         SnapshotMode::Strict(options),
@@ -47,14 +53,14 @@ fn compare(source: &str, options: ParseOptions, limits: Limits) -> Option<ParseS
     }
 }
 #[test]
-fn compiled_csharp_lexers_activate_and_preserve_modes_unicode_and_exclusions() {
+fn compiled_lexers_activate_and_preserve_modes_unicode_and_exclusions() {
     for source in [
-        "class C { int F(int value) { return value + 123; } }",
-        "class @class { string é = @\"a\"\"b\"; char x = '\\u0041'; }",
-        "class 𐐀 { double value = 1.2e-3; string text = \"é😀\"; }",
-        "class \\u0043 { int from; }",
-        "class class {}",
-        "class C {/*",
+        "type C { int F(int value) { return value + 123; } }",
+        "type @class { string é = @\"a\"\"b\"; char x = '\\u0041'; }",
+        "type 𐐀 { double value = 1.2e-3; string text = \"é😀\"; }",
+        "type \\u0043 { int from; }",
+        "type type {}",
+        "type C {/*",
     ] {
         for bits in 0..8 {
             let options = ParseOptions {
@@ -75,7 +81,7 @@ fn compiled_csharp_lexers_activate_and_preserve_modes_unicode_and_exclusions() {
 }
 #[test]
 fn compiled_parse_preserves_budget_errors() {
-    let source = "class C { int F() { return a + 1; } }";
+    let source = "type C { int F() { return a + 1; } }";
     for work in [0, 1, 20, 80, 300, 1000, 5000] {
         compare(
             source,
@@ -99,22 +105,16 @@ fn compiled_parse_preserves_budget_errors() {
     }
 }
 #[test]
-fn compiled_parse_matches_frozen_csharp_corpus() {
-    let cases: serde_json::Value =
-        serde_json::from_str(include_str!("../../../fixtures/csharp4-reference.json")).unwrap();
-    for case in cases.as_array().unwrap() {
-        compare(
-            case["source"].as_str().unwrap(),
-            ParseOptions::default(),
-            Limits::default(),
-        );
+fn compiled_parse_matches_the_tables_on_every_program() {
+    for source in corpus() {
+        compare(&source, ParseOptions::default(), Limits::default());
     }
 }
 #[test]
 fn compiled_snapshot_edits_recheck_lexical_boundaries() {
-    let source = "class C { int identifier; }";
+    let source = "type C { int identifier; }";
     let snapshot = parse_snapshot_compiled(
-        &nitride_cli::csharp4::LEXERS,
+        &nitride_cli::engine::LEXERS,
         source,
         Limits::default(),
         SnapshotMode::Strict(ParseOptions::default()),
@@ -127,7 +127,7 @@ fn compiled_snapshot_edits_recheck_lexical_boundaries() {
     };
     let next = snapshot.edit(&edit, Limits::default()).unwrap();
     let fresh = compare(
-        "class C { int éclair; }",
+        "type C { int éclair; }",
         ParseOptions::default(),
         Limits::default(),
     )
@@ -145,7 +145,7 @@ fn compiled_ascii_runs_preserve_long_string_boundaries_and_limits() {
     for length in [7, 8, 31, 32, 33, 63, 64, 65, 129] {
         for suffix in ["", "é😀", "\\n", "\\u0041"] {
             let source = format!(
-                "class C {{ string s = \"{}{suffix}\"; }}",
+                "type C {{ string s = \"{}{suffix}\"; }}",
                 "a".repeat(length)
             );
             for work in [0, 50, 200, 500, 1000, 2000, 10000] {
@@ -175,9 +175,9 @@ fn compiled_ascii_runs_preserve_long_string_boundaries_and_limits() {
 
 #[test]
 fn edits_inside_ascii_runs_invalidate_the_entire_lexical_fact() {
-    let source = format!("class C {{ string s = \"{}\"; }}", "a".repeat(128));
+    let source = format!("type C {{ string s = \"{}\"; }}", "a".repeat(128));
     let snapshot = parse_snapshot_compiled(
-        &nitride_cli::csharp4::LEXERS,
+        &nitride_cli::engine::LEXERS,
         &source,
         Limits::default(),
         SnapshotMode::Strict(ParseOptions::default()),
@@ -332,12 +332,12 @@ fn native_depth_facts_do_not_reject_lower_budget_interpreted_edits() {
 #[test]
 fn ascii_fusion_keeps_format_escape_unicode_and_limit_behavior() {
     for source in [
-        "class C { int from; int value; int F(int x){ return x + 123; } }",
-        "class C { int a\u{200d}b; }",
-        "class C { int \\u0061; int \\U00000062; }",
-        "class 𐐀 { string é = \"😀\"; }",
-        "class C { int a; } @",
-        "class C { string s = \"\\u0041\"; }",
+        "type C { int from; int value; int F(int x){ return x + 123; } }",
+        "type C { int a\u{200d}b; }",
+        "type C { int \\u0061; int \\U00000062; }",
+        "type 𐐀 { string é = \"😀\"; }",
+        "type C { int a; } @",
+        "type C { string s = \"\\u0041\"; }",
     ] {
         for bits in 0..8 {
             compare(
@@ -376,9 +376,9 @@ fn ascii_fusion_keeps_format_escape_unicode_and_limit_behavior() {
 }
 #[test]
 fn ascii_fusion_read_reach_keeps_comment_boundary_edits_and_old_readers() {
-    let source = "class C { int left; int right; }";
+    let source = "type C { int left; int right; }";
     let original = parse_snapshot_compiled(
-        &nitride_cli::csharp4::LEXERS,
+        &nitride_cli::engine::LEXERS,
         source,
         Limits::default(),
         SnapshotMode::Strict(ParseOptions::default()),
@@ -403,7 +403,7 @@ fn ascii_fusion_read_reach_keeps_comment_boundary_edits_and_old_readers() {
 }
 
 /// Runs of plain ASCII characters in `text(…)` are matched together. Other
-/// characters of the class are matched one by one, so a text of them is the
+/// characters of the type are matched one by one, so a text of them is the
 /// reference: it costs the same and stops at the same budget.
 #[test]
 fn plain_character_runs_cost_what_single_characters_do() {

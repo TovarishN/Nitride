@@ -12,9 +12,7 @@ fn main() {
         ("dates", "dates"),
         ("calendar", "calendar"),
         ("rewrites", "rewrites"),
-        ("csharp4", "csharp4"),
         ("context", "context"),
-        ("lexical", "lexical"),
         ("grammar", "grammar"),
         ("json", "json"),
     ] {

@@ -1,7 +1,7 @@
 use nitride_core::*;
 fn snapshot(source: &str) -> ParseSnapshot {
     parse_snapshot(
-        &nitride_cli::csharp4::LANGUAGE,
+        &nitride_cli::engine::LANGUAGE,
         source,
         Limits::default(),
         SnapshotMode::Strict(ParseOptions::default()),
@@ -37,7 +37,7 @@ fn normalized(tree: &SyntaxTree<'static>) -> Vec<NormalizedNode> {
 }
 #[test]
 fn editing_one_method_shares_untouched_methods() {
-    let source = "class C { int A(){ return 111; } int B(){ return 222; } int D(){ return 333; } }";
+    let source = "type C { int A(){ return 111; } int B(){ return 222; } int D(){ return 333; } }";
     let old = snapshot(source);
     let before = find(&old, "int B(){ return 222; }");
     let at = source.find("111").unwrap() as u32;
@@ -56,12 +56,12 @@ fn editing_one_method_shares_untouched_methods() {
     assert_eq!(before.text(), "int B(){ return 222; }");
     assert!(new.stats().reused_subtrees > 0);
     let edited = source.replacen("111", "1111", 1);
-    let full = parse(&nitride_cli::csharp4::LANGUAGE, &edited, Limits::default()).unwrap();
+    let full = parse(&nitride_cli::engine::LANGUAGE, &edited, Limits::default()).unwrap();
     assert_eq!(normalized(&new.materialize().unwrap()), normalized(&full));
 }
 #[test]
 fn invalid_edit_is_non_mutating() {
-    let old = snapshot("class C { string s=\"😀\"; }");
+    let old = snapshot("type C { string s=\"😀\"; }");
     let source = old.materialize().unwrap().source;
     let at = source.find('😀').unwrap() as u32;
     assert!(
@@ -78,7 +78,7 @@ fn invalid_edit_is_non_mutating() {
 }
 #[test]
 fn cross_boundary_comment_changes_tokenization() {
-    let source = "class C { int A(){ return 111; } int B(){ return 222; } }";
+    let source = "type C { int A(){ return 111; } int B(){ return 222; } }";
     let old = snapshot(source);
     let at = source.find("int B").unwrap() as u32;
     let result = old.edit(
@@ -89,14 +89,14 @@ fn cross_boundary_comment_changes_tokenization() {
         Limits::default(),
     );
     let edited = format!("{}//{}", &source[..at as usize], &source[at as usize..]);
-    let full = parse(&nitride_cli::csharp4::LANGUAGE, &edited, Limits::default());
+    let full = parse(&nitride_cli::engine::LANGUAGE, &edited, Limits::default());
     assert_eq!(result.err(), full.err());
 }
 
 #[test]
 fn seeded_edits_match_fresh_strict_parsing() {
-    let language = &nitride_cli::csharp4::LANGUAGE;
-    let mut text = "class C { int A(){ return 111; } int B(){ return 222; } }".to_owned();
+    let language = &nitride_cli::engine::LANGUAGE;
+    let mut text = "type C { int A(){ return 111; } int B(){ return 222; } }".to_owned();
     let mut current = snapshot(&text);
     let mut seed = 20261025_u64;
     for _ in 0..1000 {
@@ -131,7 +131,7 @@ fn seeded_edits_match_fresh_strict_parsing() {
 #[test]
 #[ignore = "release-mode 100,000 edits each with zero/eight retained readers"]
 fn bounded_reader_window_does_not_retain_edit_history() {
-    let source = "class C { int A(){ return 111; } int B(){ return 222; } int D(){ return 333; } }";
+    let source = "type C { int A(){ return 111; } int B(){ return 222; } int D(){ return 333; } }";
     for window in [0, 8] {
         let original = snapshot(source);
         let bound = original.storage_stats().physical_retained_bytes * 3 / 2
@@ -402,7 +402,7 @@ fn precedence_edits_and_warm_frame_caps_match_fresh_parsing() {
 
 #[test]
 fn old_readers_remain_valid_while_another_thread_edits() {
-    let source = "class C { int A(){ return 111; } int B(){ return 222; } }";
+    let source = "type C { int A(){ return 111; } int B(){ return 222; } }";
     let original = snapshot(source);
     let at = source.find("111").unwrap() as u32;
     std::thread::scope(|scope| {
@@ -431,7 +431,7 @@ fn old_readers_remain_valid_while_another_thread_edits() {
 
 #[test]
 fn deliberately_retained_history_counts_unique_storage() {
-    let source = "class C { int M(){return 111;} }";
+    let source = "type C { int M(){return 111;} }";
     let mut current = snapshot(source);
     let at = source.find("111").unwrap() as u32;
     let mut history = Vec::new();
@@ -466,10 +466,16 @@ fn deliberately_retained_history_counts_unique_storage() {
 fn seeded_edits_match_fresh_parsing_in_every_fixture_profile() {
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../../fixtures/recovery/adversarial.json")).unwrap();
-    for baseline in manifest["baselines"].as_array().unwrap() {
-        let profile = baseline["profile"].as_str().unwrap();
+    let text = |row: &serde_json::Value, key: &str| row[key].as_str().unwrap().to_owned();
+    for (profile, mut source) in manifest["baselines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| (text(b, "profile"), text(b, "source")))
+        .chain([("engine".into(), nitride_engine_fixture::SAMPLE.into())])
+    {
+        let profile = profile.as_str();
         let language = nitride_cli::recovery_language(profile).unwrap();
-        let mut source = baseline["source"].as_str().unwrap().to_string();
         let mut current = parse_snapshot(
             language,
             &source,

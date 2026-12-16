@@ -55,7 +55,7 @@ class Admission(unittest.TestCase):
             return SimpleNamespace(returncode=0,stdout=json.dumps(result),stderr="")
         with tempfile.TemporaryDirectory() as folder:
             root=pathlib.Path(folder);profiler=root/"profiler";profiler.write_text("")
-            baseline=root/"baseline.json";baseline.write_text(json.dumps({"measurements":[{"profile":"csharp4","size_target":262144,"pattern":"strict","samples":[{"result":{"parse":phase}}]}]}))
+            baseline=root/"baseline.json";baseline.write_text(json.dumps({"measurements":[{"profile":"engine","size_target":262144,"pattern":"strict","samples":[{"result":{"parse":phase}}]}]}))
             args=SimpleNamespace(profiler=profiler,baseline_report=baseline,report=root/"report.json",sizes=[262144],patterns=[],runs=1,warmups=0,edits=1,locations=["middle"],readers=[0],validate=True,latency_only=False)
             with mock.patch("shared_subtrees.subprocess.run",side_effect=run),mock.patch("shared_subtrees.source_digest",return_value="test"),mock.patch("shared_subtrees.platform.platform",return_value="test"),mock.patch("shared_subtrees.platform.machine",return_value="test"),contextlib.redirect_stdout(io.StringIO()):
                 status=measure(args)

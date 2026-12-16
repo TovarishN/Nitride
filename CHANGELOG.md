@@ -17,26 +17,36 @@ their linked reports.
 
 ### Current feature branch — not merged or released
 
-The [improvement tracker](docs/project/improvement-tracker.md) maps this work to
-the original review suggestions and records remaining scope.
+**Breaking: C# moved to [CSNitride](https://github.com/TovarishN/CSNitride).** Nitride no longer
+contains a C# parser.
 
+- `languages/csharp`, `languages/csharp4`, the `--parse-csharp4` command and the
+  `csharp4` profile of `--recover-batch` and `nitride-profile` are gone. Use
+  `csnitride parse <version> <file>`.
 - A grammar can name scans, boundaries and preprocessing policies of the program
-  that loads it. Pass a `Natives` table to the new `_in` functions; those without
-  `_in` still use the C# table.
-  [Functions from your own program](docs/guides/outside-functions.md).
+  that loads it. Nitride has none of its own: the `trivia csharpN;` policies and
+  the `CSNitrogen.Syntax.*` finders are CSNitride's. Pass a `Natives` table to the
+  new `_in` functions. [Functions from your own program](docs/guides/outside-functions.md).
+- Rust API. Gone: `nitride_cli::csharp4`, `preprocess::csharp`,
+  `boundary::{finder, names, scan_finder, scan_finder_path, scan_names}` and its
+  `csharp_*` functions and `CSHARP_*` names, `nitride_lsp::registry::EMPTY_CATALOG`.
+  `TriviaPolicy::CSharp` is now `Preprocessed`, and `TriviaPolicy::{named, NAMES}`
+  moved to the table. `Remembered` is a struct, made with `Remembered::new`;
+  `Expr::Bounded` holds its function in `find`; `ServeOptions` has the fields
+  `natives` and `builtins`.
 - A language server can be built with its languages inside it
   (`nitride_lsp::ServeOptions::builtins`). Clients can turn its formatting off
   with the `formatting` initialization option.
 - `nitride extension` writes VS Code and Zed extensions for a language.
   [Guide](docs/guides/extensions.md).
-- Breaking in Rust: `preprocess::csharp` and the C# scans of `boundary` are in
-  `nitride_core::csharp`, for now: they move to
-  [CSNitride](https://github.com/TovarishN/CSNitride). `boundary::{finder, names,
-  scan_finder, scan_finder_path, scan_names}` and `TriviaPolicy::{named, NAMES}`
-  are replaced by the table, and `TriviaPolicy::CSharp` is now `Preprocessed`.
-  `nitride_lsp::registry::EMPTY_CATALOG` is gone.
-  `Remembered` is a struct, made with `Remembered::new`; `Expr::Bounded` holds its
-  function in `find`; `ServeOptions` has the fields `natives` and `builtins`.
+- The engine's own tests and benchmarks use a small test language,
+  `crates/nitride-engine-fixture`, in place of C#.
+
+The C# entries below describe work done before the move.
+
+The [improvement tracker](docs/project/improvement-tracker.md) maps this work to
+the original review suggestions and records remaining scope.
+
 - Scoped parse context is carried by the parsers at parse time instead of being
   specialized into per-context rule copies, which multiplied with independent
   flags past the rule limit (CSharp9+). Rules record the flags they read; memo,
@@ -69,12 +79,12 @@ the original review suggestions and records remaining scope.
   warnings are not ported. On Roslyn's compiler sources the masked lines match
   Roslyn's own directive and disabled-text trivia in every UTF-8 file.
 - Every CSNitrogen C# profile (CSharp1–CSharp15, CSharp7_1–CSharp7_3, CSharp1Safe,
-  CSharp3NoQueries) as a workspace language, vendored with provenance by `scripts/vendor_csharp.py`;
+  CSharp3NoQueries) as a workspace language, vendored with provenance;
   separated lists admit any delimiter, and observed trees keep rules that test parse
-  context, as Nitrogen does. [C# profiles](languages/csharp/README.md).
+  context, as Nitrogen does. [C# profiles](https://github.com/TovarishN/CSNitride/blob/main/languages/csharp/README.md).
 - Tied extensible alternatives no longer fail the parse: as in Nitrogen, they are
   kept under an Ambiguous node with one `ambiguity` error diagnostic each, which
-  semantics do not admit. C# 6+ `nameof(x)` now parses. [C# profiles](languages/csharp/README.md#ambiguous-nameof).
+  semantics do not admit. C# 6+ `nameof(x)` now parses. [C# profiles](https://github.com/TovarishN/CSNitride/blob/main/languages/csharp/README.md#ambiguous-nameof).
 - Standalone `nitride` Rust facade, optional Cargo build helper, owned calculator
   example and documented source compatibility contract. [Embedding guide](docs/guides/embedding.md).
 - Shared-parser module split, documentation index/architecture guide and a bounded
