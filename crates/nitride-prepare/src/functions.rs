@@ -7,6 +7,7 @@ use crate::{
     PrepareError, Source,
     parser::{Function, Module},
 };
+use nitride_core::natives::Natives;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -245,8 +246,12 @@ fn span(value: &Value) -> [usize; 2] {
 }
 
 /// Expands every grammar function call in the modules' rule bodies.
-pub fn expand(modules: &mut [Module], sources: &[Source]) -> Result<(), PrepareError> {
-    scan_tests(modules, sources)?;
+pub fn expand(
+    modules: &mut [Module],
+    sources: &[Source],
+    natives: &Natives,
+) -> Result<(), PrepareError> {
+    scan_tests(modules, sources, natives)?;
     let has_calls = modules.iter().any(|m| {
         !m.functions.is_empty()
             || m.rules.iter().any(|r| rule_has(r, "call"))
@@ -294,7 +299,11 @@ pub fn expand(modules: &mut [Module], sources: &[Source]) -> Result<(), PrepareE
 /// a scan of boundary `B` with its finder resolved. Without such a function
 /// the call could not expand, so a grammar that defines `scan` keeps its
 /// meaning. Calls in function bodies stay calls.
-fn scan_tests(modules: &mut [Module], sources: &[Source]) -> Result<(), PrepareError> {
+fn scan_tests(
+    modules: &mut [Module],
+    sources: &[Source],
+    natives: &Natives,
+) -> Result<(), PrepareError> {
     let defining: HashSet<String> = modules
         .iter()
         .filter(|m| m.functions.iter().any(|f| f.name == "scan"))
@@ -311,7 +320,7 @@ fn scan_tests(modules: &mut [Module], sources: &[Source]) -> Result<(), PrepareE
             .iter_mut()
             .chain(module.extensions.iter_mut().flat_map(|(_, a)| a.iter_mut()))
         {
-            scan_rule(rule, boundaries, source)?;
+            scan_rule(rule, boundaries, source, natives)?;
         }
     }
     Ok(())
@@ -321,10 +330,11 @@ fn scan_rule(
     rule: &mut crate::parser::Rule,
     boundaries: &[(String, String, [usize; 2])],
     source: &Source,
+    natives: &Natives,
 ) -> Result<(), PrepareError> {
-    scan_expr(&mut rule.body, rule.lexical, boundaries, source)?;
+    scan_expr(&mut rule.body, rule.lexical, boundaries, source, natives)?;
     for alternative in rule.alternatives.iter_mut().flatten() {
-        scan_rule(alternative, boundaries, source)?;
+        scan_rule(alternative, boundaries, source, natives)?;
     }
     Ok(())
 }
@@ -334,6 +344,7 @@ fn scan_expr(
     token: bool,
     boundaries: &[(String, String, [usize; 2])],
     source: &Source,
+    natives: &Natives,
 ) -> Result<(), PrepareError> {
     if expr["kind"] == "call" && expr["name"] == "scan" {
         if let Some([argument]) = expr["args"].as_array().map(Vec::as_slice) {
@@ -346,12 +357,12 @@ fn scan_expr(
                 if token {
                     return Err(source.error(at, "scan tests require syntax rules"));
                 }
-                if nitride_core::boundary::scan_finder(target).is_none() {
+                if natives.scan(target).is_none() {
                     return Err(source.error(
                         at,
                         format!(
-                            "scan finder {target} is not built into Nitride (built in: {})",
-                            nitride_core::boundary::scan_names().join(", ")
+                            "scan finder {target} is not provided by this program (available: {})",
+                            natives.scan_names()
                         ),
                     ));
                 }
@@ -365,10 +376,10 @@ fn scan_expr(
             match value {
                 Value::Array(items) => {
                     for item in items.iter_mut().filter(|i| i.is_object()) {
-                        scan_expr(item, token, boundaries, source)?;
+                        scan_expr(item, token, boundaries, source, natives)?;
                     }
                 }
-                Value::Object(_) => scan_expr(value, token, boundaries, source)?,
+                Value::Object(_) => scan_expr(value, token, boundaries, source, natives)?,
                 _ => {}
             }
         }

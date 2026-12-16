@@ -1394,7 +1394,7 @@ impl<'g> Parser<'g, '_> {
                 self.trivia()?;
                 self.expression(inner, true, None, 0, depth + 1, out)?
             }
-            Expr::Bounded { boundary, inner } => self.bounded(boundary, inner, depth, out)?,
+            Expr::Bounded { find, inner, .. } => self.bounded(*find, inner, depth, out)?,
             _ => unreachable!("not a lexical-block expression"),
         })
     }
@@ -1403,19 +1403,12 @@ impl<'g> Parser<'g, '_> {
     /// bound: the group gets an empty memo and the caller's is restored.
     fn bounded(
         &mut self,
-        boundary: &str,
+        find: crate::boundary::Finder,
         inner: &'g Expr<'g>,
         depth: u32,
         out: &mut Vec<Edge>,
     ) -> Result<bool, Diagnostic> {
-        let finder = crate::boundary::finder(boundary).ok_or_else(|| {
-            Diagnostic::new(
-                "grammar",
-                [self.position as u32; 2],
-                format!("unknown boundary finder {boundary}"),
-            )
-        })?;
-        let end = match finder(self.source, self.position) {
+        let end = match find(self.source, self.position) {
             Some(end)
                 if end > self.position
                     && end <= self.source.len()

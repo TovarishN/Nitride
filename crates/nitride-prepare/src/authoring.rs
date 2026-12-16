@@ -271,6 +271,14 @@ pub fn missing_file_scaffold_in(
 /// Locate a real language-block boundary, then verify the proposed insertion
 /// with the actual frontend (comments may contain arbitrary braces).
 pub fn library_pin_insertion(source: &crate::Source) -> Option<usize> {
+    library_pin_insertion_in(source, &nitride_core::csharp::NATIVES)
+}
+
+/// `library_pin_insertion`, with the trivia policies of `natives`.
+pub fn library_pin_insertion_in(
+    source: &crate::Source,
+    natives: &nitride_core::natives::Natives,
+) -> Option<usize> {
     let outline = crate::project_outline(source).ok()?;
     let item = outline.first().filter(|i| i.kind == "language")?;
     let insert = item.span[1].checked_sub(1)?;
@@ -279,12 +287,13 @@ pub fn library_pin_insertion(source: &crate::Source) -> Option<usize> {
     }
     let mut text = source.text.clone();
     text.insert_str(insert, "\n  library Nitride.Lexical version 1.0.0;\n");
-    let parsed = crate::read_language(
+    let parsed = crate::read_language_in(
         &crate::Source {
             path: source.path.clone(),
             text,
         },
         &|_| true,
+        natives,
     )
     .ok()?;
     (parsed

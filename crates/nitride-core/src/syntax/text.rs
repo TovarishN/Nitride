@@ -228,7 +228,10 @@ impl crate::boundary::Text for Tracked<'_, '_> {
         start: usize,
         find: &dyn Fn() -> Option<(usize, usize)>,
     ) -> Option<(usize, usize)> {
-        let slot = scan as usize;
+        let slot = usize::from(scan.0);
+        if slot >= crate::boundary::Remembered::SLOTS {
+            return find();
+        }
         let known = self.reader.borrow().scans[slot];
         let known = match known.filter(|known| known.start == start) {
             Some(known) => known,
@@ -277,7 +280,7 @@ pub(crate) struct Reader<'a> {
     length: usize,
     contiguous: Option<&'a str>,
     /// The last answer of each remembered scan. The text never changes.
-    scans: [Option<Scanned>; 2],
+    scans: [Option<Scanned>; crate::boundary::Remembered::SLOTS],
 }
 impl<'a> Reader<'a> {
     pub(crate) fn new(source: &'a SourceText) -> Self {
@@ -287,7 +290,7 @@ impl<'a> Reader<'a> {
             observed: 0,
             length: source.len() as usize,
             contiguous: None,
-            scans: [None; 2],
+            scans: [None; crate::boundary::Remembered::SLOTS],
         }
     }
     pub(crate) fn contiguous(source: &'a SourceText, text: &'a str) -> Self {
@@ -422,7 +425,7 @@ mod tests {
     use super::*;
     #[test]
     fn remembered_scans_repeat_their_answer_and_reads() {
-        use crate::boundary::{csharp_class_keyword, csharp_lambda_arrow, csharp_struct_keyword};
+        use crate::csharp::scan::{class_keyword, lambda_arrow, struct_keyword};
         let text = "public sealed struct É { } (a, é) => a; (b)";
         let source = SourceText::new(text).unwrap();
         for contiguous in [false, true] {
@@ -435,14 +438,14 @@ mod tests {
             // Every scan after the first of its kind at a start is answered
             // from memory; a fresh reader runs it.
             for (find, start) in [
-                (csharp_class_keyword as crate::boundary::ScanFinder, 0),
-                (csharp_struct_keyword, 0),
-                (csharp_lambda_arrow, arrow),
-                (csharp_lambda_arrow, arrow),
-                (csharp_struct_keyword, 0),
-                (csharp_struct_keyword, 7),
-                (csharp_lambda_arrow, text.rfind('(').unwrap()),
-                (csharp_class_keyword, 0),
+                (class_keyword as crate::boundary::ScanFinder, 0),
+                (struct_keyword, 0),
+                (lambda_arrow, arrow),
+                (lambda_arrow, arrow),
+                (struct_keyword, 0),
+                (struct_keyword, 7),
+                (lambda_arrow, text.rfind('(').unwrap()),
+                (class_keyword, 0),
             ] {
                 let mut fresh = reader();
                 let expected = find(&Tracked::new(&mut fresh), start);

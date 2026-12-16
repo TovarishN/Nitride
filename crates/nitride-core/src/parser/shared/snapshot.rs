@@ -222,7 +222,7 @@ fn parse_snapshot_specialized(
 }
 impl<'g> BorrowedParseSnapshot<'g> {
     pub fn edit(&self, edit: &TextEdit, limits: Limits) -> Result<Self, Diagnostic> {
-        if !matches!(self.language.trivia, crate::TriviaPolicy::CSharp(_)) {
+        if !matches!(self.language.trivia, crate::TriviaPolicy::Preprocessed(_)) {
             return self.edit_text(edit, limits);
         }
         // Preprocess the edited authored text again, and edit the parsed
@@ -236,7 +236,7 @@ impl<'g> BorrowedParseSnapshot<'g> {
             &authored,
             self.mode.conditional_symbols(),
         )
-        .expect("a C# policy preprocesses");
+        .expect("the policy preprocesses");
         if let (SnapshotMode::Strict(_), Some(error)) =
             (self.mode, preprocessed.diagnostics.first())
         {

@@ -1,0 +1,16 @@
+use System.Text;
+#if EXTRA
+type Hidden { this is not parsed
+#endif
+type Café<T> {
+  List<T> items = new List<T>(4);
+  int Count { get; set; }
+  async T Fetch(string path, int[] sizes) {
+    T found = await load<T>(path, (a, b) => a < b);
+    if (a < b && c > (d)) return (T)x; else return $""{path} "quoted" {sizes[0]}"";
+    int total = 1 + 2 * -3; // a comment
+    again: while (total != 0) { total = total - 1; }
+    return from x in items where x != null select f(g<T>(x), x ? 1 : 2);
+  }
+  string await(int n) { return await; }
+}

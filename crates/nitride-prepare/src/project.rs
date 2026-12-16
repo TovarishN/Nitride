@@ -1,4 +1,5 @@
 use crate::{PrepareError, Source};
+use nitride_core::natives::Natives;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -61,12 +62,13 @@ fn load(
 fn prepare_nproj(
     path: PathBuf,
     reader: &dyn ProjectReader,
+    natives: &Natives,
 ) -> Result<PreparedProject, PrepareError> {
     let project = Source {
         path: path.display().to_string(),
         text: read(&path, reader)?,
     };
-    let language = crate::read_language(&project, &|p: &Path| reader.exists(p))
+    let language = crate::read_language_in(&project, &|p: &Path| reader.exists(p), natives)
         .map_err(|errors| errors.into_iter().next().expect("an error"))?;
     let mut inputs = vec![path.clone()];
     let libraries = crate::resolve_libraries(&project, &language.libraries)
@@ -93,7 +95,8 @@ fn prepare_nproj(
     let bindings = located(&binding_sources, &catalog.value, &path)?;
     let mode = if language.typed() { "typed" } else { "syntax" };
     let mut data = catalog
-        .prepare(&sources, &language.start, mode)
+        .prepare_all_in(&sources, &language.start, mode, natives)
+        .map_err(crate::first)
         .map_err(|e| {
             if e.project && e.message.contains("start rule") {
                 project.project_error_at(language.start_span, e.message)
@@ -121,11 +124,19 @@ pub fn prepare_project_with(
     path: &Path,
     reader: &dyn ProjectReader,
 ) -> Result<PreparedProject, PrepareError> {
+    prepare_project_in(path, reader, &nitride_core::csharp::NATIVES)
+}
+/// `prepare_project_with`, with the host functions of `natives`.
+pub fn prepare_project_in(
+    path: &Path,
+    reader: &dyn ProjectReader,
+    natives: &Natives,
+) -> Result<PreparedProject, PrepareError> {
     let path = reader
         .canonical(path)
         .map_err(|e| error(path, e.to_string()))?;
     if path.extension().is_some_and(|e| e == "nproj") {
-        return prepare_nproj(path, reader);
+        return prepare_nproj(path, reader, natives);
     }
     let text = read(&path, reader)?;
     let manifest: Value = serde_json::from_str(&text)
@@ -226,23 +237,23 @@ pub fn prepare_project_with(
     let bindings = located(&binding_sources, &catalog.value, &path)?;
     let policy = match manifest.get("trivia") {
         None => nitride_core::TriviaPolicy::default(),
-        Some(Value::String(name)) => nitride_core::TriviaPolicy::named(name).ok_or_else(|| {
+        Some(Value::String(name)) => natives.trivia(name).ok_or_else(|| {
             error(
                 &path,
-                format!(
-                    "unknown trivia policy; expected {}",
-                    nitride_core::TriviaPolicy::NAMES
-                ),
+                format!("unknown trivia policy; expected {}", natives.trivia_names()),
             )
         })?,
         Some(_) => {
             return Err(error(
                 &path,
-                format!("trivia must be {}", nitride_core::TriviaPolicy::NAMES),
+                format!("trivia must be {}", natives.trivia_names()),
             ));
         }
     };
-    let mut data = catalog.prepare(&sources, start, mode)?.data;
+    let mut data = catalog
+        .prepare_all_in(&sources, start, mode, natives)
+        .map_err(crate::first)?
+        .data;
     apply_trivia(&mut data, policy);
     with_bindings(&mut data, bindings);
     crate::apply_libraries(&mut data, &libraries);

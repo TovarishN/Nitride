@@ -1,0 +1,85 @@
+// The engine's own test language: small, but with the constructs that are hard
+// to parse, recover and edit. Its scan, boundary and preprocessor come from
+// the crate around it, as another project's would from its program.
+syntax module Engine
+{
+  boundary Arrow = Engine.Fixture.FindArrow;
+  boundary HoleEnd = Engine.Fixture.FindHoleEnd;
+  // Set inside `async` methods, where `await` is a word of the language.
+  context Async;
+
+  token IdStart = ['a'..'z' 'A'..'Z' '_' 'À'..'ɏ'];
+  token IdPart = IdStart / ['0'..'9'];
+  token Name = IdStart IdPart* except
+    "type" "use" "async" "return" "if" "else" "while" "let" "true" "false" "null" "from" "where" "select" "in" "new";
+  token Number = ['0'..'9']+ ("." ['0'..'9']+)?;
+  token Text = "\"" [^ '"' '\r' '\n']* "\"";
+  token Less = "<" !"=";
+  token Greater = ">" !"=";
+  token Assign = "=" !['=' '>'];
+  token AwaitWord = "await" !IdPart;
+
+  syntax File = Uses:Use* Types:Type*;
+  syntax Use = "use" Path:(Name; ".")+ ";";
+  syntax Type = "type" Name:Name Parameters:("<" (Name; ",")+ ">")? "{" Members:Member* "}";
+  syntax Member = Method / Property / Field / Type;
+  syntax Field = Type:TypeName Name:Name Value:(Assign Expr)? ";";
+  syntax Property = Type:TypeName Name:Name "{" Accessors:(Name ";")+ "}";
+  syntax Method = AsyncMethod / PlainMethod;
+  syntax AsyncMethod = "async" Type:TypeName Name:Name Parameters:Parameters Body:with(Async = true) Block;
+  syntax PlainMethod = Type:TypeName Name:Name Parameters:Parameters Body:with(Async = false) Block;
+  syntax Parameters = "(" Items:(Parameter; ",")* ")";
+  syntax Parameter = Type:TypeName Name:Name;
+  syntax TypeName = Path:(Name; ".")+ Arguments:TypeArguments? Ranks:("[" "]")*;
+  syntax TypeArguments = "<" Items:(TypeName; ",")+ ">";
+
+  syntax Block = "{" Statements:Statement* "}";
+  syntax Statement = Block / If / While / Return / Local / Labeled / ExprStatement;
+  syntax If = "if" "(" Condition:Expr ")" Then:Statement Else:("else" Statement)?;
+  syntax While = "while" "(" Condition:Expr ")" Body:Statement;
+  syntax Return = "return" Value:Expr? ";";
+  syntax Local = Type:TypeName Name:Name Value:(Assign Expr)? ";";
+  syntax Labeled = Name:Name ":" Body:Statement;
+  syntax ExprStatement = Value:Expr ";";
+
+  syntax Arguments = "(" Items:(Expr; ",")* ")";
+  // `a<b>(c)` is generic only before one of these.
+  syntax GenericFollower = "(" / ")" / ";" / "," / ".";
+  syntax AfterCast = Name / Number / Text / "(" / "new";
+  syntax Cast = "(" Type:TypeName ")" &AfterCast;
+  syntax Hole = Value:Expr;
+
+  extensible syntax Expr
+  {
+    | Lambda = scan(Arrow) "(" Items:(Name; ",")* ")" "=>" Body:(Block / Expr) precedence 10 right
+    | Query = "from" Name:Name "in" Source:Expr Where:("where" Expr)* "select" Result:Expr
+    | Interpolated = lexical {
+        fragment Piece = [^ '"' '{' '}'] / run('"', shorter, quotes);
+        inline syntax Part = Open:run('{', exact, braces) bounded(HoleEnd) { Value:parse(Hole) } Close:spaced("}");
+        match Dollars:capture(braces, '$', 1) Open:capture(quotes, '"', 1)
+          Parts:(Part / text(Piece+))*
+          Close:run('"', exact, quotes);
+      }
+    | Await = context(Async) AwaitWord Value:Expr precedence 170
+    | GenericName = Name:Name Arguments:TypeArguments &GenericFollower
+    | NameExpr = Name:Name
+    | NumberExpr = Value:Number
+    | TextExpr = Value:Text
+    | WordExpr = Value:("true" / "false" / "null")
+    | New = "new" Type:TypeName Arguments:Arguments
+    | CastExpr = Head:Cast Value:Expr precedence 170
+    | Group = !Cast "(" Value:Expr ")"
+    | MemberExpr = Target:Expr "." Name:Name precedence 180 left
+    | Call = Target:Expr Arguments:Arguments precedence 180 left
+    | Index = Target:Expr "[" Items:(Expr; ",")+ "]" precedence 180 left
+    | Negate = ("-" / "!") Value:Expr precedence 170
+    | Multiply = Left:Expr ("*" / "/") Right:Expr precedence 160 left
+    | Add = Left:Expr ("+" / "-") Right:Expr precedence 150 left
+    | Compare = Left:Expr ("<=" / ">=" / Less / Greater) Right:Expr precedence 130 left
+    | Equal = Left:Expr ("==" / "!=") Right:Expr precedence 120 left
+    | And = Left:Expr "&&" Right:Expr precedence 80 left
+    | Or = Left:Expr "||" Right:Expr precedence 70 left
+    | Conditional = Condition:Expr "?" True:Expr ":" False:Expr precedence 60 right
+    | Assignment = Target:Expr Assign Value:Expr precedence 50 right
+  }
+}

@@ -154,6 +154,15 @@ pub fn read_language(
     source: &Source,
     exists: &dyn Fn(&Path) -> bool,
 ) -> Result<ProjectLanguage, Vec<PrepareError>> {
+    read_language_in(source, exists, &nitride_core::csharp::NATIVES)
+}
+
+/// `read_language`, with the trivia policies of `natives`.
+pub fn read_language_in(
+    source: &Source,
+    exists: &dyn Fn(&Path) -> bool,
+    natives: &nitride_core::natives::Natives,
+) -> Result<ProjectLanguage, Vec<PrepareError>> {
     let tree = syntax(source).map_err(|e| vec![e])?;
     let d = Decoder { tree: &tree };
     let item = d.item();
@@ -234,15 +243,12 @@ pub fn read_language(
                             "trivia policy is declared more than once",
                         ),
                     );
-                } else if let Some(value) = nitride_core::TriviaPolicy::named(&policy.text) {
+                } else if let Some(value) = natives.trivia(&policy.text) {
                     trivia = Some(value);
                 } else {
                     errors.push(source.project_error_at(
                         policy.span,
-                        format!(
-                            "unknown trivia policy; expected {}",
-                            nitride_core::TriviaPolicy::NAMES
-                        ),
+                        format!("unknown trivia policy; expected {}", natives.trivia_names()),
                     ));
                 }
             }
@@ -342,6 +348,16 @@ pub fn read_workspace(
     read: &dyn Fn(&Path) -> Option<String>,
     exists: &dyn Fn(&Path) -> bool,
 ) -> ProjectWorkspace {
+    read_workspace_in(source, read, exists, &nitride_core::csharp::NATIVES)
+}
+
+/// `read_workspace`, with the trivia policies of `natives`.
+pub fn read_workspace_in(
+    source: &Source,
+    read: &dyn Fn(&Path) -> Option<String>,
+    exists: &dyn Fn(&Path) -> bool,
+    natives: &nitride_core::natives::Natives,
+) -> ProjectWorkspace {
     let mut workspace = ProjectWorkspace::default();
     let tree = match syntax(source) {
         Ok(tree) => tree,
@@ -400,7 +416,7 @@ pub fn read_workspace(
             path: file.display().to_string(),
             text,
         };
-        match read_language(&included, exists) {
+        match read_language_in(&included, exists, natives) {
             Err(errors) => workspace.errors.extend(errors),
             Ok(mut language) => {
                 let mut kept = (Vec::new(), Vec::new());
