@@ -139,8 +139,13 @@ compiles the Zed extension.
   can appear twice. The README says how to turn either one off.
 - In Zed, the server also attaches to the `CSharp` language from Zed's C#
   extension, because only one extension can own `.cs`. LoomCAD's extension
-  already attaches to another extension's language. This is checked in Zed early,
-  before the generator is finished.
+  already attaches to another extension's language.
+- Checked in Zed 1.32.0 on 2026-12-16, in a separate profile. With Zed's C#
+  extension on, its `CSharp` language keeps `.cs`, and the server runs there and
+  on our own language for `.csharp14`. With it off, our language owns `.cs`. So
+  the Zed extension declares its own language for every file type and attaches
+  the server to both languages. If the C# extension's own server crashes at
+  startup, Zed also closes files on ours; turning that server off avoids it.
 
 ## Tests and CI
 
