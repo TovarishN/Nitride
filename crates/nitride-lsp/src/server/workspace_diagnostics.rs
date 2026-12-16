@@ -10,7 +10,9 @@ fn has_rule_checks(language: &crate::registry::LanguageState) -> bool {
 
 impl<W: Write> Server<W> {
     fn is_rule_source(&self, path: &Path) -> bool {
-        self.registry.for_path(path).is_some_and(has_rule_checks)
+        self.registry
+            .workspace_language(path)
+            .is_some_and(has_rule_checks)
             && !crate::registry::language_input_path(&self.registry, path)
     }
 

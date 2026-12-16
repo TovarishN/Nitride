@@ -19,7 +19,7 @@ fn language() -> &'static Language<'static> {
         operand_arms: false,
     };
     Box::leak(Box::new(Language {
-        trivia: TriviaPolicy::CSharp(15),
+        trivia: TriviaPolicy::Preprocessed(&csharp::CSHARP15),
         profile: Profile::SyntaxOnly,
         start: 0,
         source_hash: "preprocessing",

@@ -3,6 +3,7 @@
 //! The emitted Rust is read back as data, so a loaded language is the
 //! generated static table value for value; no second lowering of prepared
 //! JSON can drift from the first.
+use nitride_core::natives::Natives;
 use nitride_core::*;
 use std::any::Any;
 
@@ -17,13 +18,21 @@ pub struct LoadedLanguage {
 impl LoadedLanguage {
     /// Validates and lowers prepared language JSON (as `generate` does).
     pub fn load(prepared_json: &str) -> Result<LoadedLanguage, String> {
-        let loaded = Self::read(&crate::generate_with(prepared_json, false)?)?;
+        Self::load_in(prepared_json, &nitride_core::csharp::NATIVES)
+    }
+
+    /// `load`, with the host functions of `natives`.
+    pub fn load_in(prepared_json: &str, natives: &Natives) -> Result<LoadedLanguage, String> {
+        let loaded = Self::read(
+            &crate::generate_with(prepared_json, natives, false)?,
+            natives,
+        )?;
         nitride_core::validate_rule_checks(&loaded.language)?;
         Ok(loaded)
     }
 
     /// Reads back the language table in generated `source`.
-    pub(crate) fn read(source: &str) -> Result<LoadedLanguage, String> {
+    pub(crate) fn read(source: &str, natives: &Natives) -> Result<LoadedLanguage, String> {
         let start = source
             .find("Language {")
             .ok_or("generated language has no table")?;
@@ -33,6 +42,7 @@ impl LoadedLanguage {
         }
         .value()?;
         let mut builder = Builder {
+            natives: *natives,
             storage: Vec::new(),
         };
         let language = builder.language(&value)?;
@@ -227,6 +237,7 @@ impl Reader<'_> {
 }
 
 struct Builder {
+    natives: Natives,
     storage: Vec<Box<dyn Any + Send + Sync>>,
 }
 
@@ -357,8 +368,20 @@ impl Builder {
             trivia: match f.get("trivia")? {
                 Node::Path(p) if tail(p) == "Nitrogen" => TriviaPolicy::Nitrogen,
                 Node::Path(p) if tail(p) == "Json" => TriviaPolicy::Json,
-                Node::Call(p, args) if tail(p) == "CSharp" && args.len() == 1 => {
-                    TriviaPolicy::CSharp(int(&args[0])?)
+                Node::Call(p, args) if tail(p) == "Preprocessed" => {
+                    let path = match args.as_slice() {
+                        [Node::Ref(path)] => match &**path {
+                            Node::Path(path) => path,
+                            other => return Err(format!("generated table: bad trivia {other:?}")),
+                        },
+                        other => return Err(format!("generated table: bad trivia {other:?}")),
+                    };
+                    let preprocessor = self.natives.trivia.iter().find(|t| t.path == path);
+                    TriviaPolicy::Preprocessed(
+                        preprocessor.ok_or_else(|| {
+                            format!("generated table: unknown preprocessor {path}")
+                        })?,
+                    )
                 }
                 other => return Err(format!("generated table: bad trivia policy {other:?}")),
             },
@@ -628,19 +651,22 @@ impl Builder {
                     },
                     "Scan" => {
                         let boundary = self.str(f.get("boundary")?)?;
-                        let find =
-                            nitride_core::boundary::scan_finder(boundary).ok_or_else(|| {
-                                format!("generated table: unknown scan finder {boundary}")
-                            })?;
-                        Expr::Scan { boundary, find }
+                        let scan = self.natives.scan(boundary).ok_or_else(|| {
+                            format!("generated table: unknown scan finder {boundary}")
+                        })?;
+                        Expr::Scan {
+                            boundary,
+                            find: scan.find,
+                        }
                     }
                     "Bounded" => {
                         let boundary = self.str(f.get("boundary")?)?;
-                        if nitride_core::boundary::finder(boundary).is_none() {
-                            return Err(format!("generated table: unknown boundary {boundary}"));
-                        }
+                        let found = self.natives.boundary(boundary).ok_or_else(|| {
+                            format!("generated table: unknown boundary {boundary}")
+                        })?;
                         Expr::Bounded {
                             boundary,
+                            find: found.find,
                             inner: self.reference(f.get("inner")?, Self::expr)?,
                         }
                     }

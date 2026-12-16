@@ -1,0 +1,8 @@
+// The engine's own test language; see Engine.ngr.
+language Engine
+{
+  extensions .engine;
+  trivia engine;
+  grammar Engine.ngr;
+  start Engine.File;
+}

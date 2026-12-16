@@ -1871,7 +1871,7 @@ impl<'a, 'g> Parser<'a, 'g> {
                 self.trivia()?;
                 self.expression(inner, true, None, 0, depth + 1, out)?
             }
-            Expr::Bounded { boundary, inner } => self.bounded(boundary, inner, depth, out)?,
+            Expr::Bounded { find, inner, .. } => self.bounded(*find, inner, depth, out)?,
         };
         if !result {
             self.furthest = self.furthest.max(self.position);
@@ -1896,18 +1896,11 @@ impl<'a, 'g> Parser<'a, 'g> {
     /// covers everything the finder read.
     fn bounded(
         &mut self,
-        boundary: &str,
+        find: crate::boundary::Finder,
         inner: &'g Expr<'g>,
         depth: u32,
         out: &mut Children,
     ) -> Result<bool, Diagnostic> {
-        let finder = crate::boundary::finder(boundary).ok_or_else(|| {
-            Diagnostic::new(
-                "grammar",
-                [self.position as u32; 2],
-                format!("unknown boundary finder {boundary}"),
-            )
-        })?;
         let start = self.position;
         let flat: std::borrow::Cow<'a, str> = match self.source.contiguous_text() {
             Some(text) => text.into(),
@@ -1916,7 +1909,7 @@ impl<'a, 'g> Parser<'a, 'g> {
                 std::borrow::Cow::Owned(text.slice([0, text.len()])?.into_owned())
             }
         };
-        let end = match finder(&flat, start) {
+        let end = match find(&flat, start) {
             Some(end) if end > start && end <= flat.len() && flat.is_char_boundary(end) => end,
             Some(end) => {
                 self.source.observe((end.min(flat.len()) + 1) as u64);

@@ -4,52 +4,29 @@ pub enum TriviaPolicy {
     #[default]
     Nitrogen,
     Json,
-    /// Nitrogen's trivia, plus C# preprocessing directives and the sections
-    /// they make inactive, as the C# language version (major) preprocesses
-    /// them. See [`crate::preprocess`].
-    CSharp(u8),
+    /// Nitrogen's trivia over the text a host preprocessor leaves. See
+    /// [`crate::preprocess`].
+    Preprocessed(&'static crate::natives::Preprocessor),
 }
-/// The `csharpN` policy names, indexed by version.
-const CSHARP_NAMES: [&str; 16] = [
-    "", "csharp1", "csharp2", "csharp3", "csharp4", "csharp5", "csharp6", "csharp7", "csharp8",
-    "csharp9", "csharp10", "csharp11", "csharp12", "csharp13", "csharp14", "csharp15",
-];
 impl TriviaPolicy {
     #[inline]
     pub fn whitespace(self, c: char) -> bool {
         match self {
-            Self::Nitrogen | Self::CSharp(_) => c.is_whitespace(),
+            Self::Nitrogen | Self::Preprocessed(_) => c.is_whitespace(),
             Self::Json => matches!(c, ' ' | '\t' | '\r' | '\n'),
         }
     }
     #[inline]
     pub fn comments(self) -> bool {
-        self != Self::Json
-    }
-    pub fn named(name: &str) -> Option<Self> {
-        match name {
-            "nitrogen" => Some(Self::Nitrogen),
-            "json" => Some(Self::Json),
-            _ => CSHARP_NAMES
-                .iter()
-                .skip(1)
-                .position(|n| *n == name)
-                .map(|i| Self::CSharp(i as u8 + 1)),
-        }
+        !matches!(self, Self::Json)
     }
     pub fn name(self) -> &'static str {
         match self {
             Self::Nitrogen => "nitrogen",
             Self::Json => "json",
-            Self::CSharp(major) => CSHARP_NAMES
-                .get(major as usize)
-                .copied()
-                .filter(|n| !n.is_empty())
-                .unwrap_or("csharp15"),
+            Self::Preprocessed(preprocessor) => preprocessor.name,
         }
     }
-    /// Every policy name, for messages.
-    pub const NAMES: &'static str = "nitrogen, json or csharp1-csharp15";
 }
 
 #[derive(Debug)]
@@ -130,6 +107,7 @@ pub enum Expr<'g> {
     /// [`crate::boundary`]).
     Bounded {
         boundary: &'g str,
+        find: crate::boundary::Finder,
         inner: &'g Expr<'g>,
     },
 }

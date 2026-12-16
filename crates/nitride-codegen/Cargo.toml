@@ -11,5 +11,6 @@ self_cell = "1"
 nitride-core = { path = "../nitride-core" }
 
 [dev-dependencies]
+nitride-engine-fixture = { path = "../nitride-engine-fixture" }
 nitride-prepare = { path = "../nitride-prepare" }
 nitride-cli = { path = "../nitride-cli" }

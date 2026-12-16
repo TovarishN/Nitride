@@ -82,7 +82,7 @@ fn misuse_is_reported() {
         ),
         (
             "syntax Start = scan(Hole) Value;",
-            "scan finder CSNitrogen.Syntax.InterpolatedStringBoundary.FindHoleEnd is not built into Nitride",
+            "scan finder CSNitrogen.Syntax.InterpolatedStringBoundary.FindHoleEnd is not provided by this program",
         ),
         (
             "function g(): Grammar.Rule = scan(Arrow);\n syntax Start = g();",

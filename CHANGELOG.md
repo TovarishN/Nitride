@@ -20,6 +20,23 @@ their linked reports.
 The [improvement tracker](docs/project/improvement-tracker.md) maps this work to
 the original review suggestions and records remaining scope.
 
+- A grammar can name scans, boundaries and preprocessing policies of the program
+  that loads it. Pass a `Natives` table to the new `_in` functions; those without
+  `_in` still use the C# table.
+  [Functions from your own program](docs/guides/outside-functions.md).
+- A language server can be built with its languages inside it
+  (`nitride_lsp::ServeOptions::builtins`). Clients can turn its formatting off
+  with the `formatting` initialization option.
+- `nitride extension` writes VS Code and Zed extensions for a language.
+  [Guide](docs/guides/extensions.md).
+- Breaking in Rust: `preprocess::csharp` and the C# scans of `boundary` are in
+  `nitride_core::csharp`, for now: they move to
+  [CSNitride](https://github.com/TovarishN/CSNitride). `boundary::{finder, names,
+  scan_finder, scan_finder_path, scan_names}` and `TriviaPolicy::{named, NAMES}`
+  are replaced by the table, and `TriviaPolicy::CSharp` is now `Preprocessed`.
+  `nitride_lsp::registry::EMPTY_CATALOG` is gone.
+  `Remembered` is a struct, made with `Remembered::new`; `Expr::Bounded` holds its
+  function in `find`; `ServeOptions` has the fields `natives` and `builtins`.
 - Scoped parse context is carried by the parsers at parse time instead of being
   specialized into per-context rule copies, which multiplied with independent
   flags past the rule limit (CSharp9+). Rules record the flags they read; memo,

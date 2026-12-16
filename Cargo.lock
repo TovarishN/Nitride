@@ -561,14 +561,17 @@ dependencies = [
  "nitride-codegen",
  "nitride-core",
  "nitride-prepare",
+ "serde_json",
 ]
 
 [[package]]
 name = "nitride-cli"
 version = "0.4.0"
 dependencies = [
+ "nitride",
  "nitride-codegen",
  "nitride-core",
+ "nitride-extension",
  "nitride-lsp",
  "nitride-prepare",
  "nitride-process",
@@ -583,6 +586,7 @@ version = "0.4.0"
 dependencies = [
  "nitride-cli",
  "nitride-core",
+ "nitride-engine-fixture",
  "nitride-prepare",
  "self_cell",
  "serde_json",
@@ -600,11 +604,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "nitride-engine-fixture"
+version = "0.4.0"
+dependencies = [
+ "nitride-codegen",
+ "nitride-core",
+ "nitride-prepare",
+]
+
+[[package]]
+name = "nitride-extension"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nitride-lsp"
 version = "0.4.0"
 dependencies = [
  "nitride-codegen",
  "nitride-core",
+ "nitride-engine-fixture",
  "nitride-prepare",
  "nitride-wasm",
  "serde_json",

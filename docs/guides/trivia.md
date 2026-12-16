@@ -32,4 +32,5 @@ subject to work/depth limits; a limit error is distinct from invalid grammar.
 This does not add string unescaping, number conversion or a JSON DOM API.
 
 Trivia policies are a Nitride project setting. They do not translate arbitrary
-Nitrogen semantic helpers or add custom user-defined trivia rules.
+Nitrogen semantic helpers. A program can add a preprocessing policy of its own;
+see [functions from your own program](outside-functions.md).

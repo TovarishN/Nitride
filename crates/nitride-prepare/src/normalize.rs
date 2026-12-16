@@ -2,6 +2,7 @@ use crate::{
     PrepareError, Source,
     parser::{self, Module, Rule},
 };
+use nitride_core::natives::Natives;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -17,6 +18,7 @@ pub fn prepare(
     start: &str,
     mode: &str,
     tolerant: bool,
+    natives: &Natives,
     // Checks the catalog against the prepared rules before profile validation.
     check: &dyn Fn(&Value) -> Result<(), PrepareError>,
 ) -> Result<crate::Prepared, Vec<PrepareError>> {
@@ -54,7 +56,7 @@ pub fn prepare(
     }
     barrier!();
     // Grammar functions expand before validation, as in Nitrogen's compiler.
-    crate::functions::expand(&mut modules, sources).map_err(|e| vec![e])?;
+    crate::functions::expand(&mut modules, sources, natives).map_err(|e| vec![e])?;
     let mut module_names = HashSet::new();
     let mut symbols = HashMap::new();
     for (mi, module) in modules.iter().enumerate() {
@@ -465,7 +467,7 @@ pub fn prepare(
         }
         let mut expr = rule.body.clone();
         let mut kinds = Vec::new();
-        crate::lexical::lower(&mut expr, &name, rule, module, source, &mut kinds)?;
+        crate::lexical::lower(&mut expr, &name, rule, module, source, natives, &mut kinds)?;
         let mut resolve_ref = |name: &str, span| {
             let resolved = resolve(name, module, implicit, span)?;
             let (mi, ri) = symbols[&resolved];
@@ -706,7 +708,7 @@ pub fn prepare(
         output["patterns"] = json!(patterns);
     }
     check(&output).map_err(|e| vec![e])?;
-    nitride_codegen::generate(&output.to_string())
+    nitride_codegen::generate_in(&output.to_string(), natives)
         .map_err(|e| vec![first.project_error(format!("profile validation: {e}"))])?;
     Ok(crate::Prepared {
         data: output,

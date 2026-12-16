@@ -10,6 +10,7 @@
 //! reference; a `bounded` group names its finder's host name.
 use crate::parser::{Module, Rule};
 use crate::{PrepareError, Source};
+use nitride_core::natives::Natives;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -43,6 +44,7 @@ pub(crate) fn lower(
     rule: &Rule,
     module: &Module,
     source: &Source,
+    natives: &Natives,
     kinds: &mut Vec<Value>,
 ) -> Result<(), PrepareError> {
     if expr["kind"] != "lexical" {
@@ -113,6 +115,7 @@ pub(crate) fn lower(
         owner,
         module,
         source,
+        natives,
         locals,
         widths,
         kinds,
@@ -136,6 +139,7 @@ struct Lowering<'a> {
     owner: &'a str,
     module: &'a Module,
     source: &'a Source,
+    natives: &'a Natives,
     locals: HashMap<String, (bool, Value)>,
     widths: Vec<String>,
     kinds: &'a mut Vec<Value>,
@@ -231,12 +235,12 @@ impl Lowering<'_> {
                 else {
                     return Err(self.source.error(at, format!("unknown boundary {name}")));
                 };
-                if nitride_core::boundary::finder(target).is_none() {
+                if self.natives.boundary(target).is_none() {
                     return Err(self.source.error(
                         at,
                         format!(
-                            "boundary finder {target} is not built into Nitride (built in: {})",
-                            nitride_core::boundary::names().join(", ")
+                            "boundary finder {target} is not provided by this program (available: {})",
+                            self.natives.boundary_names()
                         ),
                     ));
                 }

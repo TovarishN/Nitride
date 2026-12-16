@@ -1,0 +1,16 @@
+[package]
+name = "nitride-engine-fixture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Host functions of the engine's own test language"
+
+[dependencies]
+nitride-core = { path = "../nitride-core" }
+
+[build-dependencies]
+nitride-core = { path = "../nitride-core" }
+nitride-prepare = { path = "../nitride-prepare" }
+nitride-codegen = { path = "../nitride-codegen" }

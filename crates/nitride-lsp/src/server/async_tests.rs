@@ -64,6 +64,7 @@ impl Client {
                 },
                 ServeOptions {
                     debounce: Duration::from_millis(5),
+                    ..Default::default()
                 },
                 analyze,
             );
@@ -490,7 +491,13 @@ fn unsupported_uri_does_not_strand_other_documents_or_shutdown() {
 #[test]
 fn unsupported_uris_in_due_batch_do_not_strand_valid_documents() {
     let (send, receive) = mpsc::channel();
-    let mut server = Server::new(Vec::new(), Duration::from_millis(5));
+    let mut server = Server::new(
+        Vec::new(),
+        &ServeOptions {
+            debounce: Duration::from_millis(5),
+            ..Default::default()
+        },
+    );
     server.jobs.worker = Some(crate::background::Worker::spawn(
         move |done| {
             send.send(done).unwrap();
@@ -521,7 +528,13 @@ fn unsupported_uris_in_due_batch_do_not_strand_valid_documents() {
 #[test]
 fn target_request_does_not_start_another_documents_quiet_work() {
     let (send, receive) = mpsc::channel();
-    let mut server = Server::new(Vec::new(), Duration::from_secs(60));
+    let mut server = Server::new(
+        Vec::new(),
+        &ServeOptions {
+            debounce: Duration::from_secs(60),
+            ..Default::default()
+        },
+    );
     server.jobs.worker = Some(crate::background::Worker::spawn(
         move |done| {
             let _ = send.send(done);
@@ -574,7 +587,13 @@ fn registry_reload_refreshes_open_json_input_classification() {
     let json = root.join("types.json");
     std::fs::write(&json, "{broken").unwrap();
     let uri = uri::from_path(&json);
-    let mut server = Server::new(Vec::new(), Duration::from_millis(100));
+    let mut server = Server::new(
+        Vec::new(),
+        &ServeOptions {
+            debounce: Duration::from_millis(100),
+            ..Default::default()
+        },
+    );
     server.folders.push(root.clone());
     server
         .notification(

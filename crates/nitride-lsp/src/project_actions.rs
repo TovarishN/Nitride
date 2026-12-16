@@ -132,7 +132,8 @@ impl Context<'_> {
                 .iter()
                 .filter(|i| i.kind == ProjectIssueKind::MissingGrammar)
                 .count();
-            let language = nitride_prepare::read_language(&source, &|_| true).ok();
+            let language =
+                nitride_prepare::read_language_in(&source, &|_| true, self.registry.natives()).ok();
             let inputs = nitride_prepare::project_references(&source)
                 .unwrap_or_default()
                 .into_iter()
@@ -210,7 +211,9 @@ impl Context<'_> {
             .iter()
             .filter_map(|owner| {
                 let (project, version) = self.source(owner)?;
-                let language = nitride_prepare::read_language(&project, &|_| true).ok()?;
+                let language =
+                    nitride_prepare::read_language_in(&project, &|_| true, self.registry.natives())
+                        .ok()?;
                 language
                     .grammars
                     .iter()
@@ -258,8 +261,10 @@ impl Context<'_> {
                             .contains(&r.name.rsplit('.').next().unwrap_or_default())
                 });
             if let Some(used) = used {
-                let Some(insert) = nitride_prepare::authoring::library_pin_insertion(&project)
-                else {
+                let Some(insert) = nitride_prepare::authoring::library_pin_insertion_in(
+                    &project,
+                    self.registry.natives(),
+                ) else {
                     return result;
                 };
                 let lines = LineIndex::new(&project.text);

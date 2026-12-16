@@ -112,7 +112,7 @@ fn a_boundary_must_be_built_in() {
     )
     .unwrap_err();
     assert!(
-        error.message.contains("not built into Nitride"),
+        error.message.contains("is not provided by this program"),
         "{}",
         error.message
     );

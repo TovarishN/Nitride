@@ -109,7 +109,7 @@ syntax module Projection {
         };
         let prepared = nitride_prepare::prepare_sources_detailed(
             &[source],
-            EMPTY_CATALOG,
+            r#"{"types":[],"operations":[],"statements":{}}"#,
             "Projection.Root",
             "syntax",
         )
@@ -121,6 +121,7 @@ syntax module Projection {
             prepared,
             components: vec![],
             roles,
+            outline: &[],
         })
     }
 

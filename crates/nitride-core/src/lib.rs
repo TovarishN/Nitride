@@ -1,9 +1,11 @@
 pub mod boundary;
+pub mod csharp;
 pub mod execution;
 pub mod grammar;
 pub mod host;
 #[doc(hidden)]
 pub mod lexical;
+pub mod natives;
 pub mod parser;
 pub mod preprocess;
 #[cfg(feature = "census")]

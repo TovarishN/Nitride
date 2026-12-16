@@ -18,3 +18,5 @@ mod engine;
 pub use engine::{Engine, Error, Phase};
 #[cfg(feature = "build")]
 pub mod build;
+#[cfg(feature = "observe")]
+pub mod observe;

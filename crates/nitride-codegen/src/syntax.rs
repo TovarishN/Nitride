@@ -4,6 +4,7 @@ use super::*;
 pub(super) fn generate(
     rules: &[Value],
     ids: &HashMap<&str, u16>,
+    natives: &Natives,
     aliases: &[bool],
     starts: &[nitride_core::RuleStart],
 ) -> Result<String, String> {
@@ -54,6 +55,7 @@ pub(super) fn generate(
     }
     let mut emitter = Emitter {
         ids,
+        natives,
         calls,
         starts,
         labels: HashMap::new(),
@@ -128,6 +130,7 @@ enum Call {
 /// deepest one's depth until then.
 struct Emitter<'a> {
     ids: &'a HashMap<&'a str, u16>,
+    natives: &'a Natives,
     calls: Vec<Call>,
     starts: &'a [nitride_core::RuleStart],
     /// Labels in order of first use.
@@ -227,7 +230,7 @@ impl Emitter<'_> {
                 let minimum = if owner == "None" { "0" } else { "_minimum" };
                 let call = format!(
                     "c.interpret(&{},{owner},{minimum},{d})?",
-                    emit_expr(e, self.ids)?
+                    emit_expr(e, self.ids, self.natives)?
                 );
                 return Ok(self.charged(call));
             }
@@ -291,7 +294,7 @@ impl Emitter<'_> {
                 self.pending = pending;
                 self.charged(format!(
                     "{{let matched=c.choice(&{},{d},|c,i|->Result<bool,nitride_core::Stop>{{match i{{{},_=>Ok(false)}}}})?;c.finish(matched)}}",
-                    emit_expr(e, self.ids)?,
+                    emit_expr(e, self.ids, self.natives)?,
                     arms.join(",")
                 ))
             }
@@ -301,8 +304,7 @@ impl Emitter<'_> {
             )),
             "scan" => {
                 let boundary = text(&e["boundary"])?;
-                let find = nitride_core::boundary::scan_finder_path(boundary)
-                    .ok_or_else(|| format!("unknown scan finder {boundary}"))?;
+                let find = scan_path(boundary, self.natives)?;
                 self.charged(format!("{{let matched=c.scan({find});c.finish(matched)}}"))
             }
             "scope" => {

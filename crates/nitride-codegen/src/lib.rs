@@ -2,6 +2,7 @@ mod context;
 mod interfaces;
 mod lexical;
 mod syntax;
+use nitride_core::natives::Natives;
 use serde_json::Value;
 mod runtime;
 mod runtime_snapshot;
@@ -31,11 +32,15 @@ fn list(items: impl IntoIterator<Item = String>) -> String {
 }
 
 pub fn generate(input: &str) -> Result<String, String> {
-    generate_with(input, true)
+    generate_in(input, &nitride_core::csharp::NATIVES)
+}
+/// `generate`, with the host functions of `natives`.
+pub fn generate_in(input: &str, natives: &Natives) -> Result<String, String> {
+    generate_with(input, natives, true)
 }
 /// `generate`, or only its tables for use as data: the generated parser is
 /// then complete but calls rules without testing how they start.
-fn generate_with(input: &str, starts: bool) -> Result<String, String> {
+fn generate_with(input: &str, natives: &Natives, starts: bool) -> Result<String, String> {
     let data: Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let data = context::specialize(&data)?.unwrap_or(data);
     if data["version"] != 1 {
@@ -938,7 +943,7 @@ fn generate_with(input: &str, starts: bool) -> Result<String, String> {
                 .map_or_else(|| alias_rule(rule), |a| a == true);
         aliases.push(alias);
         output_rules.push(format!("Rule {{name:{},lexical:{},expr:{},except:{},precedence:{precedence},right_associative:{},transparent:{},alias:{alias},owner:{owner},reads:{reads},operand_arms:{},action:{action}}}",
-            quoted(name), rule["lexical"].as_bool().ok_or("invalid lexical flag")?, emit_expr_with(&pair_surrogates(&rule["expr"]), &ids, rule["expr"]["kind"] == "pratt")?,
+            quoted(name), rule["lexical"].as_bool().ok_or("invalid lexical flag")?, emit_expr_with(&pair_surrogates(&rule["expr"]), &ids, natives, rule["expr"]["kind"] == "pratt")?,
             list(strings(&rule["except"])?.into_iter().map(quoted)), rule["associativity"] == "Right", rule["transparent"] == true, rule["operand_arms"] == true));
     }
 
@@ -988,20 +993,22 @@ fn generate_with(input: &str, starts: bool) -> Result<String, String> {
     }
     let trivia = match data.get("trivia") {
         None => "Nitrogen".to_owned(),
-        Some(Value::String(name)) => match nitride_core::TriviaPolicy::named(name) {
-            Some(nitride_core::TriviaPolicy::CSharp(major)) => format!("CSharp({major})"),
+        Some(Value::String(name)) => match natives.trivia(name) {
+            Some(nitride_core::TriviaPolicy::Preprocessed(p)) => {
+                format!("Preprocessed(&{})", p.path)
+            }
             Some(policy) => format!("{policy:?}"),
             None => {
                 return Err(format!(
                     "unknown trivia policy; expected {}",
-                    nitride_core::TriviaPolicy::NAMES
+                    natives.trivia_names()
                 ));
             }
         },
         _ => {
             return Err(format!(
                 "unknown trivia policy; expected {}",
-                nitride_core::TriviaPolicy::NAMES
+                natives.trivia_names()
             ));
         }
     };
@@ -1020,11 +1027,11 @@ fn generate_with(input: &str, starts: bool) -> Result<String, String> {
         if syntax_only { "SyntaxOnly" } else { "Typed" }
     );
     let starts = if starts {
-        nitride_core::rule_starts(LoadedLanguage::read(&table)?.language())
+        nitride_core::rule_starts(LoadedLanguage::read(&table, natives)?.language())
     } else {
         vec![nitride_core::RuleStart::new([u64::MAX; 2], true, true); rules.len()]
     };
-    let parser = syntax::generate(rules, &ids, &aliases, &starts)?;
+    let parser = syntax::generate(rules, &ids, natives, &aliases, &starts)?;
     Ok(format!("{table}{lexers}{parser}"))
 }
 
@@ -1269,32 +1276,44 @@ pub(crate) fn alias_rule(rule: &Value) -> bool {
         && (reference(&rule["expr"]) || (rule["owner"].is_null() && plain(&rule["expr"])))
 }
 
-fn emit_expr(e: &Value, ids: &HashMap<&str, u16>) -> Result<String, String> {
-    emit_expr_with(e, ids, false)
+/// The Rust path a generated parser calls the scan `name` by.
+fn scan_path(name: &str, natives: &Natives) -> Result<&'static str, String> {
+    natives
+        .scan(name)
+        .map(|scan| scan.path)
+        .ok_or_else(|| format!("unknown scan finder {name}"))
 }
 
-fn emit_expr_with(e: &Value, ids: &HashMap<&str, u16>, memoize: bool) -> Result<String, String> {
+fn emit_expr(e: &Value, ids: &HashMap<&str, u16>, natives: &Natives) -> Result<String, String> {
+    emit_expr_with(e, ids, natives, false)
+}
+
+fn emit_expr_with(
+    e: &Value,
+    ids: &HashMap<&str, u16>,
+    natives: &Natives,
+    memoize: bool,
+) -> Result<String, String> {
     Ok(match text(&e["kind"])? {
         "literal" => format!("Expr::Literal({})", quoted(text(&e["text"])?)),
         "any" => "Expr::Any".into(),
         "predicate" => format!(
             "Expr::Predicate {{positive:{},inner:&{}}}",
             e["positive"].as_bool().ok_or("invalid predicate mode")?,
-            emit_expr(&e["inner"], ids)?
+            emit_expr(&e["inner"], ids, natives)?
         ),
         "ref" => format!("Expr::Ref({})", lookup(ids, text(&e["name"])?)?),
         "context" => format!("Expr::Context({})", flag_bit(e)?),
         "scan" => {
             let boundary = text(&e["boundary"])?;
-            let find = nitride_core::boundary::scan_finder_path(boundary)
-                .ok_or_else(|| format!("unknown scan finder {boundary}"))?;
+            let find = scan_path(boundary, natives)?;
             format!("Expr::Scan {{boundary:{},find:{find}}}", quoted(boundary))
         }
         "scope" => format!(
             "Expr::Scope {{flag:{},value:{},inner:&{}}}",
             flag_bit(e)?,
             e["value"].as_bool().ok_or("invalid scope value")?,
-            emit_expr(&e["inner"], ids)?
+            emit_expr(&e["inner"], ids, natives)?
         ),
         "class" => {
             let mut ranges = Vec::new();
@@ -1331,7 +1350,7 @@ fn emit_expr_with(e: &Value, ids: &HashMap<&str, u16>, memoize: bool) -> Result<
         "sequence" | "choice" => {
             let items = array(&e["items"])?
                 .iter()
-                .map(|i| emit_expr(i, ids))
+                .map(|i| emit_expr(i, ids, natives))
                 .collect::<Result<Vec<_>, _>>()?;
             let form = if e["kind"] == "sequence" {
                 "Sequence"
@@ -1343,7 +1362,7 @@ fn emit_expr_with(e: &Value, ids: &HashMap<&str, u16>, memoize: bool) -> Result<
         "label" => format!(
             "Expr::Label({},&{})",
             quoted(text(&e["label"])?),
-            emit_expr(&e["inner"], ids)?
+            emit_expr(&e["inner"], ids, natives)?
         ),
         "repeat" => {
             let min = e["min"].as_u64().ok_or("invalid repeat min")?;
@@ -1353,7 +1372,7 @@ fn emit_expr_with(e: &Value, ids: &HashMap<&str, u16>, memoize: bool) -> Result<
             }
             format!(
                 "Expr::Repeat {{inner:&{},min:{min},max:{max}}}",
-                emit_expr(&e["inner"], ids)?
+                emit_expr(&e["inner"], ids, natives)?
             )
         }
         "pratt" => {
@@ -1371,8 +1390,8 @@ fn emit_expr_with(e: &Value, ids: &HashMap<&str, u16>, memoize: bool) -> Result<
                 refs("infixes")?
             )
         }
-        "lexical" => format!("Expr::Lexical(&{})", emit_expr(&e["inner"], ids)?),
-        "spaced" => format!("Expr::Spaced(&{})", emit_expr(&e["inner"], ids)?),
+        "lexical" => format!("Expr::Lexical(&{})", emit_expr(&e["inner"], ids, natives)?),
+        "spaced" => format!("Expr::Spaced(&{})", emit_expr(&e["inner"], ids, natives)?),
         "capture" => format!(
             "Expr::Capture {{slot:{},character:{:?},minimum:{}}}",
             width_slot(e)?,
@@ -1392,17 +1411,18 @@ fn emit_expr_with(e: &Value, ids: &HashMap<&str, u16>, memoize: bool) -> Result<
             "Expr::{} {{rule:{},inner:&{}}}",
             if e["kind"] == "text" { "Text" } else { "Node" },
             lookup(ids, text(&e["rule"])?)?,
-            emit_expr(&e["inner"], ids)?
+            emit_expr(&e["inner"], ids, natives)?
         ),
         "bounded" => {
             let boundary = text(&e["boundary"])?;
-            if nitride_core::boundary::finder(boundary).is_none() {
-                return Err(format!("unknown boundary finder {boundary}"));
-            }
+            let find = natives
+                .boundary(boundary)
+                .ok_or_else(|| format!("unknown boundary finder {boundary}"))?
+                .path;
             format!(
-                "Expr::Bounded {{boundary:{},inner:&{}}}",
+                "Expr::Bounded {{boundary:{},find:{find},inner:&{}}}",
                 quoted(boundary),
-                emit_expr(&e["inner"], ids)?
+                emit_expr(&e["inner"], ids, natives)?
             )
         }
         _ => return Err("unsupported grammar expression".into()),

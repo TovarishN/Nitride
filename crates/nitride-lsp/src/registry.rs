@@ -2,16 +2,15 @@
 //! when a grammar, catalog or manifest changes.
 use crate::manifest::{self, Entry, ManifestError, Mode};
 use crate::roles::Role;
+use crate::{Builtins, builtin};
 use nitride_codegen::LoadedLanguage;
+use nitride_core::natives::Natives;
 use nitride_prepare::{PrepareError, Prepared, Source};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-
-/// The catalog of a language without one: no types, operations or statements.
-pub const EMPTY_CATALOG: &str = r#"{"types":[],"operations":[],"statements":{}}"#;
 
 pub struct Loaded {
     pub language: Arc<LoadedLanguage>,
@@ -21,6 +20,8 @@ pub struct Loaded {
     pub components: Vec<(serde_json::Value, PathBuf)>,
     /// Each (rule, literal)'s palette role.
     pub roles: Arc<HashMap<(u16, String), Role>>,
+    /// A built-in language's outline, see [`crate::Builtins::outline`].
+    pub outline: &'static [crate::OutlineRule],
 }
 
 #[derive(Clone)]
@@ -39,7 +40,7 @@ pub struct LanguageState {
 
 impl LanguageState {
     /// A language that has not been prepared.
-    fn new(entry: Entry, manifest: &Path) -> Self {
+    pub(crate) fn new(entry: Entry, manifest: &Path) -> Self {
         Self {
             entry,
             manifest: manifest.to_owned(),
@@ -58,8 +59,11 @@ pub struct ManifestState {
     pub errors: Vec<ManifestError>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Registry {
+    natives: Natives,
+    /// Shared by copies, so a language one of them prepares serves all.
+    builtins: Option<Arc<builtin::Set>>,
     languages: Vec<LanguageState>,
     manifests: Vec<ManifestState>,
     /// The language files each `nitride.nproj` last included, kept while it
@@ -70,7 +74,53 @@ pub struct Registry {
     input_references: HashMap<PathBuf, Vec<PathBuf>>,
 }
 
+impl Default for Registry {
+    /// No languages, and none built in.
+    fn default() -> Self {
+        Self::new(nitride_core::csharp::NATIVES, None, None)
+    }
+}
+
 impl Registry {
+    /// No workspace languages yet. Grammars may name the functions of
+    /// `natives`; `version` is the built-in language of the versioned suffix,
+    /// by default the one `builtins` names.
+    pub fn new(
+        natives: Natives,
+        builtins: Option<&'static Builtins>,
+        version: Option<&'static str>,
+    ) -> Self {
+        Self {
+            natives,
+            builtins: builtins.map(|b| Arc::new(builtin::Set::new(b, natives, version))),
+            languages: vec![],
+            manifests: vec![],
+            included: HashMap::new(),
+            input_references: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn natives(&self) -> &Natives {
+        &self.natives
+    }
+
+    /// The built-in languages prepared so far.
+    pub fn loaded_builtins(&self) -> Vec<&'static str> {
+        self.builtins.as_ref().map_or_else(Vec::new, |b| b.loaded())
+    }
+
+    /// Every suffix a workspace or built-in language claims.
+    pub(crate) fn extensions(&self) -> Vec<&str> {
+        let workspace = self.languages.iter().flat_map(|l| &l.entry.extensions);
+        let mut found: Vec<&str> = workspace.map(String::as_str).collect();
+        if let Some(builtins) = &self.builtins {
+            for extension in builtins.extensions() {
+                found.push(extension);
+            }
+        }
+        found
+    }
+
     pub fn languages(&self) -> &[LanguageState] {
         &self.languages
     }
@@ -100,7 +150,7 @@ impl Registry {
         let mut jobs = Vec::new();
         let mut included = HashMap::new();
         for folder in folders {
-            let manifests = manifest::read(folder, open);
+            let manifests = manifest::read(folder, open, &self.natives);
             if let Some((workspace, parsed)) = manifests.first()
                 && workspace
                     .file_name()
@@ -276,7 +326,7 @@ impl Registry {
                 text: source.text,
                 span: declaration.name_span,
             },
-            inputs: read_inputs(entry.clone(), path, old, open),
+            inputs: read_inputs(entry.clone(), path, old, open, &self.natives),
         });
         self.languages.push(LanguageState::new(entry, path));
     }
@@ -349,7 +399,7 @@ impl Registry {
             jobs.push(Job {
                 language: self.languages.len(),
                 report: Report::Manifest(self.manifests.len()),
-                inputs: read_inputs(entry.clone(), path, old, open),
+                inputs: read_inputs(entry.clone(), path, old, open, &self.natives),
             });
             self.languages.push(LanguageState::new(entry, path));
         }
@@ -359,8 +409,31 @@ impl Registry {
         });
     }
 
-    /// The first language whose extensions match `path`.
+    /// The language of the file at `path`: the first workspace language whose
+    /// extensions match, else a built-in one, which this may have to prepare.
     pub fn for_path(&self, path: &Path) -> Option<&LanguageState> {
+        self.workspace_language(path).or_else(|| {
+            let name = path.file_name()?.to_string_lossy().to_lowercase();
+            self.builtins.as_ref()?.for_name(&name)
+        })
+    }
+
+    /// Whether a built-in language serves the file at `path`.
+    pub fn is_builtin(&self, path: &Path) -> bool {
+        let Some(name) = path.file_name() else {
+            return false;
+        };
+        let name = name.to_string_lossy().to_lowercase();
+        self.workspace_language(path).is_none()
+            && self.builtins.as_ref().is_some_and(|builtins| {
+                builtins
+                    .extensions()
+                    .any(|e| name.ends_with(&e.to_lowercase()))
+            })
+    }
+
+    /// The first workspace language whose extensions match `path`.
+    pub fn workspace_language(&self, path: &Path) -> Option<&LanguageState> {
         let name = path.file_name()?.to_string_lossy().to_lowercase();
         self.languages.iter().find(|l| {
             l.entry
@@ -704,8 +777,9 @@ pub(crate) fn prepare(
     manifest: &Path,
     old: Option<LanguageState>,
     open: &dyn Fn(&Path) -> Option<String>,
+    natives: &Natives,
 ) -> LanguageState {
-    read_inputs(entry, manifest, old, open).prepare()
+    read_inputs(entry, manifest, old, open, natives).prepare()
 }
 
 /// A problem shown on the manifest itself.
@@ -741,6 +815,7 @@ enum Inputs {
     /// Nothing to prepare: unchanged since the last reload, or unreadable.
     Done(LanguageState),
     Changed {
+        natives: Natives,
         state: LanguageState,
         libraries: Vec<nitride_prepare::ResolvedLibrary>,
         sources: Vec<Source>,
@@ -749,11 +824,12 @@ enum Inputs {
     },
 }
 
+/// Preparation recurses over expressions: a main thread's stack.
+pub(crate) const PREPARE_STACK_BYTES: usize = 8 * 1024 * 1024;
+
 /// `work` over `items` on as many threads as there are processors, with the
 /// results in order.
 fn parallel<T: Send, R: Send>(items: Vec<T>, work: fn(T) -> R) -> Vec<R> {
-    // Preparation recurses over expressions: match a main thread's stack.
-    const STACK_BYTES: usize = 8 * 1024 * 1024;
     let count = items.len();
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let queue = std::sync::Mutex::new(items.into_iter().enumerate());
@@ -774,7 +850,7 @@ fn parallel<T: Send, R: Send>(items: Vec<T>, work: fn(T) -> R) -> Vec<R> {
             .map_while(|_| {
                 std::thread::Builder::new()
                     .name("nitride-prepare".into())
-                    .stack_size(STACK_BYTES)
+                    .stack_size(PREPARE_STACK_BYTES)
                     .spawn_scoped(scope, run)
                     .ok()
             })
@@ -797,6 +873,7 @@ fn read_inputs(
     manifest: &Path,
     old: Option<LanguageState>,
     open: &dyn Fn(&Path) -> Option<String>,
+    natives: &Natives,
 ) -> Inputs {
     let mut state = LanguageState {
         current: old.as_ref().and_then(|o| o.current.clone()),
@@ -873,6 +950,7 @@ fn read_inputs(
         return Inputs::Done(state);
     }
     Inputs::Changed {
+        natives: *natives,
         state,
         libraries,
         sources,
@@ -883,15 +961,16 @@ fn read_inputs(
 
 impl Inputs {
     fn prepare(self) -> LanguageState {
-        let (mut state, libraries, sources, catalogs, bindings) = match self {
+        let (natives, mut state, libraries, sources, catalogs, bindings) = match self {
             Inputs::Done(state) => return state,
             Inputs::Changed {
+                natives,
                 state,
                 libraries,
                 sources,
                 catalogs,
                 bindings,
-            } => (state, libraries, sources, catalogs, bindings),
+            } => (natives, state, libraries, sources, catalogs, bindings),
         };
         let catalog = match nitride_prepare::catalog(&catalogs) {
             Ok(catalog) => catalog,
@@ -901,14 +980,14 @@ impl Inputs {
             }
         };
         let prepared = match state.entry.mode {
-            Mode::Typed => catalog.prepare_all(&sources, &state.entry.start, "typed"),
-            Mode::Syntax => catalog.prepare_tolerant_all(&sources, &state.entry.start),
+            Mode::Typed => catalog.prepare_all_in(&sources, &state.entry.start, "typed", &natives),
+            Mode::Syntax => catalog.prepare_tolerant_all_in(&sources, &state.entry.start, &natives),
         };
         match prepared {
             Ok(mut prepared) => {
                 nitride_prepare::apply_trivia(&mut prepared.data, state.entry.trivia);
                 nitride_prepare::apply_libraries(&mut prepared.data, &libraries);
-                match LoadedLanguage::load(&prepared.data.to_string()) {
+                match LoadedLanguage::load_in(&prepared.data.to_string(), &natives) {
                     Ok(language) => {
                         state.warnings = prepared.warnings.clone();
                         let declares =
@@ -920,6 +999,7 @@ impl Inputs {
                             prepared,
                             components,
                             roles,
+                            outline: &[],
                         }));
                     }
                     Err(message) => {

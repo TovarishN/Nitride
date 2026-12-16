@@ -25,13 +25,14 @@ mod project_seed;
 pub use nitride_stdlib as stdlib;
 pub use nproj::{
     NitrogenSection, ProjectLanguage, ProjectReference, ProjectWorkspace, read_language,
-    read_workspace, snapshot,
+    read_language_in, read_workspace, read_workspace_in, snapshot,
 };
 pub use project::{
     DiskProjectReader, PreparedProject, ProjectReader, apply_trivia, prepare_project,
-    prepare_project_with, write_prepared,
+    prepare_project_in, prepare_project_with, write_prepared,
 };
 
+use nitride_core::natives::Natives;
 use serde_json::Value;
 use std::fmt;
 
@@ -111,9 +112,17 @@ pub fn prepare_sources(
     start: &str,
     mode: &str,
 ) -> Result<Value, PrepareError> {
-    normalize::prepare(sources, catalog, start, mode, false, &|_| Ok(()))
-        .map(|p| p.data)
-        .map_err(first)
+    normalize::prepare(
+        sources,
+        catalog,
+        start,
+        mode,
+        false,
+        &nitride_core::csharp::NATIVES,
+        &|_| Ok(()),
+    )
+    .map(|p| p.data)
+    .map_err(first)
 }
 
 /// The first of the errors a preparation collected: the one it would have
@@ -150,7 +159,16 @@ pub fn prepare_sources_detailed(
     start: &str,
     mode: &str,
 ) -> Result<Prepared, PrepareError> {
-    normalize::prepare(sources, catalog, start, mode, false, &|_| Ok(())).map_err(first)
+    normalize::prepare(
+        sources,
+        catalog,
+        start,
+        mode,
+        false,
+        &nitride_core::csharp::NATIVES,
+        &|_| Ok(()),
+    )
+    .map_err(first)
 }
 
 /// One `references` clause: the qualified rule, its name field and symbol kinds.
@@ -230,7 +248,15 @@ pub fn prepare_sources_tolerant_all(
     catalog: &str,
     start: &str,
 ) -> Result<Prepared, Vec<PrepareError>> {
-    normalize::prepare(sources, catalog, start, "syntax", true, &|_| Ok(()))
+    normalize::prepare(
+        sources,
+        catalog,
+        start,
+        "syntax",
+        true,
+        &nitride_core::csharp::NATIVES,
+        &|_| Ok(()),
+    )
 }
 
 /// The compiled grammar frontend, a syntax-only language for `.ngr` files.
@@ -335,7 +361,19 @@ impl Catalog {
         start: &str,
         mode: &str,
     ) -> Result<Prepared, Vec<PrepareError>> {
-        normalize::prepare(sources, &self.json, start, mode, false, &|d| self.check(d))
+        self.prepare_all_in(sources, start, mode, &nitride_core::csharp::NATIVES)
+    }
+    /// `prepare_all`, with the host functions of `natives`.
+    pub fn prepare_all_in(
+        &self,
+        sources: &[Source],
+        start: &str,
+        mode: &str,
+        natives: &Natives,
+    ) -> Result<Prepared, Vec<PrepareError>> {
+        normalize::prepare(sources, &self.json, start, mode, false, natives, &|d| {
+            self.check(d)
+        })
     }
     /// `prepare_tolerant`, reporting every independent error.
     pub fn prepare_tolerant_all(
@@ -343,7 +381,16 @@ impl Catalog {
         sources: &[Source],
         start: &str,
     ) -> Result<Prepared, Vec<PrepareError>> {
-        normalize::prepare(sources, &self.json, start, "syntax", true, &|d| {
+        self.prepare_tolerant_all_in(sources, start, &nitride_core::csharp::NATIVES)
+    }
+    /// `prepare_tolerant_all`, with the host functions of `natives`.
+    pub fn prepare_tolerant_all_in(
+        &self,
+        sources: &[Source],
+        start: &str,
+        natives: &Natives,
+    ) -> Result<Prepared, Vec<PrepareError>> {
+        normalize::prepare(sources, &self.json, start, "syntax", true, natives, &|d| {
             self.check(d)
         })
     }

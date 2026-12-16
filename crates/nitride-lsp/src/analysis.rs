@@ -1,7 +1,7 @@
 //! Whole-document analysis: syntax tree, diagnostics and declared names.
 use crate::index::SymbolIndex;
 use crate::lines::LineIndex;
-use crate::registry::{EMPTY_CATALOG, LanguageState, Loaded, Registry, same_file};
+use crate::registry::{LanguageState, Loaded, Registry, same_file};
 use crate::roles::Role;
 use nitride_core::*;
 use nitride_prepare::{GrammarItem, PrepareError, Source};
@@ -538,9 +538,11 @@ fn grammar(
                 reported.push((warning.clone(), 2));
             }
         }
-    } else if let Some((manifest, entry)) = crate::manifest::language_beside(path, open) {
+    } else if let Some((manifest, entry)) =
+        crate::manifest::language_beside(path, open, registry.natives())
+    {
         // Prepared with its own modules, as the workspace would if it listed it.
-        let state = crate::registry::prepare(entry, &manifest, None, open);
+        let state = crate::registry::prepare(entry, &manifest, None, open, registry.natives());
         reported.extend(state.errors.into_iter().map(|e| (e, 1)));
         reported.extend(state.warnings.into_iter().map(|w| (w, 2)));
     } else {
@@ -548,7 +550,7 @@ fn grammar(
             path: path.to_string_lossy().into_owned(),
             text: source.to_owned(),
         };
-        match standalone(&source) {
+        match standalone(&source, registry.natives()) {
             Ok(warnings) => reported.extend(warnings.into_iter().map(|w| (w, 2))),
             Err(errors) => reported.extend(errors.into_iter().map(|e| (e, 1))),
         }
@@ -634,17 +636,24 @@ fn project(
         None => {
             let exists = |p: &Path| open(p).is_some() || p.exists();
             let read = |p: &Path| open(p).or_else(|| std::fs::read_to_string(p).ok());
-            let errors = match nitride_prepare::read_language(&source, &exists) {
-                Ok(_) => vec![],
-                Err(errors)
-                    if errors
-                        .iter()
-                        .any(|e| e.message.starts_with("expected a language")) =>
-                {
-                    nitride_prepare::read_workspace(&source, &read, &exists).errors
-                }
-                Err(errors) => errors,
-            };
+            let errors =
+                match nitride_prepare::read_language_in(&source, &exists, registry.natives()) {
+                    Ok(_) => vec![],
+                    Err(errors)
+                        if errors
+                            .iter()
+                            .any(|e| e.message.starts_with("expected a language")) =>
+                    {
+                        nitride_prepare::read_workspace_in(
+                            &source,
+                            &read,
+                            &exists,
+                            registry.natives(),
+                        )
+                        .errors
+                    }
+                    Err(errors) => errors,
+                };
             errors
                 .into_iter()
                 .filter(|e| same_file(Path::new(&e.path), path))
@@ -796,7 +805,10 @@ fn binding(
 }
 
 /// Prepares a grammar no manifest lists, starting at its first syntax rule.
-fn standalone(source: &Source) -> Result<Vec<PrepareError>, Vec<PrepareError>> {
+fn standalone(
+    source: &Source,
+    natives: &nitride_core::natives::Natives,
+) -> Result<Vec<PrepareError>, Vec<PrepareError>> {
     let outline = nitride_prepare::grammar_outline(source).map_err(|e| vec![e])?;
     let start = outline
         .iter()
@@ -810,12 +822,10 @@ fn standalone(source: &Source) -> Result<Vec<PrepareError>, Vec<PrepareError>> {
     if start.is_empty() {
         return Ok(vec![]);
     }
-    nitride_prepare::prepare_sources_tolerant_all(
-        std::slice::from_ref(source),
-        EMPTY_CATALOG,
-        &start,
-    )
-    .map(|p| p.warnings)
+    nitride_prepare::catalog(&[])
+        .map_err(|e| vec![e])?
+        .prepare_tolerant_all_in(std::slice::from_ref(source), &start, natives)
+        .map(|p| p.warnings)
 }
 
 /// Canonical embedded grammar inspection, with no physical source ownership.

@@ -1,4 +1,5 @@
 //! Cargo build-script support. Enabled only by the `build` feature.
+use nitride_core::natives::Natives;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
@@ -19,6 +20,17 @@ impl std::error::Error for BuildError {}
 /// `extern crate nitride as nitride_core;` at its crate root, then include this
 /// output in a module. See the standalone calculator and embedding guide.
 pub fn compile_project(project: impl AsRef<Path>, output: &str) -> Result<PathBuf, BuildError> {
+    compile_project_in(project, output, &nitride_core::csharp::NATIVES)
+}
+
+/// [`compile_project`] for a grammar that names host scans, boundaries or a
+/// preprocessor: `natives` lists them. The generated code calls them by their
+/// Rust paths, so the crate that includes it must depend on theirs.
+pub fn compile_project_in(
+    project: impl AsRef<Path>,
+    output: &str,
+    natives: &Natives,
+) -> Result<PathBuf, BuildError> {
     let manifest = std::env::var_os("CARGO_MANIFEST_DIR").ok_or_else(|| {
         BuildError(
             "CARGO_MANIFEST_DIR is missing; call compile_project from a Cargo build script".into(),
@@ -32,6 +44,7 @@ pub fn compile_project(project: impl AsRef<Path>, output: &str) -> Result<PathBu
         output,
         Path::new(&manifest),
         Path::new(&out),
+        natives,
     )?;
     for input in inputs {
         println!("cargo:rerun-if-changed={}", input.display());
@@ -44,6 +57,7 @@ fn generate_into(
     output: &str,
     manifest: &Path,
     out: &Path,
+    natives: &Natives,
 ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
     if !output.ends_with(".rs")
         || output.len() <= 3
@@ -60,10 +74,11 @@ fn generate_into(
     } else {
         manifest.join(project)
     };
-    let prepared = nitride_prepare::prepare_project(&project)
-        .map_err(|error| BuildError(error.to_string()))?;
+    let prepared =
+        nitride_prepare::prepare_project_in(&project, &nitride_prepare::DiskProjectReader, natives)
+            .map_err(|error| BuildError(error.to_string()))?;
     let json = prepared.data.to_string();
-    let mut generated = nitride_codegen::generate(&json).map_err(BuildError)?;
+    let mut generated = nitride_codegen::generate_in(&json, natives).map_err(BuildError)?;
     generated.push_str(&nitride_codegen::interfaces(&json).map_err(BuildError)?);
     let path = out.join(output);
     std::fs::write(&path, generated)
@@ -119,6 +134,7 @@ mod tests {
             "tiny.rs",
             root,
             &root.join("out"),
+            &Natives::NONE,
         )
         .unwrap();
         assert_eq!(output, root.join("out/tiny.rs"));
@@ -139,6 +155,7 @@ mod tests {
             "tiny.rs",
             root,
             &root.join("out"),
+            &Natives::NONE,
         )
         .unwrap();
         assert_ne!(std::fs::read(output).unwrap(), before);
@@ -156,8 +173,14 @@ mod tests {
             "",
             ".rs",
         ] {
-            let error = generate_into(Path::new("missing.json"), output, &scratch.0, &scratch.0)
-                .unwrap_err();
+            let error = generate_into(
+                Path::new("missing.json"),
+                output,
+                &scratch.0,
+                &scratch.0,
+                &Natives::NONE,
+            )
+            .unwrap_err();
             assert!(error.to_string().contains("filename"), "{output}: {error}");
         }
         assert_eq!(std::fs::read_dir(&scratch.0).unwrap().count(), 0);
@@ -174,6 +197,7 @@ mod tests {
             "language.rs",
             &scratch.0,
             &scratch.0,
+            &Natives::NONE,
         )
         .unwrap_err();
         assert!(error.to_string().contains("project.json"));
