@@ -130,11 +130,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
-name = "nitride-cli"
+name = "nitride"
 version = "0.4.0"
 dependencies = [
  "nitride-codegen",
  "nitride-core",
+ "nitride-prepare",
+ "serde_json",
+]
+
+[[package]]
+name = "nitride-cli"
+version = "0.4.0"
+dependencies = [
+ "nitride",
+ "nitride-codegen",
+ "nitride-core",
+ "nitride-extension",
  "nitride-lsp",
  "nitride-prepare",
  "nitride-process",
@@ -154,6 +166,14 @@ dependencies = [
 [[package]]
 name = "nitride-core"
 version = "0.4.0"
+
+[[package]]
+name = "nitride-extension"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "nitride-fuzz"
@@ -248,6 +268,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]
