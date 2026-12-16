@@ -418,6 +418,20 @@ impl Registry {
         })
     }
 
+    /// Whether a built-in language serves the file at `path`.
+    pub fn is_builtin(&self, path: &Path) -> bool {
+        let Some(name) = path.file_name() else {
+            return false;
+        };
+        let name = name.to_string_lossy().to_lowercase();
+        self.workspace_language(path).is_none()
+            && self.builtins.as_ref().is_some_and(|builtins| {
+                builtins
+                    .extensions()
+                    .any(|e| name.ends_with(&e.to_lowercase()))
+            })
+    }
+
     /// The first workspace language whose extensions match `path`.
     pub fn workspace_language(&self, path: &Path) -> Option<&LanguageState> {
         let name = path.file_name()?.to_string_lossy().to_lowercase();

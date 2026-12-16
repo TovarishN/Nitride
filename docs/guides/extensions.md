@@ -46,6 +46,11 @@ Paths are relative to the description. An unknown key is an error. Optional keys
 | `settings.languageVersion` | `values` and `default`. The server receives the choice as the `languageVersion` initialization option. |
 | `zed.grammar` | A Tree-sitter grammar for Zed's colours: `name` (as in the parser), `repository`, `rev` (a full commit hash) and `queries` (a folder of `.scm` files). |
 
+The extensions send `"formatting": false` to the server, since another extension
+may format the same files, and a `nitride_lsp` server then offers no formatting.
+In Zed, `"formatting": true` in the initialization options turns it on. A
+program's built-in languages are never formatted.
+
 ## VS Code
 
 ```sh

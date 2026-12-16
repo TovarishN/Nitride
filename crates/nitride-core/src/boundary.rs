@@ -29,12 +29,23 @@ pub trait Text {
         find()
     }
 }
-/// Names a scan whose answer [`Text::remember`] may keep, by a slot of its
-/// own. Two scans one grammar uses must not share a slot: the second would get
-/// the first one's answer. A slot from [`Remembered::SLOTS`] up keeps nothing.
+/// Names a scan whose answer [`Text::remember`] may keep. Each slot keeps one
+/// answer, so scans that share one only push each other's out; a slot from
+/// [`Remembered::SLOTS`] up keeps nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Remembered(pub u8);
+pub struct Remembered {
+    slot: u8,
+    scan: &'static str,
+}
 impl Remembered {
+    /// `scan` tells this scan from every other, such as by its qualified host
+    /// name.
+    pub const fn new(slot: u8, scan: &'static str) -> Self {
+        Self { slot, scan }
+    }
+    pub(crate) fn slot(self) -> usize {
+        usize::from(self.slot)
+    }
     /// How many answers a parser keeps at once.
     pub const SLOTS: usize = 2;
 }

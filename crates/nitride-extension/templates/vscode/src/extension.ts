@@ -1,10 +1,11 @@
 import * as fs from 'fs';
-import { ExtensionContext, window, workspace } from 'vscode';
+import { ExtensionContext, FileSystemWatcher, window, workspace } from 'vscode';
 import { LanguageClient } from 'vscode-languageclient/node';
 import description from './description.json';
 import { serverCommand } from './server';
 
 let client: LanguageClient | undefined;
+let grammars: FileSystemWatcher | undefined;
 
 async function start(context: ExtensionContext): Promise<void> {
   const settings = workspace.getConfiguration(description.id);
@@ -18,7 +19,10 @@ async function start(context: ExtensionContext): Promise<void> {
   });
   client = new LanguageClient(description.id, description.name, server, {
     documentSelector: description.languages.map(language => ({ scheme: 'file', language })),
-    initializationOptions: { languageVersion: settings.get<string>('languageVersion') },
+    // Formatting is left to other extensions for the same files.
+    initializationOptions: { languageVersion: settings.get<string>('languageVersion'), formatting: false },
+    // The workspace's own grammars come before the server's.
+    synchronize: { fileEvents: grammars },
   });
   try {
     await client.start();
@@ -35,6 +39,8 @@ async function stop(): Promise<void> {
 }
 
 export async function activate(context: ExtensionContext): Promise<void> {
+  grammars = workspace.createFileSystemWatcher('**/{*.ngr,*.nproj,*.ncatalog,*.nbind,nitrogen.json}');
+  context.subscriptions.push(grammars);
   // One change at a time: a restart waits for the one before it.
   let last = start(context);
   context.subscriptions.push(workspace.onDidChangeConfiguration(event => {

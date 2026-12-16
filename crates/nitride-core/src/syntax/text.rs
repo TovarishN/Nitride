@@ -228,12 +228,12 @@ impl crate::boundary::Text for Tracked<'_, '_> {
         start: usize,
         find: &dyn Fn() -> Option<(usize, usize)>,
     ) -> Option<(usize, usize)> {
-        let slot = usize::from(scan.0);
+        let slot = scan.slot();
         if slot >= crate::boundary::Remembered::SLOTS {
             return find();
         }
         let known = self.reader.borrow().scans[slot];
-        let known = match known.filter(|known| known.start == start) {
+        let known = match known.filter(|known| known.start == start && known.scan == scan) {
             Some(known) => known,
             None => {
                 // Measure this run's reads alone, to record them again later.
@@ -246,6 +246,7 @@ impl crate::boundary::Text for Tracked<'_, '_> {
                     .replace_observed(other)
                     .max(self.observed.replace(ascii) as u64);
                 let known = Scanned {
+                    scan,
                     start,
                     found,
                     observed,
@@ -264,9 +265,10 @@ impl Drop for Tracked<'_, '_> {
     }
 }
 
-/// A remembered scan: its start, answer and the end of its furthest read.
+/// A remembered scan: its name, start, answer and the end of its furthest read.
 #[derive(Clone, Copy)]
 struct Scanned {
+    scan: crate::boundary::Remembered,
     start: usize,
     found: Option<(usize, usize)>,
     observed: u64,
@@ -279,7 +281,7 @@ pub(crate) struct Reader<'a> {
     observed: u64,
     length: usize,
     contiguous: Option<&'a str>,
-    /// The last answer of each remembered scan. The text never changes.
+    /// The last answer remembered in each slot. The text never changes.
     scans: [Option<Scanned>; crate::boundary::Remembered::SLOTS],
 }
 impl<'a> Reader<'a> {

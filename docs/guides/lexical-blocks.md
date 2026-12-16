@@ -49,10 +49,9 @@ four per block. For a run of length `n` and width `w`:
 
 A `bounded` group asks its finder where the code ends, for example where a hole's
 expression stops at its first top-level `:` or `}`. It parses only that text,
-then skips trailing trivia and must reach the end. Finders are code, so
-`boundary` declarations can name only the finders built into Nitride; today that
-is `CSNitrogen.Syntax.InterpolatedStringBoundary.FindHoleEnd`
-([source](../../crates/nitride-core/src/boundary.rs)).
+then skips trailing trivia and must reach the end. Finders are code, so a
+`boundary` declaration names one that the program loading the grammar supplies;
+see [functions from your own program](outside-functions.md).
 
 Every parser handles blocks alike: the interpreters, generated parsers,
 incremental edits and recovery. Recovery treats a block as one unit, as it does

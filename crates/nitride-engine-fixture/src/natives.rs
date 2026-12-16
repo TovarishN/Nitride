@@ -7,26 +7,30 @@ use nitride_core::preprocess::{CATEGORY, Directive, Preprocessed};
 
 /// The end of the `=>` after a balanced `( … )` starting at `start`.
 pub fn find_arrow(text: &dyn Text, start: usize) -> Option<usize> {
-    text.remember(Remembered(0), start, &|| {
-        let mut at = start;
-        let mut depth = 0usize;
-        loop {
-            match text.get(at)? {
-                '(' => depth += 1,
-                ')' if depth == 1 => break,
-                ')' => depth = depth.checked_sub(1)?,
-                _ if depth == 0 => return None,
-                ';' | '{' | '}' => return None,
-                _ => {}
+    text.remember(
+        Remembered::new(0, "Engine.Fixture.FindArrow"),
+        start,
+        &|| {
+            let mut at = start;
+            let mut depth = 0usize;
+            loop {
+                match text.get(at)? {
+                    '(' => depth += 1,
+                    ')' if depth == 1 => break,
+                    ')' => depth = depth.checked_sub(1)?,
+                    _ if depth == 0 => return None,
+                    ';' | '{' | '}' => return None,
+                    _ => {}
+                }
+                at += 1;
             }
             at += 1;
-        }
-        at += 1;
-        while text.get(at)?.is_ascii_whitespace() {
-            at += 1;
-        }
-        (text.get(at)? == '=' && text.get(at + 1)? == '>').then_some((at + 2, 0))
-    })
+            while text.get(at)?.is_ascii_whitespace() {
+                at += 1;
+            }
+            (text.get(at)? == '=' && text.get(at + 1)? == '>').then_some((at + 2, 0))
+        },
+    )
     .map(|(end, _)| end)
 }
 

@@ -30,8 +30,19 @@ impl zed::Extension for Extension {
         id: &zed::LanguageServerId,
         worktree: &zed::Worktree,
     ) -> zed::Result<Option<zed::serde_json::Value>> {
-        Ok(LspSettings::for_worktree(id.as_ref(), worktree)?.initialization_options)
+        let settings = LspSettings::for_worktree(id.as_ref(), worktree)?;
+        Ok(Some(options(settings.initialization_options)))
     }
+}
+
+/// The settings' options. The server formats nothing unless they ask for it:
+/// another server may format the same files.
+fn options(settings: Option<zed::serde_json::Value>) -> zed::serde_json::Value {
+    let mut options = settings.unwrap_or_else(|| zed::serde_json::json!({}));
+    if let Some(options) = options.as_object_mut() {
+        options.entry("formatting").or_insert(false.into());
+    }
+    options
 }
 
 /// The program in the settings, else the one on PATH.
@@ -98,6 +109,18 @@ mod tests {
         let blank = server_command(settings(Some(" "), None), on_path(), vec![]).unwrap();
         assert_eq!(blank.command, "/tools/server");
         assert_eq!(blank.args, ARGUMENTS);
+    }
+
+    #[test]
+    fn formatting_is_off_unless_the_settings_ask_for_it() {
+        use zed::serde_json::json;
+        assert_eq!(options(None), json!({"formatting": false}));
+        assert_eq!(
+            options(Some(json!({"languageVersion": "One"}))),
+            json!({"languageVersion": "One", "formatting": false})
+        );
+        let set = json!({"formatting": true});
+        assert_eq!(options(Some(set.clone())), set);
     }
 
     #[test]

@@ -198,27 +198,33 @@ fn bounded_calls_its_own_function() {
 /// Any digit, so nothing but the scans tells the alternatives apart.
 const DIGIT: Expr<'static> = Expr::Ref(5);
 
-fn digit(text: &dyn Text, start: usize, slot: u8, wanted: char) -> Option<usize> {
-    text.remember(Remembered(slot), start, &|| {
+fn digit(text: &dyn Text, start: usize, scan: Remembered, wanted: char) -> Option<usize> {
+    text.remember(scan, start, &|| {
         (text.get(start) == Some(wanted)).then_some((start + 1, 0))
     })
     .map(|(end, _)| end)
 }
 fn one(text: &dyn Text, start: usize) -> Option<usize> {
-    digit(text, start, 0, '1')
+    digit(text, start, Remembered::new(0, "one"), '1')
 }
 fn two(text: &dyn Text, start: usize) -> Option<usize> {
-    digit(text, start, 1, '2')
+    // The slot `one` has too.
+    digit(text, start, Remembered::new(0, "two"), '2')
 }
 fn three(text: &dyn Text, start: usize) -> Option<usize> {
-    digit(text, start, Remembered::SLOTS as u8, '3')
+    digit(
+        text,
+        start,
+        Remembered::new(Remembered::SLOTS as u8, "three"),
+        '3',
+    )
 }
 fn four(text: &dyn Text, start: usize) -> Option<usize> {
-    digit(text, start, u8::MAX, '4')
+    digit(text, start, Remembered::new(u8::MAX, "four"), '4')
 }
 
-/// A scan never gets another scan's answer, and one without a slot of its own
-/// runs each time.
+/// A scan never gets another scan's answer, even from a slot both use, and one
+/// without a slot runs each time.
 #[test]
 fn a_slot_never_answers_for_another_scan() {
     const fn test(find: nitride_core::boundary::ScanFinder) -> Expr<'static> {

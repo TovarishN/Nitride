@@ -267,9 +267,14 @@ impl<W: Write> Server<W> {
         self.folders = folders.into_iter().filter_map(uri::to_path).collect();
         self.reload = true;
         if let Some(builtins) = self.builtins
-            && let Some(name) = params["initializationOptions"]["languageVersion"].as_str()
+            && let option = &params["initializationOptions"]["languageVersion"]
+            && !option.is_null()
         {
-            let version = builtins.version(name);
+            // Settings files also say 14 and 7.3, without quotes.
+            let version = match option.as_str() {
+                Some(name) => builtins.version(name),
+                None => builtins.version(&option.to_string()),
+            };
             self.notice = version.as_ref().err().cloned();
             self.registry = Registry::new(*self.registry.natives(), self.builtins, version.ok());
         }
@@ -291,7 +296,7 @@ impl<W: Write> Server<W> {
         self.declaration_links =
             params["capabilities"]["textDocument"]["declaration"]["linkSupport"].as_bool()
                 == Some(true);
-        json!({
+        let mut result = json!({
             "capabilities": {
                 "positionEncoding": "utf-16",
                 "executeCommandProvider":{"commands":["nitride.createLanguage"]},
@@ -320,7 +325,13 @@ impl<W: Write> Server<W> {
                 "documentOnTypeFormattingProvider": {"firstTriggerCharacter": "}"},
             },
             "serverInfo": {"name": "nitride", "version": env!("CARGO_PKG_VERSION")},
-        })
+        });
+        // A client whose languages have a formatter elsewhere, or none.
+        if params["initializationOptions"]["formatting"].as_bool() == Some(false) {
+            let capabilities = result["capabilities"].as_object_mut().unwrap();
+            capabilities.retain(|key, _| !key.ends_with("FormattingProvider"));
+        }
+        result
     }
 
     fn request(&mut self, method: &str, params: &Value) -> Result<Value, (i64, String)> {
@@ -579,6 +590,10 @@ impl<W: Write> Server<W> {
             "textDocument/formatting"
             | "textDocument/rangeFormatting"
             | "textDocument/onTypeFormatting" => {
+                // Built-in languages are not all laid out by braces alone.
+                if uri::to_path(&uri).is_some_and(|path| self.registry.is_builtin(&path)) {
+                    return Ok(json!([]));
+                }
                 let Some(analysis) = self.current(&uri) else {
                     return Ok(json!([]));
                 };

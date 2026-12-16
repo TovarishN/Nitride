@@ -44,10 +44,18 @@ pub struct OutlineRule {
 }
 
 impl Builtins {
-    /// The language the `languageVersion` option names; `Err` explains an
-    /// unknown name.
-    pub(crate) fn version(&self, name: &str) -> Result<&'static str, String> {
-        if let Some(language) = self.languages.iter().find(|l| l.name == name) {
+    /// The language the `languageVersion` option names, in any case, with `.`
+    /// for `_`, and with or without the letters it starts with: `CSharp7_3` is
+    /// `7.3` too. `Err` explains an unknown name.
+    pub fn version(&self, name: &str) -> Result<&'static str, String> {
+        let plain = |name: &str| name.to_lowercase().replace('.', "_");
+        let wanted = plain(name);
+        let found = self.languages.iter().find(|language| {
+            let name = plain(language.name);
+            let number = name.trim_start_matches(char::is_alphabetic);
+            wanted == name || !number.is_empty() && wanted == number
+        });
+        if let Some(language) = found {
             return Ok(language.name);
         }
         let names: Vec<_> = self.languages.iter().map(|l| l.name).collect();

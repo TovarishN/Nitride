@@ -76,10 +76,13 @@ fn options(debounce: Duration) -> ServeOptions {
 
 /// A session that names `version`; returns every server message.
 fn run(root: &Path, version: Option<&str>, messages: Vec<Value>) -> Vec<Value> {
+    let options = version.map(|version| json!({"languageVersion": version}));
+    run_with(root, options.unwrap_or_default(), messages)
+}
+
+fn run_with(root: &Path, initialization: Value, messages: Vec<Value>) -> Vec<Value> {
     let mut first = initialize(1, root);
-    if let Some(version) = version {
-        first["params"]["initializationOptions"] = json!({"languageVersion": version});
-    }
+    first["params"]["initializationOptions"] = initialization;
     let mut input = frame(&first);
     for message in &messages {
         input.extend(frame(message));
@@ -182,6 +185,114 @@ fn an_unknown_version_keeps_the_default_and_warns() {
         ["Unknown language version Sooner; using Engine. Available: Engine, Later."]
     );
     assert_eq!(diagnostics(&messages, &path), json!([]));
+}
+
+#[test]
+fn a_version_can_be_written_without_the_languages_name() {
+    let version = |name: &str| BUILTINS.version(name).ok();
+    for name in ["Later", "later", "LATER"] {
+        assert_eq!(version(name), Some("Later"), "{name}");
+    }
+    for name in ["", "ater", "Sooner", "7", "_"] {
+        assert_eq!(version(name), None, "{name}");
+    }
+    static NUMBERED: Builtins = Builtins {
+        languages: &[
+            BuiltinLanguage {
+                name: "Lang7",
+                project: "a",
+                extensions: &[],
+            },
+            BuiltinLanguage {
+                name: "Lang7_3",
+                project: "b",
+                extensions: &[],
+            },
+        ],
+        files: &[],
+        versioned: None,
+        outline: &[],
+    };
+    for (name, expected) in [
+        ("7", "Lang7"),
+        ("7.3", "Lang7_3"),
+        ("7_3", "Lang7_3"),
+        ("lang7.3", "Lang7_3"),
+    ] {
+        assert_eq!(NUMBERED.version(name), Ok(expected), "{name}");
+    }
+    assert!(NUMBERED.version("7.30").is_err());
+}
+
+#[test]
+fn a_version_that_is_not_text_is_read_or_reported() {
+    let root = scratch("builtin-number");
+    let path = root.join("a.engine");
+    for (value, shown_as) in [
+        (json!(14), "14"),
+        (json!(7.5), "7.5"),
+        (json!(true), "true"),
+    ] {
+        let options = json!({"languageVersion": value});
+        let messages = run_with(&root, options, vec![open(&path, SAMPLE)]);
+        assert_eq!(
+            shown(&messages),
+            [format!(
+                "Unknown language version {shown_as}; using Engine. Available: Engine, Later."
+            )]
+        );
+        assert_eq!(diagnostics(&messages, &path), json!([]));
+    }
+    let null = run_with(&root, json!({"languageVersion": null}), vec![]);
+    assert!(shown(&null).is_empty());
+}
+
+/// The formatter indents by braces alone, which is not how every language is
+/// written: it would flatten a continued expression.
+#[test]
+fn builtin_languages_are_not_formatted() {
+    let root = scratch("builtin-format");
+    let path = root.join("a.engine");
+    let text = "type A {\n  int B() {\n    return a\n        .b;\n  }\n}\n";
+    let format = |id, path: &Path| {
+        request(
+            id,
+            "textDocument/formatting",
+            json!({"textDocument":{"uri":uri(path)},"options":{"tabSize":2,"insertSpaces":true}}),
+        )
+    };
+    let grammar = root.join("a.ngr");
+    let messages = run(
+        &root,
+        None,
+        vec![
+            open(&path, text),
+            format(2, &path),
+            open(&grammar, "syntax module A\n{\nsyntax B = \"b\";\n}\n"),
+            format(3, &grammar),
+        ],
+    );
+    assert_eq!(diagnostics(&messages, &path), json!([]));
+    assert_eq!(response(&messages, 2)["result"], json!([]));
+    assert_ne!(response(&messages, 3)["result"], json!([]));
+}
+
+#[test]
+fn a_client_can_turn_formatting_off() {
+    let root = scratch("builtin-no-format");
+    let offered = |options: Value| {
+        let messages = run_with(&root, options, vec![]);
+        let capabilities = response(&messages, 1)["result"]["capabilities"].clone();
+        [
+            "documentFormattingProvider",
+            "documentRangeFormattingProvider",
+            "documentOnTypeFormattingProvider",
+        ]
+        .map(|key| !capabilities[key].is_null())
+    };
+    assert_eq!(offered(Value::Null), [true; 3]);
+    assert_eq!(offered(json!({"formatting": true})), [true; 3]);
+    assert_eq!(offered(json!({"formatting": false})), [false; 3]);
 }
 
 #[test]

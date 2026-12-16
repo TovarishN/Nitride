@@ -2,8 +2,8 @@
 use crate::boundary::{INSIDE, Remembered, Text};
 
 /// The scans whose answer is kept for the next test at the same position.
-const LAMBDA_ARROW: Remembered = Remembered(0);
-const TYPE_KEYWORD: Remembered = Remembered(1);
+const LAMBDA_ARROW: Remembered = Remembered::new(0, "LambdaArrow");
+const TYPE_KEYWORD: Remembered = Remembered::new(1, "TypeKeyword");
 
 /// A port of CSNitrogen's `LambdaBoundary.FindArrow`: the end of the `=>`
 /// a lambda head starting at `start` can reach, or `None`.
