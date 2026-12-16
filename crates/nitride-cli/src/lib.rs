@@ -128,10 +128,12 @@ pub mod power {
 
 use nitride_core::*;
 use serde_json::{Value, json};
+pub mod profile;
 mod project;
 mod recovery;
+pub use nitride::observe::{recovery_observe, syntax_observe};
 pub use project::{conform_project, parse_project, run_project};
-pub use recovery::{recovery_language, recovery_observe};
+pub use recovery::recovery_language;
 
 /// The compiled-in language of a `languages/<profile>` project.
 pub fn static_language(profile: &str) -> Option<&'static Language<'static>> {
@@ -141,82 +143,6 @@ pub mod grammar_fixture {
     include!(concat!(env!("OUT_DIR"), "/grammar.rs"));
 }
 
-pub fn syntax_observe(language: &'static Language<'static>, source: &str) -> Value {
-    let tree = match parse(language, source, Limits::default()) {
-        Ok(tree) => tree,
-        Err(error) => {
-            return json!({"ok":false,"error":error.category,"span":error.span,"semantic_validation":false});
-        }
-    };
-    fn alias(expr: &Expr) -> bool {
-        match expr {
-            Expr::Ref(_) => true,
-            Expr::Label(_, inner) => alias(inner),
-            Expr::Choice(items) => !items.is_empty() && items.iter().all(alias),
-            _ => false,
-        }
-    }
-    let mut nodes = Vec::new();
-    let mut stack = vec![(tree.root, None::<usize>)];
-    while let Some((id, parent)) = stack.pop() {
-        let node = tree.nodes[id as usize];
-        let rule = &language.rules[node.rule as usize];
-        // Nitrogen (EmitModel.IsAlias): a plain syntax rule of literals and
-        // references, or a choice of them, has no node; neither does a
-        // transparent alternative. Alternatives and tokens keep theirs.
-        fn literals_and_references(expr: &Expr) -> bool {
-            match expr {
-                Expr::Ref(_) | Expr::Literal(_) => true,
-                Expr::Choice(items) => items
-                    .iter()
-                    .all(|i| matches!(i, Expr::Ref(_) | Expr::Literal(_))),
-                _ => false,
-            }
-        }
-        let plain_alias =
-            rule.owner.is_none() && !rule.lexical && literals_and_references(&rule.expr);
-        // A syntax-only rule's own flag was decided before context tests were
-        // folded away (a test is not a reference): a rule that tests context
-        // keeps its node though its folded body is one reference.
-        let decided = matches!(language.profile, Profile::SyntaxOnly)
-            && !rule.lexical
-            && node.rule != language.start;
-        let hidden = if decided {
-            rule.alias
-        } else {
-            alias(&rule.expr) || plain_alias
-        };
-        // Nitrogen's Ambiguous node is not a rule: its candidates are
-        // children of the enclosing node, and a diagnostic reports it.
-        let ambiguous = language.is_ambiguity(node.rule, node.child_count);
-        let next_parent = if !hidden && !rule.transparent && !ambiguous {
-            let index = nodes.len();
-            nodes.push(json!({"rule":rule.name,"span":node.span,"parent":parent}));
-            Some(index)
-        } else {
-            parent
-        };
-        // Tokens are leaves in Nitrogen: rules matched inside a token have no nodes.
-        if rule.lexical {
-            continue;
-        }
-        stack.extend(
-            tree.children(id)
-                .iter()
-                .rev()
-                .map(|edge| (edge.node, next_parent)),
-        );
-    }
-    let ambiguities = tree.ambiguity_diagnostics();
-    if ambiguities.is_empty() {
-        return json!({"ok":true,"profile":"syntax-only","semantic_validation":false,"nodes":nodes});
-    }
-    let diagnostics: Vec<Value> = ambiguities
-        .iter()
-        .map(|d| json!({"category":d.category,"span":d.span,"message":d.message}))
-        .collect();
-    json!({"ok":true,"profile":"syntax-only","semantic_validation":false,"nodes":nodes,"diagnostics":diagnostics})
-}
 pub fn observe_power(source: &str) -> Value {
     observe_language(&power::LANGUAGE, source)
 }

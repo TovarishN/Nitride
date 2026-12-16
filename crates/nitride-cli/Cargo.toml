@@ -16,6 +16,7 @@ name = "nitride-profile"
 path = "src/bin/profile.rs"
 
 [dependencies]
+nitride = { path = "../nitride", features = ["observe"] }
 nitride-testing = { path = "../nitride-testing" }
 nitride-prepare = { path = "../nitride-prepare" }
 nitride-core = { path = "../nitride-core" }

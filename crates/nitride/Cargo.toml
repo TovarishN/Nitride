@@ -8,8 +8,11 @@ rust-version.workspace = true
 [features]
 default = []
 build = ["dep:nitride-prepare", "dep:nitride-codegen"]
+# `observe`: parses as JSON, for tools that compare trees.
+observe = ["dep:nitride-prepare", "dep:nitride-codegen", "dep:serde_json"]
 
 [dependencies]
 nitride-core = { path = "../nitride-core" }
 nitride-prepare = { path = "../nitride-prepare", optional = true }
 nitride-codegen = { path = "../nitride-codegen", optional = true }
+serde_json = { version = "1", optional = true }
