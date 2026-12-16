@@ -121,6 +121,7 @@ syntax module Projection {
             prepared,
             components: vec![],
             roles,
+            outline: &[],
         })
     }
 

@@ -27,6 +27,20 @@ pub struct Builtins {
     /// The suffix whose language the client chooses by name, with the
     /// `languageVersion` initialization option, and the default name.
     pub versioned: Option<(&'static str, &'static str)>,
+    /// What their outlines list, where a grammar has no `declares` clauses.
+    pub outline: &'static [OutlineRule],
+}
+
+/// Outline symbols a rule's nodes introduce.
+#[derive(Debug)]
+pub struct OutlineRule {
+    /// The rule, with its module; languages without it ignore the entry.
+    pub rule: &'static str,
+    /// The field labels that lead from the node to its names. Several names
+    /// (`int a, b;`) are symbols of their own.
+    pub name: &'static [&'static str],
+    /// The LSP `SymbolKind`.
+    pub kind: u32,
 }
 
 impl Builtins {
@@ -50,6 +64,21 @@ impl Builtins {
             .iter()
             .find(|(file, _)| Path::new(file) == path)
             .map(|(_, text)| (*text).to_owned())
+    }
+}
+
+/// Prepares a built-in project outside the server.
+impl nitride_prepare::ProjectReader for Builtins {
+    fn read(&self, path: &Path) -> std::io::Result<String> {
+        self.text(path).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "no such built-in file")
+        })
+    }
+    fn exists(&self, path: &Path) -> bool {
+        self.text(path).is_some()
+    }
+    fn canonical(&self, path: &Path) -> std::io::Result<PathBuf> {
+        self.read(path).map(|_| resolved(path))
     }
 }
 
@@ -152,7 +181,11 @@ impl Set {
                 let mut entry = manifest::entry(project);
                 entry.name = language.name.to_owned();
                 entry.extensions = language.extensions.iter().map(|e| (*e).into()).collect();
-                registry::prepare(entry, manifest, None, &open, &self.natives)
+                let mut state = registry::prepare(entry, manifest, None, &open, &self.natives);
+                if let Some(loaded) = state.current.as_mut().and_then(std::sync::Arc::get_mut) {
+                    loaded.outline = self.builtins.outline;
+                }
+                state
             }
             Err(errors) => {
                 let entry = manifest::Entry {

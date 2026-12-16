@@ -1,12 +1,13 @@
 //! Parses as JSON, for tools that compare trees. Enabled by the `observe`
 //! feature.
+use nitride_codegen::LoadedLanguage;
 use nitride_core::natives::Natives;
 use nitride_core::*;
 use nitride_prepare::ProjectReader;
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// The syntax observation of each source in the project's language, which is
+/// The strict parse of each source in the project's language, which is
 /// prepared once with the host functions of `natives`. `reader` reads the
 /// project; the sources come from disk.
 pub fn parse_project_in(
@@ -15,15 +16,39 @@ pub fn parse_project_in(
     reader: &dyn ProjectReader,
     natives: &Natives,
 ) -> Result<Vec<Value>, String> {
-    let prepared = nitride_prepare::prepare_project_in(project, reader, natives)
-        .map_err(|e| e.to_string())?
-        .data;
-    let loaded = nitride_codegen::LoadedLanguage::load_in(&prepared.to_string(), natives)?;
+    let loaded = load(project, reader, natives)?;
+    observe(sources, |text| syntax_observe(loaded.language(), text))
+}
+
+/// [`parse_project_in`], recovering from errors.
+pub fn recover_project_in(
+    project: &Path,
+    sources: &[String],
+    reader: &dyn ProjectReader,
+    natives: &Natives,
+) -> Result<Vec<Value>, String> {
+    // A recovered analysis borrows its language for the life of the process.
+    let loaded: &'static LoadedLanguage = Box::leak(Box::new(load(project, reader, natives)?));
+    observe(sources, |text| recovery_observe(loaded.language(), text))
+}
+
+fn load(
+    project: &Path,
+    reader: &dyn ProjectReader,
+    natives: &Natives,
+) -> Result<LoadedLanguage, String> {
+    let prepared =
+        nitride_prepare::prepare_project_in(project, reader, natives).map_err(|e| e.to_string())?;
+    LoadedLanguage::load_in(&prepared.data.to_string(), natives)
+}
+
+/// Each source's observation, with its path.
+fn observe(sources: &[String], observe: impl Fn(&str) -> Value) -> Result<Vec<Value>, String> {
     sources
         .iter()
         .map(|path| {
             let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-            let mut observation = syntax_observe(loaded.language(), &text);
+            let mut observation = observe(&text);
             observation["path"] = json!(path);
             Ok(observation)
         })

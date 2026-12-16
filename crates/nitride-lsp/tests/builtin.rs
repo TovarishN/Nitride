@@ -4,7 +4,7 @@ mod support;
 use nitride_core::{CancellationToken, with_cancellation};
 use nitride_engine_fixture::{GRAMMAR, NATIVES, PROJECT, SAMPLE};
 use nitride_lsp::registry::Registry;
-use nitride_lsp::{BuiltinLanguage, Builtins, ServeOptions, analysis};
+use nitride_lsp::{BuiltinLanguage, Builtins, OutlineRule, ServeOptions, analysis};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -37,6 +37,33 @@ static BUILTINS: Builtins = Builtins {
         ("shared/Later.ngr", LATER),
     ],
     versioned: Some((".engine", "Engine")),
+    outline: &[
+        OutlineRule {
+            rule: "Engine.Use",
+            name: &["Path"],
+            kind: 2,
+        },
+        OutlineRule {
+            rule: "Engine.Type",
+            name: &["Name"],
+            kind: 5,
+        },
+        OutlineRule {
+            rule: "Engine.PlainMethod",
+            name: &["Name"],
+            kind: 6,
+        },
+        OutlineRule {
+            rule: "Engine.Local",
+            name: &["Type", "Path"],
+            kind: 13,
+        },
+        OutlineRule {
+            rule: "Engine.NoSuchRule",
+            name: &["Name"],
+            kind: 5,
+        },
+    ],
 };
 
 fn options(debounce: Duration) -> ServeOptions {
@@ -194,4 +221,76 @@ fn builtin_extensions_are_reported_to_the_client() {
         vec![request(2, "nitride/languageExtensions", json!({}))],
     );
     assert_eq!(response(&messages, 2)["result"], json!([".engine"]));
+}
+
+#[test]
+fn a_builtin_project_can_be_prepared_without_a_server() {
+    let prepare = |project| {
+        nitride_prepare::prepare_project_in(Path::new(project), &BUILTINS, &NATIVES)
+            .map(|prepared| prepared.data["start"].clone())
+            .map_err(|e| e.to_string())
+    };
+    assert_eq!(prepare("later/Later.nproj"), Ok(json!("Later.File")));
+    assert!(
+        prepare("later/Missing.nproj")
+            .unwrap_err()
+            .contains("no such built-in file")
+    );
+}
+
+/// `(kind, name, source of its range, children)` of each symbol.
+fn outline(text: &str) -> Vec<(u64, String, String, usize)> {
+    let root = scratch("builtin-outline");
+    let path = root.join("a.engine");
+    let symbols = request(
+        2,
+        "textDocument/documentSymbol",
+        json!({"textDocument":{"uri":uri(&path)}}),
+    );
+    let messages = run(&root, None, vec![open(&path, text), symbols]);
+    fn add(symbols: &Value, text: &str, out: &mut Vec<(u64, String, String, usize)>) {
+        for symbol in symbols.as_array().unwrap() {
+            let at = |end: &str| symbol["range"][end]["character"].as_u64().unwrap() as usize;
+            out.push((
+                symbol["kind"].as_u64().unwrap(),
+                symbol["name"].as_str().unwrap().to_owned(),
+                text[at("start")..at("end")].to_owned(),
+                symbol["children"].as_array().unwrap().len(),
+            ));
+            add(&symbol["children"], text, out);
+        }
+    }
+    let mut out = Vec::new();
+    add(&response(&messages, 2)["result"], text, &mut out);
+    out
+}
+
+#[test]
+fn outline_rules_name_and_nest_the_symbols() {
+    let text = "type A { type B { int F() { a.b c; } } }";
+    let symbol = |kind, name: &str, range: &str, children| {
+        (kind, name.to_owned(), range.to_owned(), children)
+    };
+    assert_eq!(
+        outline(text),
+        [
+            symbol(5, "A", text, 1),
+            symbol(5, "B", "type B { int F() { a.b c; } }", 1),
+            symbol(6, "F", "int F() { a.b c; }", 2),
+            // Several names in one declaration each have their own range.
+            symbol(13, "a", "a", 0),
+            symbol(13, "b", "b", 0),
+        ]
+    );
+    // A single name stands for its whole declaration.
+    assert_eq!(outline("use a;"), [symbol(2, "a", "use a;", 0)]);
+}
+
+#[test]
+fn an_outline_survives_errors_and_skips_missing_names() {
+    let names: Vec<_> = outline("type A { int F() { 1 } } type { }")
+        .into_iter()
+        .map(|s| s.1)
+        .collect();
+    assert_eq!(names, ["A", "F"]);
 }

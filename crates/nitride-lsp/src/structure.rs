@@ -1,14 +1,21 @@
 //! Outline, folding and expand-selection, from declarations and the tree.
-use crate::analysis::Analysis;
+use crate::OutlineRule;
+use crate::analysis::{Analysis, Grammar};
 use crate::server::range;
 use nitride_prepare::GrammarItem;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+struct Symbol {
+    name: String,
+    kind: u32,
+    span: [u32; 2],
+    name_span: [u32; 2],
+}
+
 /// Hierarchical `DocumentSymbol`s: a grammar's modules and members, or a
 /// program's declarations nested under the nearest one containing them.
 pub fn symbols(analysis: &Analysis) -> Value {
-    let lines = &analysis.lines;
     if !analysis.outline.is_empty() {
         return Value::Array(
             analysis
@@ -18,9 +25,82 @@ pub fn symbols(analysis: &Analysis) -> Value {
                 .collect(),
         );
     }
-    let mut declarations: Vec<_> = analysis.declarations.iter().collect();
-    declarations.sort_by_key(|d| (d.node_span[0], std::cmp::Reverse(d.node_span[1])));
-    // (span, symbol) of the declarations still open around the current one.
+    let declared = analysis.declarations.iter().map(|d| Symbol {
+        name: d.name.clone(),
+        kind: if d.kind == "function" { 12 } else { 13 },
+        span: d.node_span,
+        name_span: d.name_span,
+    });
+    nested(declared.chain(listed(analysis)).collect(), analysis)
+}
+
+/// The symbols of a built-in language's outline rules. Field labels are only
+/// in a materialized tree, which is made for this request.
+fn listed(analysis: &Analysis) -> Vec<Symbol> {
+    let Some(Grammar::Workspace(loaded)) = analysis.tree.as_ref().map(|t| &t.grammar) else {
+        return vec![];
+    };
+    let Some(snapshot) = analysis
+        .snapshot
+        .as_ref()
+        .filter(|_| !loaded.outline.is_empty())
+    else {
+        return vec![];
+    };
+    let rules = loaded.language.language().rules;
+    let entries: Vec<Vec<&OutlineRule>> = rules
+        .iter()
+        .map(|rule| {
+            let entries = loaded.outline.iter();
+            entries.filter(|e| e.rule == rule.name).collect()
+        })
+        .collect();
+    let found = snapshot.with_tree(|tree| {
+        let mut found = Vec::new();
+        for (id, node) in tree.nodes.iter().enumerate() {
+            for entry in &entries[node.rule as usize] {
+                // (name, the node holding it)
+                let mut names = vec![(id as u32, id as u32)];
+                for label in entry.name {
+                    names = names
+                        .iter()
+                        .flat_map(|&(holder, _)| {
+                            let children = tree.children(holder).iter();
+                            children
+                                .filter(|edge| tree.label(edge) == *label)
+                                .map(move |edge| (edge.node, holder))
+                        })
+                        .collect();
+                }
+                // Recovery can insert an empty name; it declares nothing.
+                names.retain(|&(name, _)| tree.text(name).is_some_and(|t| !t.is_empty()));
+                found.extend(names.iter().map(|&(name, holder)| {
+                    // `int a, b = 1;`: each name with the node that is its own.
+                    let shared = names.iter().filter(|(_, h)| *h == holder).count() > 1;
+                    let node = match names.len() {
+                        1 => id as u32,
+                        _ if shared => name,
+                        _ => holder,
+                    };
+                    Symbol {
+                        name: tree.text(name).unwrap_or_default().to_owned(),
+                        kind: entry.kind,
+                        span: tree.nodes[node as usize].span,
+                        name_span: tree.nodes[name as usize].span,
+                    }
+                }));
+            }
+        }
+        found
+    });
+    found.unwrap_or_default()
+}
+
+/// `symbols` as a tree, each under the nearest one whose range holds it.
+fn nested(mut symbols: Vec<Symbol>, analysis: &Analysis) -> Value {
+    let lines = &analysis.lines;
+    symbols.sort_by_key(|s| (s.span[0], std::cmp::Reverse(s.span[1])));
+    // (span, symbol) of the symbols still open around the current one.
     let mut open: Vec<([u32; 2], Value)> = Vec::new();
     let mut roots = Vec::new();
     let close = |open: &mut Vec<([u32; 2], Value)>, roots: &mut Vec<Value>| {
@@ -30,22 +110,22 @@ pub fn symbols(analysis: &Analysis) -> Value {
             None => roots.push(symbol),
         }
     };
-    for declaration in declarations {
-        let span = declaration.node_span;
+    for symbol in symbols {
+        let span = symbol.span;
         while open
             .last()
             .is_some_and(|(outer, _)| !(outer[0] <= span[0] && span[1] <= outer[1]))
         {
             close(&mut open, &mut roots);
         }
-        let symbol = json!({
-            "name": declaration.name,
-            "kind": if declaration.kind == "function" { 12 } else { 13 },
+        let value = json!({
+            "name": symbol.name,
+            "kind": symbol.kind,
             "range": range(lines, span),
-            "selectionRange": range(lines, declaration.name_span),
+            "selectionRange": range(lines, symbol.name_span),
             "children": [],
         });
-        open.push((span, symbol));
+        open.push((span, value));
     }
     while !open.is_empty() {
         close(&mut open, &mut roots);

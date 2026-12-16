@@ -20,6 +20,8 @@ pub struct Loaded {
     pub components: Vec<(serde_json::Value, PathBuf)>,
     /// Each (rule, literal)'s palette role.
     pub roles: Arc<HashMap<(u16, String), Role>>,
+    /// A built-in language's outline, see [`crate::Builtins::outline`].
+    pub outline: &'static [crate::OutlineRule],
 }
 
 #[derive(Clone)]
@@ -983,6 +985,7 @@ impl Inputs {
                             prepared,
                             components,
                             roles,
+                            outline: &[],
                         }));
                     }
                     Err(message) => {

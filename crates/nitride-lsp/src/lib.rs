@@ -27,7 +27,7 @@ mod tokens;
 pub(crate) mod uri;
 mod values;
 
-pub use builtin::{BuiltinLanguage, Builtins};
+pub use builtin::{BuiltinLanguage, Builtins, OutlineRule};
 use nitride_core::natives::Natives;
 use std::time::Duration;
 
