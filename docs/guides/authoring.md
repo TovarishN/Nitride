@@ -77,6 +77,10 @@ controls text outside tokens and is separate from lexical reuse.
 
 ## Navigation and project fixes
 
+Place consecutive `///` Markdown lines immediately above a rule to document it.
+Nitride shows the description on hover in the grammar and over matching syntax
+in workspace source files. Existing symbol and type hovers take precedence.
+
 VS Code opens definitions at
 `nitride-lib:/Nitride.Lexical/1.0.0/Lexical.ngr` through a read-only content
 provider. Library documents retain grammar coloring, outline and navigation.

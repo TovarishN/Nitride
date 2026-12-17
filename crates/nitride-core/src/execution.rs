@@ -431,6 +431,49 @@ pub fn execute_with_values<'g>(
     host_values: &[HostValue],
     limits: Limits,
 ) -> Result<ExecutionReport<'g>, ExecutionFailure<'g>> {
+    execute_with_values_observing(program, bindings, host_values, limits, |_, _| {})
+}
+
+/// Observes each completed statement, including bindings. Observations may
+/// precede an execution failure.
+pub fn execute_with_values_observing<'g>(
+    program: &Program<'g>,
+    bindings: &[HostBinding],
+    host_values: &[HostValue],
+    limits: Limits,
+    observe: impl FnMut(&HirNode<'g>, &Datum),
+) -> Result<ExecutionReport<'g>, ExecutionFailure<'g>> {
+    execute_observed(program, bindings, host_values, limits, observe, None)
+}
+
+/// Evaluates independent statements after a runtime failure. Use with pure
+/// bindings: successful operations can run after an earlier operation fails.
+pub fn execute_with_values_recovering<'g>(
+    program: &Program<'g>,
+    bindings: &[HostBinding],
+    host_values: &[HostValue],
+    limits: Limits,
+    observe: impl FnMut(&HirNode<'g>, &Datum),
+    mut failed: impl FnMut(Diagnostic),
+) -> Result<ExecutionReport<'g>, ExecutionFailure<'g>> {
+    execute_observed(
+        program,
+        bindings,
+        host_values,
+        limits,
+        observe,
+        Some(&mut failed),
+    )
+}
+
+fn execute_observed<'g>(
+    program: &Program<'g>,
+    bindings: &[HostBinding],
+    host_values: &[HostValue],
+    limits: Limits,
+    mut observe: impl FnMut(&HirNode<'g>, &Datum),
+    mut on_failure: Option<&mut dyn FnMut(Diagnostic)>,
+) -> Result<ExecutionReport<'g>, ExecutionFailure<'g>> {
     if let Err(errors) = preflight_with_values(program, bindings, host_values) {
         return Err(ExecutionFailure {
             diagnostic: errors.into_iter().next().unwrap(),
@@ -447,7 +490,7 @@ pub fn execute_with_values<'g>(
         values: Vec::new(),
         trace: Vec::new(),
     };
-    let mut values: Vec<Datum> = Vec::with_capacity(program.nodes.len());
+    let mut values: Vec<Option<Datum>> = Vec::with_capacity(program.nodes.len());
     let mut symbols = std::collections::HashMap::<u32, Datum>::new();
     let mut builtins = Vec::<(&'static BuiltinValue, f64)>::new();
     let mut args_buffer = Vec::new();
@@ -458,7 +501,13 @@ pub fn execute_with_values<'g>(
             let result = match &node.kind {
                 HirKind::Error => Err(("damaged value cannot execute".into(), None)),
                 HirKind::Constant(n) => Ok(Datum::Number(*n)),
-                HirKind::Reference(symbol) => Ok(symbols[symbol].clone()),
+                HirKind::Reference(symbol) => match symbols.get(symbol) {
+                    Some(value) => Ok(value.clone()),
+                    None => {
+                        values.push(None);
+                        continue;
+                    }
+                },
                 // Text is consumed only by its operation's text handler.
                 HirKind::Text { .. } => Ok(Datum::Number(0.0)),
                 HirKind::Builtin(builtin) => {
@@ -480,6 +529,10 @@ pub fn execute_with_values<'g>(
                         .find(|b| b.signature.id == signature.id)
                         .unwrap();
                     let operands = &program.args[args.start as usize..args.end as usize];
+                    if operands.iter().any(|id| values[*id as usize].is_none()) {
+                        values.push(None);
+                        continue;
+                    }
                     report.trace.push(signature.id);
                     // Preflight admits a text argument only as an operation's single input.
                     let text = match operands.first().map(|id| &program.nodes[*id as usize].kind) {
@@ -490,7 +543,11 @@ pub fn execute_with_values<'g>(
                     };
                     args_buffer.clear();
                     if text.is_none() {
-                        args_buffer.extend(operands.iter().map(|id| values[*id as usize].clone()));
+                        args_buffer.extend(
+                            operands
+                                .iter()
+                                .map(|id| values[*id as usize].as_ref().unwrap().clone()),
+                        );
                     }
                     binding
                         .call(&args_buffer, text, &mut numbers)
@@ -505,15 +562,23 @@ pub fn execute_with_values<'g>(
                         .unwrap_or_else(|| ("nonfinite result".into(), None));
                     let mut diagnostic = Diagnostic::new("execution", node.span, message);
                     diagnostic.code = failure;
+                    if let Some(on_failure) = &mut on_failure {
+                        on_failure(diagnostic);
+                        values.push(None);
+                        continue;
+                    }
                     return Err(ExecutionFailure {
                         diagnostic,
                         trace: report.trace,
                     });
                 }
             };
-            values.push(value);
+            values.push(Some(value));
         }
-        let value = values[statement.value as usize].clone();
+        let Some(value) = values[statement.value as usize].clone() else {
+            continue;
+        };
+        observe(&program.nodes[statement.value as usize], &value);
         if let Some(symbol) = statement.symbol {
             symbols.insert(symbol, value);
         } else {

@@ -66,6 +66,7 @@ impl Client {
                     debounce: Duration::from_millis(5),
                     ..Default::default()
                 },
+                None,
                 analyze,
             );
             let _ = finished.send(());

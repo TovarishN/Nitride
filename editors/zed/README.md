@@ -49,7 +49,8 @@ Preparation creates a private Git snapshot of the generated grammar and points
 the dev extension at its exact local revision. This lets Zed load uncommitted
 parser changes without committing or publishing the Nitride checkout. Keep the
 prepared directory in place while the dev extension is installed. After changing
-extension sources, rerun preparation and rebuild the dev extension in Zed.
+extension sources, rerun preparation and use **`zed: rebuild dev extension`** in
+Zed to refresh file associations and language server registrations.
 
 ## Support
 
@@ -60,6 +61,8 @@ extension sources, rerun preparation and rebuild the dev extension in Zed.
 | `.nbind` | Bindings, component paths, literals | Existing binding authoring features |
 | `.nproj` | Workspace and language configuration | Existing project authoring features |
 | `.ntest` | Test keywords, values and raw source strings | Run through the test-suite task |
+
+## Language authoring
 
 The language server provides diagnostics, completion, hover, definitions,
 references, rename, formatting, code actions and inlay hints where the underlying

@@ -28,6 +28,8 @@ pub(crate) mod uri;
 mod values;
 
 pub use builtin::{BuiltinLanguage, Builtins, OutlineRule};
+pub use values::{ValueEvaluator, ValueHint};
+
 use nitride_core::natives::Natives;
 use std::time::Duration;
 
@@ -60,5 +62,16 @@ pub fn serve(
     output: impl std::io::Write,
     options: ServeOptions,
 ) -> std::io::Result<()> {
-    server::run(input, output, options)
+    server::run(input, output, options, None)
+}
+
+/// Serves a client with host-provided statement evaluation. Returning None
+/// from the evaluator falls back to the server's standard evaluation.
+pub fn serve_with_value_evaluator(
+    input: impl std::io::BufRead + Send + 'static,
+    output: impl std::io::Write,
+    options: ServeOptions,
+    evaluate: ValueEvaluator,
+) -> std::io::Result<()> {
+    server::run(input, output, options, Some(evaluate))
 }

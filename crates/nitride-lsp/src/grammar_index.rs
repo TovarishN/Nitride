@@ -37,6 +37,37 @@ pub struct RuleDef {
     pub item: GrammarItem,
 }
 
+/// Markdown documentation immediately above a grammar declaration.
+pub(crate) fn rule_documentation(source: &str, start: usize) -> Option<String> {
+    let (preceding, indentation) = source.get(..start)?.rsplit_once('\n')?;
+    if !indentation.trim().is_empty() {
+        return None;
+    }
+    let mut lines: Vec<_> = preceding
+        .lines()
+        .rev()
+        .map_while(|line| line.trim_start().strip_prefix("///"))
+        .map(|line| line.strip_prefix(' ').unwrap_or(line))
+        .collect();
+    lines.reverse();
+    let text = lines.join("\n");
+    (!text.trim().is_empty()).then_some(text)
+}
+
+pub(crate) fn documented_rules(sources: &[Source]) -> std::collections::HashMap<String, String> {
+    let mut rules = std::collections::HashMap::new();
+    for source in sources.iter().filter(|source| source.text.contains("///")) {
+        for module in nitride_prepare::grammar_outline(source).unwrap_or_default() {
+            for rule in module.children {
+                if let Some(text) = rule_documentation(&source.text, rule.span[0]) {
+                    rules.insert(format!("{}.{}", module.name, rule.name), text);
+                }
+            }
+        }
+    }
+    rules
+}
+
 /// Rule kinds that define a name (an `extend` item names its target instead).
 pub const DEFINING: [&str; 7] = [
     "syntax",

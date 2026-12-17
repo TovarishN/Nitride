@@ -5,6 +5,17 @@
 use crate::registry::Loaded;
 use nitride_core::*;
 
+/// Optional statement evaluation supplied by the embedding program. Offsets
+/// are UTF-8 bytes in the original document. The evaluator may run on a worker.
+pub type ValueEvaluator = fn(&Program<'_>, &str) -> Option<(Vec<ValueHint>, Vec<Diagnostic>)>;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ValueHint {
+    pub offset: u32,
+    pub label: String,
+    pub insert: Option<String>,
+}
+
 /// The fuel one hint run's calls into a component may spend together, about
 /// one unit per WebAssembly instruction: a component that loops stops there.
 #[cfg(feature = "components")]
@@ -83,26 +94,38 @@ fn components<'g>(_: &'g Language<'g>, _: &Loaded) -> Vec<HostBinding<'g>> {
     vec![]
 }
 
-/// `(end offset, label)` for each show statement, or none when the program
-/// does not run to completion.
-pub fn compute(program: &Program<'_>, loaded: &Loaded) -> Vec<(u32, String)> {
+/// Computes statement hints and any diagnostics from a host evaluator.
+pub fn compute(
+    program: &Program<'_>,
+    loaded: &Loaded,
+    source: &str,
+    evaluate: Option<ValueEvaluator>,
+) -> (Vec<ValueHint>, Vec<Diagnostic>) {
+    if let Some(result) = evaluate.and_then(|evaluate| evaluate(program, source)) {
+        return result;
+    }
     let language = program.language;
     let mut bindings = host::bindings(language);
     bindings.extend(components(language, loaded));
     let host = host::host_values(language, host::utc_today());
     let Ok(report) = execute_with_values(program, &bindings, &host, Limits::default()) else {
-        return vec![];
+        return (vec![], vec![]);
     };
-    program
+    let hints = program
         .statements
         .iter()
         .filter(|s| s.symbol.is_none())
         .zip(report.values)
         .filter_map(|(statement, value)| {
             let node = program.nodes.get(statement.value as usize)?;
-            Some((node.span[1], label(&value, node.ty)))
+            Some(ValueHint {
+                offset: node.span[1],
+                label: label(&value, node.ty),
+                insert: None,
+            })
         })
-        .collect()
+        .collect();
+    (hints, vec![])
 }
 
 #[cfg(test)]

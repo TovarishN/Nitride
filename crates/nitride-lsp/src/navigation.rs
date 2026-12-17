@@ -1,6 +1,6 @@
 //! Hover, definitions, references, highlights, rename and workspace symbols
 //! over a document's `SymbolIndex`, or a grammar set's `GrammarIndex`.
-use crate::analysis::Analysis;
+use crate::analysis::{Analysis, Grammar};
 use crate::grammar_index::{GrammarIndex, RuleDef};
 use crate::index::Target;
 use crate::server::range;
@@ -78,9 +78,11 @@ pub fn hover(analysis: &Analysis, offset: u32, grammar: Option<GrammarAt<'_>>) -
                     "module" | "catalog" => rule.module.clone(),
                     _ => format!("{}.{}", rule.module, rule.item.name),
                 };
+                let documentation = crate::grammar_index::rule_documentation(text, start)
+                    .map_or_else(String::new, |text| format!("\n\n{text}"));
                 json!({
                     "contents": {"kind": "markdown", "value": format!(
-                        "```ngr\n{line}\n```\n*{}* `{name}`", rule_word(rule.item.kind)) + &origin},
+                        "```ngr\n{line}\n```\n*{}* `{name}`{documentation}{origin}", rule_word(rule.item.kind))},
                     "range": range(&analysis.lines, span),
                 })
             }
@@ -139,13 +141,42 @@ pub fn hover(analysis: &Analysis, offset: u32, grammar: Option<GrammarAt<'_>>) -
             .iter()
             .filter(|(s, _)| s[0] <= offset && offset < s[1])
             .min_by_key(|(s, _)| s[1] - s[0])
-            .map_or(Value::Null, |(span, ty)| {
-                json!({
-                    "contents": {"kind": "markdown", "value": format!("`{ty}`")},
-                    "range": range(&analysis.lines, *span),
-                })
-            }),
+            .map_or_else(
+                || syntax_documentation(analysis, offset),
+                |(span, ty)| {
+                    json!({
+                        "contents": {"kind": "markdown", "value": format!("`{ty}`")},
+                        "range": range(&analysis.lines, *span),
+                    })
+                },
+            ),
     }
+}
+
+fn syntax_documentation(analysis: &Analysis, offset: u32) -> Value {
+    let Some(tree) = &analysis.tree else {
+        return Value::Null;
+    };
+    let Grammar::Workspace(loaded) = &tree.grammar else {
+        return Value::Null;
+    };
+    if loaded.documentation.is_empty() {
+        return Value::Null;
+    }
+    tree.nodes
+        .iter()
+        .filter(|node| node.span[0] <= offset && offset < node.span[1])
+        .filter_map(|node| {
+            let rule = &loaded.language.language().rules[node.rule as usize];
+            Some((node.span, loaded.documentation.get(rule.name)?))
+        })
+        .min_by_key(|(span, _)| span[1] - span[0])
+        .map_or(Value::Null, |(span, documentation)| {
+            json!({
+                "contents": {"kind": "markdown", "value": documentation},
+                "range": range(&analysis.lines, span),
+            })
+        })
 }
 
 /// The rule at `offset` in a grammar file, and the span of its name there.

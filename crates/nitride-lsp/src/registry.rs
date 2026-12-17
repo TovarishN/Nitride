@@ -22,6 +22,7 @@ pub struct Loaded {
     pub roles: Arc<HashMap<(u16, String), Role>>,
     /// A built-in language's outline, see [`crate::Builtins::outline`].
     pub outline: &'static [crate::OutlineRule],
+    pub documentation: HashMap<String, String>,
 }
 
 #[derive(Clone)]
@@ -64,6 +65,7 @@ pub struct Registry {
     natives: Natives,
     /// Shared by copies, so a language one of them prepares serves all.
     builtins: Option<Arc<builtin::Set>>,
+    pub(crate) value_evaluator: Option<crate::ValueEvaluator>,
     languages: Vec<LanguageState>,
     manifests: Vec<ManifestState>,
     /// The language files each `nitride.nproj` last included, kept while it
@@ -93,6 +95,7 @@ impl Registry {
         Self {
             natives,
             builtins: builtins.map(|b| Arc::new(builtin::Set::new(b, natives, version))),
+            value_evaluator: None,
             languages: vec![],
             manifests: vec![],
             included: HashMap::new(),
@@ -1000,6 +1003,7 @@ impl Inputs {
                             components,
                             roles,
                             outline: &[],
+                            documentation: crate::grammar_index::documented_rules(&sources),
                         }));
                     }
                     Err(message) => {

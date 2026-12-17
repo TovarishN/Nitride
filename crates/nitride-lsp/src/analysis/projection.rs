@@ -13,6 +13,7 @@ pub(super) fn analyze(
     text: &str,
     snapshot: &nitride_codegen::RuntimeSnapshot,
     limits: Limits,
+    value_evaluator: Option<crate::ValueEvaluator>,
 ) -> Result<Analysis, Diagnostic> {
     check_cancellation([0, 0])?;
     if eligible(&loaded)
@@ -24,7 +25,8 @@ pub(super) fn analyze(
     let diagnostics = snapshot.diagnostics();
     snapshot.with_analyzed_timed(limits, |tree, checked, times| {
         let started = std::time::Instant::now();
-        let mut result = program_analysis(loaded, text, tree, &diagnostics, checked);
+        let mut result =
+            program_analysis(loaded, text, tree, &diagnostics, checked, value_evaluator);
         result.timings = AnalysisTimings {
             materialize_ns: times.materialize_ns,
             semantic_ns: times.semantic_ns,
@@ -122,6 +124,7 @@ syntax module Projection {
             components: vec![],
             roles,
             outline: &[],
+            documentation: Default::default(),
         })
     }
 
@@ -129,7 +132,7 @@ syntax module Projection {
         let diagnostics = snapshot.diagnostics();
         snapshot
             .with_analyzed(Limits::default(), |tree, checked| {
-                program_analysis(loaded, text, tree, &diagnostics, checked)
+                program_analysis(loaded, text, tree, &diagnostics, checked, None)
             })
             .unwrap()
     }
@@ -203,7 +206,8 @@ syntax module Projection {
             if let Some(edit) = crate::document::difference(&before, source) {
                 snapshot = snapshot.edit(&edit, Limits::default()).unwrap();
             }
-            let result = analyze(loaded.clone(), source, &snapshot, Limits::default()).unwrap();
+            let result =
+                analyze(loaded.clone(), source, &snapshot, Limits::default(), None).unwrap();
             assert!(result.timings.syntax_projection_ns > 0);
             assert_eq!(result.timings.materialize_ns, 0);
             equivalent(&result, &oracle(loaded.clone(), source, &snapshot));
@@ -237,7 +241,7 @@ syntax module Projection {
                 SnapshotMode::Recovering(RecoveryOptions::default()),
             )
             .unwrap();
-            let result = analyze(loaded.clone(), text, &snapshot, Limits::default()).unwrap();
+            let result = analyze(loaded.clone(), text, &snapshot, Limits::default(), None).unwrap();
             assert_eq!(result.timings.syntax_projection_ns, 0);
             equivalent(&result, &oracle(loaded, text, &snapshot));
             if !references {
@@ -262,7 +266,7 @@ syntax module Projection {
                 SnapshotMode::Recovering(RecoveryOptions::default()),
             )
             .unwrap();
-            let result = analyze(loaded.clone(), text, &snapshot, Limits::default()).unwrap();
+            let result = analyze(loaded.clone(), text, &snapshot, Limits::default(), None).unwrap();
             assert_eq!(result.timings.syntax_projection_ns, 0);
             equivalent(&result, &oracle(loaded, text, &snapshot));
             if name == "xml" {
@@ -295,6 +299,7 @@ syntax module Projection {
                 work: 7,
                 ..Limits::default()
             },
+            None,
         )
         .unwrap();
         assert_eq!(result.timings.syntax_projection_ns, 0);

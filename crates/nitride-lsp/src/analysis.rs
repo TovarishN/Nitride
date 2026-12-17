@@ -104,8 +104,8 @@ pub struct Analysis {
     /// A grammar file's modules and members; empty for programs.
     pub outline: Vec<GrammarItem>,
     pub index: SymbolIndex,
-    /// `(end offset, label)` of each show statement's value, when the program runs.
-    pub values: Vec<(u32, String)>,
+    /// Statement values and optional edits for inlay hints.
+    pub values: Vec<crate::values::ValueHint>,
     /// Recovery's repairs, as candidate quick fixes.
     pub repairs: Vec<Fix>,
     /// Each (rule, literal)'s palette role in the tree's language.
@@ -248,7 +248,7 @@ pub fn analyze_incremental(
         grammar(registry, path, text, source, open)
     } else if let Some(signature) = header.language() {
         match select(registry, path, signature) {
-            Ok(state) => program(state, text, source, previous),
+            Ok(state) => program(state, text, source, previous, registry.value_evaluator),
             Err(message) => Analysis {
                 timings: AnalysisTimings::default(),
                 snapshot: None,
@@ -262,7 +262,7 @@ pub fn analyze_incremental(
             },
         }
     } else if let Some(state) = registry.for_path(path) {
-        program(state, text, source, previous)
+        program(state, text, source, previous, registry.value_evaluator)
     } else if !header.diagnostics.is_empty() {
         // A broken header selects nothing, but is still reported.
         empty(text)
@@ -343,6 +343,7 @@ fn program(
     text: &str,
     source: &str,
     previous: Option<&Analysis>,
+    value_evaluator: Option<crate::ValueEvaluator>,
 ) -> Analysis {
     let lines = LineIndex::new(text);
     let Some(loaded) = state.current.clone() else {
@@ -398,7 +399,9 @@ fn program(
         return empty(text);
     }
     if let Ok(snapshot) = snapshot {
-        if let Ok(mut analysis) = projection::analyze(loaded.clone(), text, &snapshot, limits) {
+        if let Ok(mut analysis) =
+            projection::analyze(loaded.clone(), text, &snapshot, limits, value_evaluator)
+        {
             analysis.timings.parse_ns = parse_ns;
             analysis.snapshot = Some(snapshot);
             return analysis;
@@ -420,6 +423,7 @@ fn program(
         &parsed.tree,
         &parsed.diagnostics,
         checked,
+        value_evaluator,
     )
 }
 
@@ -429,6 +433,7 @@ fn program_analysis(
     tree: &SyntaxTree<'_>,
     syntax_diagnostics: &[Diagnostic],
     checked: RecoveredAnalysis<'_>,
+    value_evaluator: Option<crate::ValueEvaluator>,
 ) -> Analysis {
     let language = loaded.language.language();
     let lines = LineIndex::new(text);
@@ -451,12 +456,18 @@ fn program_analysis(
     // Syntax-only languages report recovery diagnostics; typed ones also check.
     checked.diagnostics.iter().for_each(&mut add);
     let declarations = declared_names(&loaded, tree);
-    let values = checked
+    let (values, runtime_diagnostics) = checked
         .program
         .as_ref()
         .filter(|_| problems.iter().all(|p| p.severity != 1))
-        .map(|program| crate::values::compute(program, &loaded))
+        .map(|program| crate::values::compute(program, &loaded, text, value_evaluator))
         .unwrap_or_default();
+    problems.extend(runtime_diagnostics.into_iter().map(|diagnostic| Problem {
+        span: diagnostic.span,
+        severity: 1,
+        message: diagnostic.message,
+        code: diagnostic.code.map(String::from),
+    }));
     let index = match &checked.program {
         Some(program) => SymbolIndex::typed(&declarations, program),
         None => SymbolIndex::by_name(&declarations, &loaded.prepared, tree, language),

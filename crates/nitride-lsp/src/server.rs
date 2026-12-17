@@ -73,14 +73,22 @@ pub fn run(
     input: impl BufRead + Send + 'static,
     output: impl Write,
     options: ServeOptions,
+    value_evaluator: Option<crate::ValueEvaluator>,
 ) -> io::Result<()> {
-    run_with_analyzer(input, output, options, Box::new(background::Job::analyze))
+    run_with_analyzer(
+        input,
+        output,
+        options,
+        value_evaluator,
+        Box::new(background::Job::analyze),
+    )
 }
 
 fn run_with_analyzer(
     input: impl BufRead + Send + 'static,
     output: impl Write,
     options: ServeOptions,
+    value_evaluator: Option<crate::ValueEvaluator>,
     analyze: background::Analyzer,
 ) -> io::Result<()> {
     let (sender, receiver) = mpsc::channel();
@@ -100,6 +108,7 @@ fn run_with_analyzer(
         let _ = input_sender.send(Incoming::End);
     });
     let mut server = Server::new(output, &options);
+    server.registry.value_evaluator = value_evaluator;
     if !options.debounce.is_zero() {
         server.jobs.worker = Some(background::Worker::spawn(
             move |done| {
@@ -276,7 +285,9 @@ impl<W: Write> Server<W> {
                 None => builtins.version(&option.to_string()),
             };
             self.notice = version.as_ref().err().cloned();
+            let value_evaluator = self.registry.value_evaluator;
             self.registry = Registry::new(*self.registry.natives(), self.builtins, version.ok());
+            self.registry.value_evaluator = value_evaluator;
         }
         self.project_create = params["capabilities"]["workspace"]["workspaceEdit"]["documentChanges"]
             == true
@@ -665,10 +676,17 @@ impl<W: Write> Server<W> {
                 let hints: Vec<Value> = analysis
                     .values
                     .iter()
-                    .filter(|(at, _)| start <= *at && *at <= end)
-                    .map(|(at, label)| {
-                        let (line, character) = analysis.lines.position(*at);
-                        json!({"position":{"line":line,"character":character},"label":label,"paddingLeft":true})
+                    .filter(|hint| start <= hint.offset && hint.offset <= end)
+                    .map(|hint| {
+                        let (line, character) = analysis.lines.position(hint.offset);
+                        let position = json!({"line":line,"character":character});
+                        let mut value =
+                            json!({"position":position,"label":hint.label,"paddingLeft":true});
+                        if let Some(text) = &hint.insert {
+                            value["textEdits"] =
+                                json!([{"range":{"start":position,"end":position},"newText":text}]);
+                        }
+                        value
                     })
                     .collect();
                 Ok(Value::Array(hints))
@@ -1322,6 +1340,27 @@ mod scheduling_tests {
         assert!(server.timing.reload.is_none());
         server.notification("initialized", json!({})).unwrap();
         assert!(server.timing.reload.is_some());
+    }
+
+    #[test]
+    fn selecting_a_builtin_language_version_preserves_the_value_evaluator() {
+        static BUILTINS: crate::Builtins = crate::Builtins {
+            languages: &[],
+            files: &[],
+            versioned: None,
+            outline: &[],
+        };
+        let mut server = Server::new(
+            Vec::new(),
+            &ServeOptions {
+                builtins: Some(&BUILTINS),
+                ..Default::default()
+            },
+        );
+        server.registry.value_evaluator = Some(|_, _| None);
+        server.initialize(&json!({"initializationOptions": {"languageVersion": "unknown"}}));
+        assert!(server.notice.is_some());
+        assert!(server.registry.value_evaluator.is_some());
     }
 }
 

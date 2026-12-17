@@ -68,6 +68,42 @@ fn hover(root: &Path, path: &Path, text: &str, line: u32, character: u32) -> Val
 }
 
 #[test]
+fn hover_documented_syntax_in_program() {
+    let dir = scratch("hover-documented-syntax");
+    let grammar = dir.join("Documented.ngr");
+    std::fs::write(
+        &grammar,
+        r#"syntax module Documented {
+  /// The document.
+  syntax Root = Item;
+  /// A line item.
+  /// Its value follows the tag.
+  syntax Item = "ITEM" Value;
+  token Value = "*" ['0'..'9']+;
+}"#,
+    )
+    .unwrap();
+    manifest(
+        &dir,
+        "nitride.nproj",
+        "Documented",
+        ".item",
+        &[grammar],
+        "Documented.Root",
+        None,
+    );
+    let result = hover(&dir, &dir.join("sample.item"), "ITEM*12", 0, 5);
+    assert_eq!(
+        result["contents"]["value"],
+        "A line item.\nIts value follows the tag."
+    );
+    assert_eq!(
+        result["range"],
+        json!({"start":{"line":0,"character":0},"end":{"line":0,"character":7}})
+    );
+}
+
+#[test]
 fn hover_declaration_type() {
     let dir = calls("hover-declaration");
     let result = hover(&dir, &dir.join("x.calls"), "let a=1;\nsum(a,a);", 0, 4);
