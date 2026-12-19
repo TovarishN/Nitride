@@ -84,6 +84,13 @@ fn package(description: &Description, options: &Options) -> Value {
     let existing = description.languages.iter();
     let activation: Vec<_> = existing
         .filter_map(|l| l.existing.vscode.as_ref())
+        .chain(
+            description
+                .server
+                .attach_to
+                .iter()
+                .filter_map(|l| l.vscode.as_ref()),
+        )
         .map(|name| format!("onLanguage:{name}"))
         .collect();
     let mut properties = Map::new();
@@ -145,6 +152,13 @@ fn client(description: &Description) -> Value {
         .languages
         .iter()
         .map(|l| l.existing.vscode.as_ref().unwrap_or(&l.id))
+        .chain(
+            description
+                .server
+                .attach_to
+                .iter()
+                .filter_map(|l| l.vscode.as_ref()),
+        )
         .collect();
     json!({
         "id": description.id,

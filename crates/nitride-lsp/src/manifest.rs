@@ -78,18 +78,14 @@ fn projects(
     if nitride_prepare::project_outline(&source)
         .is_ok_and(|items| items.first().is_some_and(|i| i.kind == "language"))
     {
-        let parsed = nitride_prepare::read_language_in(&source, &exists, natives)
-            .map(|language| (vec![entry(language)], vec![]))
-            .map_err(|errors| {
-                errors
-                    .into_iter()
-                    .map(|e| ManifestError {
-                        span: e.span.map(|v| v as u32),
-                        message: e.message,
-                    })
-                    .collect()
-            });
-        return vec![(workspace.to_owned(), parsed)];
+        return match nitride_prepare::read_language_with(&source, read, &exists, natives) {
+            Ok(language) => vec![(workspace.to_owned(), Ok((vec![entry(language)], vec![])))],
+            Err(errors) => {
+                let mut found = vec![(workspace.to_owned(), Err(vec![]))];
+                add_project_errors(&mut found, errors);
+                found
+            }
+        };
     }
     let resolved = nitride_prepare::read_workspace_in(&source, read, &exists, natives);
     if resolved.damaged {
@@ -104,7 +100,15 @@ fn projects(
     for language in resolved.languages {
         found.push((language.path.clone(), Ok((vec![entry(language)], vec![]))));
     }
-    for error in resolved.errors {
+    add_project_errors(&mut found, resolved.errors);
+    found
+}
+
+fn add_project_errors(
+    found: &mut Vec<(PathBuf, Parsed)>,
+    errors: Vec<nitride_prepare::PrepareError>,
+) {
+    for error in errors {
         let path = PathBuf::from(&error.path);
         let problem = ManifestError {
             span: error.span.map(|v| v as u32),
@@ -117,7 +121,6 @@ fn projects(
             None => found.push((path, Err(vec![problem]))),
         }
     }
-    found
 }
 
 /// The language file beside `grammar` that lists it, for a grammar no workspace
@@ -135,15 +138,17 @@ pub fn language_beside(
         .collect();
     files.sort();
     let exists = |path: &Path| open(path).is_some() || path.exists();
+    let read = |path: &Path| open(path).or_else(|| std::fs::read_to_string(path).ok());
     let mut found = files
         .into_iter()
         .filter_map(|path| {
-            let text = open(&path).or_else(|| std::fs::read_to_string(&path).ok())?;
+            let text = read(&path)?;
             let source = Source {
                 path: path.display().to_string(),
                 text,
             };
-            let language = nitride_prepare::read_language_in(&source, &exists, natives).ok()?;
+            let language =
+                nitride_prepare::read_language_with(&source, &read, &exists, natives).ok()?;
             language
                 .grammars
                 .iter()

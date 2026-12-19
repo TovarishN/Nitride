@@ -20,12 +20,13 @@ pub use libraries::{
     LibraryReference, ResolvedLibrary, apply_libraries, library_metadata, library_sources,
     resolve_libraries,
 };
+pub mod projection;
 #[rustfmt::skip]
 mod project_seed;
 pub use nitride_stdlib as stdlib;
 pub use nproj::{
     NitrogenSection, ProjectLanguage, ProjectReference, ProjectWorkspace, read_language,
-    read_language_in, read_workspace, read_workspace_in, snapshot,
+    read_language_in, read_language_with, read_workspace, read_workspace_in, snapshot,
 };
 pub use project::{
     DiskProjectReader, PreparedProject, ProjectReader, apply_trivia, prepare_project,

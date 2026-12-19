@@ -281,9 +281,8 @@ fn host_location(kind: &str, name: &str) -> Option<Value> {
         "end": {"line": line, "character": end}}}))
 }
 
-/// Catalog declarations reached from a program: one location, several for an
-/// overload's candidates, or links from the name at `origin`.
-pub fn catalog_links(
+/// A definition location, several candidates, or links from the name at `origin`.
+pub fn definition_locations(
     analysis: &Analysis,
     origin: [u32; 2],
     locations: Vec<Value>,

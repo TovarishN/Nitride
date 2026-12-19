@@ -68,9 +68,21 @@ fn prepare_nproj(
         path: path.display().to_string(),
         text: read(&path, reader)?,
     };
-    let language = crate::read_language_in(&project, &|p: &Path| reader.exists(p), natives)
-        .map_err(|errors| errors.into_iter().next().expect("an error"))?;
+    let language = crate::read_language_with(
+        &project,
+        &|p| reader.read(p).ok(),
+        &|p| reader.exists(p),
+        natives,
+    )
+    .map_err(|errors| errors.into_iter().next().expect("an error"))?;
     let mut inputs = vec![path.clone()];
+    for base in &language.base_projects {
+        inputs.push(
+            reader
+                .canonical(base)
+                .map_err(|e| error(base, e.to_string()))?,
+        );
+    }
     let libraries = crate::resolve_libraries(&project, &language.libraries)
         .map_err(|errors| errors.into_iter().next().expect("an error"))?;
     let mut sources = crate::library_sources(&libraries);

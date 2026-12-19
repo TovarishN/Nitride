@@ -20,6 +20,33 @@ pub fn parse_project_in(
     observe(sources, |text| syntax_observe(loaded.language(), text))
 }
 
+/// Strict syntax projection for a host compiler, using the saved grammar.
+pub fn project_tokens_in(
+    project: &Path,
+    sources: &[String],
+    reader: &dyn ProjectReader,
+    natives: &Natives,
+) -> Result<Vec<Value>, String> {
+    let prepared =
+        nitride_prepare::prepare_project_in(project, reader, natives).map_err(|e| e.to_string())?;
+    if !nitride_prepare::projection::has_rewrites(&prepared.data) {
+        return observe(sources, |_| json!({"ok":true,"nodes":[]}));
+    }
+    let loaded = LoadedLanguage::load_in(&prepared.data.to_string(), natives)?;
+    let language = loaded.language();
+    observe(sources, |text| {
+        match parse(language, text, Limits::default()) {
+            Ok(tree) => {
+                match nitride_prepare::projection::source_edits(&prepared.data, language, &tree) {
+                    Ok(nodes) => json!({"ok":true,"nodes":nodes}),
+                    Err(error) => json!({"ok":false,"error":error,"span":[0,text.len()]}),
+                }
+            }
+            Err(error) => json!({"ok":false,"error":error.category,"span":error.span}),
+        }
+    })
+}
+
 /// [`parse_project_in`], recovering from errors.
 pub fn recover_project_in(
     project: &Path,
