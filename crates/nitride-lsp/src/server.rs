@@ -289,6 +289,9 @@ impl<W: Write> Server<W> {
             self.registry = Registry::new(*self.registry.natives(), self.builtins, version.ok());
             self.registry.value_evaluator = value_evaluator;
         }
+        self.registry.workspace_manifest = params["initializationOptions"]["workspaceManifestUri"]
+            .as_str()
+            .and_then(uri::to_path);
         self.project_create = params["capabilities"]["workspace"]["workspaceEdit"]["documentChanges"]
             == true
             && params["capabilities"]["workspace"]["workspaceEdit"]["resourceOperations"]

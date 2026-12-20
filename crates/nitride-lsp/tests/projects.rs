@@ -330,6 +330,63 @@ fn syntax_projection_preserves_quote_holes_with_unsaved_rewrites() {
 }
 
 #[test]
+fn editor_uses_the_manifest_selected_at_initialization() {
+    let dir = scratch("explicit-workspace");
+    let child = dir.join("child");
+    std::fs::create_dir(&child).unwrap();
+    let code = child.join("example.test");
+    let chosen = dir.join("Chosen.nproj");
+    let grammar = dir.join("Chosen.ngr");
+    let source = r#"syntax module Chosen { token X = "x" => "original"; syntax Start = X; }"#;
+    for (name, contents) in [
+        (
+            "nitride.nproj",
+            "language Default { extensions .test; grammar Default.ngr; start Default.Start; }",
+        ),
+        (
+            "Default.ngr",
+            r#"syntax module Default { token X = "x" => "default"; syntax Start = X; }"#,
+        ),
+        (
+            "Chosen.nproj",
+            "language Chosen { extensions .test; grammar Chosen.ngr; start Chosen.Start; }",
+        ),
+        ("Chosen.ngr", source),
+    ] {
+        std::fs::write(dir.join(name), contents).unwrap();
+    }
+    let project = |id| {
+        request(
+            id,
+            "nitride/syntaxTokens",
+            json!({
+                "textDocument":{"uri":uri(&code)}, "text":"x"
+            }),
+        )
+    };
+    let mut init = initialize(1, &child);
+    init["params"]["initializationOptions"] = json!({"workspaceManifestUri":uri(&chosen)});
+    let messages = [
+        init,
+        notification("initialized", json!({})),
+        open(&code, "x"),
+        project(5),
+        open(&grammar, source),
+        change(&grammar, 2, &source.replace("original", "unsaved")),
+        project(6),
+        request(9999, "shutdown", Value::Null),
+        notification("exit", Value::Null),
+    ];
+    let interaction = Session::raw(messages.iter().flat_map(frame).collect());
+    for (id, replacement) in [(5, "original"), (6, "unsaved")] {
+        assert_eq!(
+            response(&interaction, id)["result"]["nodes"],
+            json!([{"span":[0,1],"rule":"Chosen.X","replacement":replacement}])
+        );
+    }
+}
+
+#[test]
 fn definition_on_start_goes_to_rule() {
     let (dir, file) = dates("nproj-start");
     let found = definition(&dir, &file, DATES, "Dates.Program");
