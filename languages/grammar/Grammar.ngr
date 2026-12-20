@@ -77,7 +77,8 @@ syntax module NitrideGrammar
   // Grammar functions, evaluated when the grammar is prepared (spec: grammar functions).
   syntax Function = "syntax"? "function" Name:Identifier "(" Parameters:(Parameter; ",")* ")" ":" Result:QualifiedName "=" Lets:Let* Body:Expression ";";
   syntax Let = "let" Name:Identifier "=" Value:Value ";";
-  syntax TokenRule = "token" Name:Identifier "=" Body:Expression Except:ExceptList? ";";
+  syntax TokenRule = "token" Name:Identifier "=" Body:Expression Except:ExceptList? Expansion:TokenExpansion? ";";
+  syntax TokenExpansion = "=>" Text:String;
   syntax ExceptList = "except" Words:String+;
   syntax SyntaxRule = "syntax" Name:Identifier "=" Body:Expression Clauses:Clause* End:End;
   syntax End = Terminator / Checks / Semantics;

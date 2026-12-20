@@ -66,7 +66,16 @@ fn manifest(description: &Description) -> String {
     // The editor's own language for these files keeps them while its
     // extension is on, so the server runs there too.
     let existing = languages.iter().filter_map(|l| l.existing.zed.as_deref());
-    let names = languages.iter().map(|l| l.name.as_str()).chain(existing);
+    let attachments = description.server.attach_to.iter();
+    let names = languages
+        .iter()
+        .map(|l| l.name.as_str())
+        .chain(existing)
+        .chain(
+            attachments
+                .clone()
+                .filter_map(|language| language.zed.as_deref()),
+        );
     write!(
         text,
         "\n[language_servers.{id}]\nname = {}\nlanguages = {}\n\n[language_servers.{id}.language_ids]\n",
@@ -79,6 +88,11 @@ fn manifest(description: &Description) -> String {
         let names = [Some(&language.name), language.existing.zed.as_ref()];
         for name in names.into_iter().flatten() {
             writeln!(text, "{} = {identifier}", toml(name)).unwrap();
+        }
+    }
+    for language in attachments {
+        if let (Some(name), Some(identifier)) = (&language.zed, &language.vscode) {
+            writeln!(text, "{} = {}", toml(name), toml(identifier)).unwrap();
         }
     }
     if let Some(grammar) = &description.zed.grammar {

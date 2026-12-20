@@ -76,6 +76,34 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 #[test]
+fn attaches_without_registering_the_companion_language() {
+    let root = folder("attach");
+    let mut description = engine();
+    description["server"]["attachTo"] = json!([{"vscode":"ngr", "zed":"Nitride Grammar"}]);
+    generate(&root, &description, &[]).unwrap();
+    let out = root.join("out");
+    let package: Value = serde_json::from_str(&read(out.join("vscode/package.json"))).unwrap();
+    assert_eq!(
+        package["contributes"]["languages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        package["activationEvents"],
+        json!(["onLanguage:enginelike", "onLanguage:ngr"])
+    );
+    let client: Value =
+        serde_json::from_str(&read(out.join("vscode/src/description.json"))).unwrap();
+    assert_eq!(client["languages"], json!(["enginelike", "ngr"]));
+    let manifest = read(out.join("zed/extension.toml"));
+    assert!(manifest.contains("languages = [\"Engine\", \"Engine Like\", \"Nitride Grammar\"]"));
+    assert!(manifest.contains("\"Nitride Grammar\" = \"ngr\""));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn writes_both_extensions() {
     let root = folder("both");
     let out = root.join("out");

@@ -24,6 +24,56 @@ fn fixture(path: &std::path::Path) {
     .unwrap();
 }
 #[test]
+fn composition_prepares_relative_inputs_and_detects_cycles() {
+    let root = directory();
+    let base = root.join("Base");
+    let overlay = root.join("Overlay");
+    std::fs::create_dir(&base).unwrap();
+    std::fs::create_dir(&overlay).unwrap();
+    let base_project = base.join("Base.nproj");
+    let overlay_project = overlay.join("Overlay.nproj");
+    std::fs::write(
+        &base_project,
+        "language Base { extensions .base; trivia json; grammar Base.ngr; start Base.Start; }",
+    )
+    .unwrap();
+    std::fs::write(
+        base.join("Base.ngr"),
+        "syntax module Base { extensible syntax Start { | Original = \"old\" } }",
+    )
+    .unwrap();
+    std::fs::write(
+        &overlay_project,
+        "language Overlay extends ../Base/Base.nproj { extensions .overlay; grammar Overlay.ngr; }",
+    )
+    .unwrap();
+    std::fs::write(
+        overlay.join("Overlay.ngr"),
+        "syntax module Overlay { extend syntax Base.Start { | Added = \"new\" } }",
+    )
+    .unwrap();
+
+    let prepared = prepare_project(&overlay_project).unwrap();
+    let language = nitride_codegen::LoadedLanguage::load(&prepared.data.to_string()).unwrap();
+    assert_eq!(language.language().trivia, nitride_core::TriviaPolicy::Json);
+    for text in ["old", "new"] {
+        nitride_core::parse(language.language(), text, nitride_core::Limits::default()).unwrap();
+    }
+    assert_eq!(prepared.inputs[1], base_project.canonicalize().unwrap());
+    assert!(write_prepared(&prepared, &base_project).is_err());
+
+    std::fs::write(
+        &base_project,
+        "language Base extends ../Overlay/Overlay.nproj { }",
+    )
+    .unwrap();
+    let error = prepare_project(&overlay_project).unwrap_err();
+    assert!(error.message.contains("cyclic"), "{error}");
+    assert!(error.path.ends_with("Base.nproj"), "{error}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn project_is_relocatable_and_output_is_validated_before_replacement() {
     let a = directory();
     let b = directory();

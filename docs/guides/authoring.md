@@ -28,6 +28,25 @@ last. If a write fails, cleanup removes only files whose bytes still match this
 invocation's writes; changed or uncertain partial paths are reported and kept.
 There is no `--force` or overwrite mode.
 
+## Compose a language project
+
+Use `extends` to load a base language manifest and add grammar modules.
+
+```ngr
+language Extended extends ../Base/Base.nproj {
+  extensions .extended;
+  grammar Extended.ngr;
+}
+```
+
+The CLI and language server resolve the same composition in memory. Paths in
+each manifest resolve relative to that manifest. Grammar, catalog, binding and
+library declarations from the base come first. The derived project inherits the
+start rule and trivia policy unless it declares its own. Its name, file suffixes
+and optional `nitrogen` block are local to that project. A base can itself extend
+another language. A workspace root may declare a composed language directly or
+include a folder containing one.
+
 ## Bundled lexical library
 
 Projects explicitly pin the offline library:

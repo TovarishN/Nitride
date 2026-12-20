@@ -56,6 +56,9 @@ pub struct Server {
     pub program: String,
     #[serde(default)]
     pub arguments: Vec<String>,
+    /// Also receive buffers for languages registered by another extension.
+    #[serde(default)]
+    pub attach_to: Vec<Existing>,
 }
 
 #[derive(Debug, Deserialize)]

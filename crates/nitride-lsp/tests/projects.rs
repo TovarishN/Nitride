@@ -82,6 +82,254 @@ fn definition_on_include_opens_language_file() {
 }
 
 #[test]
+fn composition_uses_an_open_base_and_navigates_to_the_manifest() {
+    let dir = scratch("nproj-composition");
+    let base = dir.join("Base.nproj");
+    let derived = dir.join("nitride.nproj");
+    let text = "language Derived extends Base.nproj { extensions .derived; grammar Derived.ngr; }";
+    std::fs::write(&derived, text).unwrap();
+    std::fs::write(
+        &base,
+        "language Base { grammar Missing.ngr; start Base.Start; }",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Base.ngr"),
+        "syntax module Base { extensible syntax Start { | Original = \"old\" } }",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Derived.ngr"),
+        "syntax module Derived { extend syntax Base.Start { | Added = \"new\" } }",
+    )
+    .unwrap();
+    let path = dir.join("example.derived");
+    let messages = Session::run(
+        &dir,
+        vec![
+            open(
+                &base,
+                "language Base { extensions .base; grammar Base.ngr; start Base.Start; }",
+            ),
+            open(&path, "new"),
+            open(&derived, text),
+            request(
+                5,
+                "textDocument/definition",
+                json!({"textDocument":{"uri":uri(&derived)}, "position":{"line":0, "character":26}}),
+            ),
+        ],
+    );
+    assert_eq!(diagnostics(&messages, &path), json!([]));
+    assert_eq!(response(&messages, 5)["result"]["uri"], uri(&base));
+}
+
+#[test]
+fn manifest_assists_with_the_base_project_clause() {
+    let dir = scratch("nproj-composition-assist");
+    let file = dir.join("nitride.nproj");
+    std::fs::write(dir.join("Base.nproj"), "language Base { }").unwrap();
+    let text = "language Derived extends Base.nproj { extensions .derived; }";
+    let result = ask(
+        &dir,
+        &file,
+        text,
+        "textDocument/hover",
+        json!({"position":{"line":0,"character":18}}),
+    );
+    assert!(
+        result["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("Base.nproj"),
+        "{result}"
+    );
+    let target = definition(&dir, &file, text, "extends");
+    assert_eq!(target["uri"], uri(&dir.join("Base.nproj")), "{target}");
+    let text = "language Derived ext";
+    let result = ask(
+        &dir,
+        &file,
+        text,
+        "textDocument/completion",
+        json!({"position":{"line":0,"character":text.len()}}),
+    );
+    assert_eq!(result[0]["label"], "extends", "{result}");
+    let text = "language Derived extends Ba";
+    let result = ask(
+        &dir,
+        &file,
+        text,
+        "textDocument/completion",
+        json!({"position":{"line":0,"character":text.len()}}),
+    );
+    assert_eq!(result[0]["textEdit"]["newText"], "Base.nproj", "{result}");
+}
+
+#[test]
+fn composed_language_completes_and_documents_its_keyword() {
+    let dir = scratch("nproj-composed-keyword");
+    std::fs::write(
+        dir.join("nitride.nproj"),
+        "language Derived extends Base.nproj { extensions .derived; grammar Derived.ngr; }",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Base.nproj"),
+        "language Base { grammar Base.ngr; start Base.Start; }",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Base.ngr"),
+        "syntax module Base { extensible syntax Start { | Original = \"old\" } }",
+    )
+    .unwrap();
+    std::fs::write(dir.join("Derived.ngr"), "syntax module Derived {\n/// A documented keyword.\ntoken Keyword = \"unless\";\nextend syntax Base.Start { | Added = Keyword }\n}").unwrap();
+    let path = dir.join("example.derived");
+    let result = ask(
+        &dir,
+        &path,
+        "unless",
+        "textDocument/hover",
+        json!({"position":{"line":0,"character":2}}),
+    );
+    assert_eq!(
+        result["contents"]["value"], "A documented keyword.",
+        "{result}"
+    );
+    let target = definition(&dir, &path, "unless", "unless");
+    assert_eq!(target["uri"], uri(&dir.join("Derived.ngr")), "{target}");
+    assert_eq!(
+        target["range"]["start"],
+        json!({"line":2,"character":6}),
+        "{target}"
+    );
+    let result = ask(
+        &dir,
+        &path,
+        "unl",
+        "textDocument/completion",
+        json!({"position":{"line":0,"character":3}}),
+    );
+    assert_eq!(result[0]["label"], "unless", "{result}");
+}
+
+#[test]
+fn syntax_token_projection_follows_unsaved_grammar_and_close() {
+    let dir = scratch("live-projection");
+    let grammar = dir.join("Test.ngr");
+    let code = dir.join("example.test");
+    let original =
+        "syntax module Test { token Keyword = \"old\" => \"before\"; syntax Start = Keyword; }";
+    std::fs::write(&grammar, original).unwrap();
+    std::fs::write(
+        dir.join("nitride.nproj"),
+        "language Test { extensions .test; grammar Test.ngr; start Test.Start; }",
+    )
+    .unwrap();
+    let tokens = |id, text| {
+        request(
+            id,
+            "nitride/syntaxTokens",
+            json!({
+                "textDocument":{"uri":uri(&code)}, "text":text,
+            }),
+        )
+    };
+    let messages = Session::run(
+        &dir,
+        vec![
+            open(&code, "old"),
+            tokens(5, "old"),
+            open(&grammar, original),
+            change(&grammar, 2, &original.replace("\"old\"", "\"changed\"")),
+            tokens(6, "old"),
+            tokens(7, "changed"),
+            change(&grammar, 3, &original.replace("\"before\"", "\"after\"")),
+            tokens(9, "old"),
+            change(&grammar, 4, &original.replace(" => \"before\"", "")),
+            tokens(10, "old"),
+            notification(
+                "textDocument/didClose",
+                json!({"textDocument":{"uri":uri(&grammar)}}),
+            ),
+            tokens(8, "old"),
+        ],
+    );
+    let nodes = |id| response(&messages, id)["result"]["nodes"].clone();
+    let expanded = |length, replacement| json!([{"span":[0,length],"rule":"Test.Keyword","replacement":replacement}]);
+    assert_eq!(nodes(5), expanded(3, "before"));
+    assert_eq!(nodes(6), json!([]));
+    assert_eq!(nodes(7), expanded(7, "before"));
+    assert_eq!(nodes(9), expanded(3, "after"));
+    assert_eq!(nodes(10), json!([]));
+    assert_eq!(nodes(8), expanded(3, "before"));
+}
+
+#[test]
+fn syntax_projection_preserves_quote_holes_with_unsaved_rewrites() {
+    let dir = scratch("live-quote");
+    let grammar = dir.join("Test.ngr");
+    let code = dir.join("example.test");
+    let original = r#"syntax module Test {
+        extensible syntax Expr {
+            | Value = "x" / "y"
+            | Plus = Left:Expr "+" Right:Expr precedence 10
+            | Minus = Left:Expr "-" Right:Expr precedence 10
+            | Pair = "pair" "(" First:Expr "," Second:Expr ")"
+                rewrites <[ $Second + $First + $Second ]>
+        }
+    }"#;
+    let source = "pair(x,y)";
+    std::fs::write(&grammar, original).unwrap();
+    std::fs::write(
+        dir.join("nitride.nproj"),
+        "language Test { extensions .test; grammar Test.ngr; start Test.Expr; }",
+    )
+    .unwrap();
+
+    let project = |id| {
+        request(
+            id,
+            "nitride/syntaxTokens",
+            json!({
+                "textDocument":{"uri":uri(&code)}, "text":source,
+            }),
+        )
+    };
+    let messages = Session::run(
+        &dir,
+        vec![
+            open(&code, source),
+            project(5),
+            open(&grammar, original),
+            change(
+                &grammar,
+                2,
+                &original.replace(" + $First + ", " - $First - "),
+            ),
+            project(6),
+            notification(
+                "textDocument/didClose",
+                json!({"textDocument":{"uri":uri(&grammar)}}),
+            ),
+            project(7),
+        ],
+    );
+    let parts = |operator| {
+        json!([
+            {"span":[7,8]}, {"text":operator}, {"span":[5,6]}, {"text":operator}, {"span":[7,8]},
+        ])
+    };
+    for (id, operator) in [(5, " + "), (6, " - "), (7, " + ")] {
+        assert_eq!(
+            response(&messages, id)["result"]["nodes"],
+            json!([{"span":[0,9],"rule":"Test.Pair","parts":parts(operator)}]),
+        );
+    }
+}
+
+#[test]
 fn definition_on_start_goes_to_rule() {
     let (dir, file) = dates("nproj-start");
     let found = definition(&dir, &file, DATES, "Dates.Program");
