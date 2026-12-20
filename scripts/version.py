@@ -28,6 +28,11 @@ def check(tag=None):
     package = json.loads((ROOT / 'editors/vscode/package.json').read_text())
     lock = json.loads((ROOT / 'editors/vscode/package-lock.json').read_text())
     versions = [package['version'], lock['version'], lock['packages']['']['version']]
+    zed = ROOT / 'editors/zed'
+    versions += [tomllib.loads((zed / 'extension.toml').read_text())['version'],
+                 tomllib.loads((zed / 'Cargo.toml').read_text())['package']['version']]
+    zed_packages = tomllib.loads((zed / 'Cargo.lock').read_text())['package']
+    versions += [next(p['version'] for p in zed_packages if p['name'] == 'nitride-zed')]
     names = package_names()
     locked = tomllib.loads((ROOT / 'Cargo.lock').read_text())
     local = {p['name']: p['version'] for p in locked['package']
@@ -68,6 +73,14 @@ def set_version(new):
         if name == 'package-lock.json':
             data['packages']['']['version'] = new
         updates[path] = json.dumps(data, indent=2) + '\n'
+    zed = ROOT / 'editors/zed'
+    for name in ['extension.toml', 'Cargo.toml']:
+        path = zed / name
+        updates[path] = re.sub(r'(?m)^version = "[^"]+"$', f'version = "{new}"',
+                               path.read_text(), count=1)
+    path = zed / 'Cargo.lock'
+    updates[path] = re.sub(r'(?m)(^name = "nitride-zed"\nversion = )"[^"]+"',
+                           rf'\g<1>"{new}"', path.read_text(), count=1)
     for path, contents in updates.items():
         path.write_text(contents)
     check()

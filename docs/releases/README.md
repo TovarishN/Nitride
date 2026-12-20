@@ -1,7 +1,7 @@
 # Native releases
 
 Cargo's `[workspace.package].version` is the source of truth. Every crate,
-the VS Code extension and both lockfiles share stable SemVer
+the VS Code and Zed extensions and their lockfiles share stable SemVer
 `MAJOR.MINOR.PATCH`. Until 1.0, minor releases may break compatibility;
 patch releases contain compatible fixes. Version changes are explicit.
 
@@ -33,7 +33,8 @@ that passed verification and avoids repeating PGO training just to add a tag.
 
 Each release includes three platform-specific VSIXs, three CLI archives
 (`.zip` on Windows, `.tar.gz` elsewhere), per-platform optimization metadata,
-per-platform SHA-256 manifests and a combined `SHA256SUMS.txt`. The workflow
+per-platform SHA-256 manifests, an installable Zed extension archive and a
+combined `SHA256SUMS.txt`. The workflow
 checks the entire artifact set before creating a draft release, uploads all
 assets and then publishes it. Existing published releases are never overwritten.
 Failed uploads leave a draft for a rerun. Marketplace publication is separate;

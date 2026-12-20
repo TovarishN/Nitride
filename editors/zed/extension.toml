@@ -1,6 +1,6 @@
 id = "nitride"
 name = "Nitride"
-version = "0.1.0"
+version = "0.5.0"
 schema_version = 1
 authors = ["Nitride contributors"]
 description = "Nitride grammars, catalogs, bindings, projects and tests"
@@ -21,5 +21,5 @@ languages = ["Nitride Grammar", "Nitride Catalog", "Nitride Binding", "Nitride P
 # Git snapshot. Pin rev to a published commit containing this parser on release.
 [grammars.nitride]
 repository = "https://github.com/TovarishN/Nitride"
-rev = "main"
+rev = "817f5161d3ad0ede0d6023dde557d29868a3cefa"
 path = "editors/zed/tree-sitter-nitride"
