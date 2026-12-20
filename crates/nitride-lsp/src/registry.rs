@@ -63,6 +63,7 @@ pub struct ManifestState {
 #[derive(Clone)]
 pub struct Registry {
     natives: Natives,
+    pub(crate) workspace_manifest: Option<PathBuf>,
     /// Shared by copies, so a language one of them prepares serves all.
     builtins: Option<Arc<builtin::Set>>,
     pub(crate) value_evaluator: Option<crate::ValueEvaluator>,
@@ -97,6 +98,7 @@ impl Registry {
             builtins: builtins.map(|b| Arc::new(builtin::Set::new(b, natives, version))),
             value_evaluator: None,
             languages: vec![],
+            workspace_manifest: None,
             manifests: vec![],
             included: HashMap::new(),
             input_references: HashMap::new(),
@@ -152,12 +154,16 @@ impl Registry {
         self.manifests.clear();
         let mut jobs = Vec::new();
         let mut included = HashMap::new();
-        for folder in folders {
-            let manifests = manifest::read(folder, open, &self.natives);
+        let manifests: Vec<_> = match &self.workspace_manifest {
+            Some(path) => vec![manifest::read_explicit(path, open, &self.natives)],
+            None => folders
+                .iter()
+                .map(|folder| manifest::read(folder, open, &self.natives))
+                .collect(),
+        };
+        for manifests in manifests {
             if let Some((workspace, parsed)) = manifests.first()
-                && workspace
-                    .file_name()
-                    .is_some_and(|n| n == manifest::NAMES[0])
+                && workspace.extension().is_some_and(|ext| ext == "nproj")
             {
                 let files = match parsed {
                     // An unreadable workspace keeps the languages it included.
