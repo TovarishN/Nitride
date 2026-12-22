@@ -1,0 +1,3569 @@
+{
+  "runs": [
+    {
+      "started_at": "2026-12-22T23:36:53.303712+00:00",
+      "profile": "generated Engine",
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+      "cpu": "Apple M4 Pro",
+      "target": "aarch64-apple-darwin",
+      "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: aarch64-apple-darwin\nrelease: 1.100.0\nLLVM version: 23.1.5",
+      "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+      "sources": {
+        "scripts/benchmark_recovery_speed.py": "a0982b64e9087abd0d768acf30b85e7b90ce2af144d675e821a4ea019f8d79dd",
+        "scripts/workloads.py": "e1fbbceb7d37084bb61312ec5f1df19032e2f1e14809918420eb2fa609417a27"
+      },
+      "variants": {
+        "baseline": {
+          "revision": "3e05c3f6123c31a998af9f801d2f148ec4cda0e0",
+          "tree": "52e6aae703067f3cc155543d0a04c9152460bb10",
+          "command": [
+            "cargo",
+            "+1.100.0",
+            "build",
+            "--locked",
+            "--release",
+            "--no-default-features",
+            "--target",
+            "aarch64-apple-darwin",
+            "--target-dir",
+            "/Users/dmitrikamenetski/work/Nitride/target/recovery-audit/run-ids4fsy8/baseline/target",
+            "--manifest-path",
+            "/var/folders/vx/sr5h142j4b51c8_zc2g53syr0000gn/T/nitride-recovery-source-ct0q1quq/scripts/compiler-audit/Cargo.toml",
+            "--offline"
+          ],
+          "file": "target/recovery-audit/run-ids4fsy8/baseline/target/aarch64-apple-darwin/release/nitride-compiler-audit",
+          "build_log": "target/recovery-audit/run-ids4fsy8/baseline/build.log",
+          "sha256": "0d144946d798ca5eca7c0f5e5531b395c07785c45ad03ed8d2d3d7b50896cc07",
+          "bytes": 1448720,
+          "core_fingerprint_file": "target/recovery-audit/run-ids4fsy8/baseline/target/aarch64-apple-darwin/release/build/nitride-core/324368773cfd3587/fingerprint/lib-nitride_core.json",
+          "core_rustflags": [],
+          "core_features": []
+        }
+      },
+      "rounds": 7,
+      "sizes": [
+        "64k",
+        "256k",
+        "1m"
+      ],
+      "patterns": [
+        "valid",
+        "one",
+        "junk",
+        "dense"
+      ],
+      "method": "Portable release with full LTO, no PGO or optional scanners. One checked fresh process warmup per case/variant, followed by fresh process samples with alternating variant order. The snapshot timer excludes I/O, export, fingerprinting and process launch.",
+      "cases": [
+        {
+          "id": "64k-valid",
+          "mode": "strict",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/64k-valid.engine",
+          "bytes": 65819,
+          "sha256": "f51da9e1631f2c4725a1c6c3493bdb24f3a0be419e6fe2272cd896b43ffcb1e6",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 0,
+              "elapsed_ns": 4811250,
+              "fallbacks": 0,
+              "fingerprint": "a89dea93ed60712f",
+              "native_lexical_calls": 13337,
+              "native_syntax_calls": 21925,
+              "nodes": 23058,
+              "source_bytes": 65819,
+              "work": 800097
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4329834,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4321167,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4310584,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4316292,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4398667,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4412500,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4266125,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 65819,
+            "fingerprint": "a89dea93ed60712f",
+            "nodes": 23058,
+            "diagnostics": 0,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 4321167
+          },
+          "work_range": {
+            "baseline": [
+              800097,
+              800097
+            ]
+          }
+        },
+        {
+          "id": "64k-one",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/64k-one.engine",
+          "bytes": 65818,
+          "sha256": "2dbf10125c669f144cbd592a54dd6bebe7c334c0ad2f5370841caa8d3306f955",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 1,
+              "elapsed_ns": 7525542,
+              "fallbacks": 0,
+              "fingerprint": "d80ff16f1f13c8cb",
+              "native_lexical_calls": 6602,
+              "native_syntax_calls": 11018,
+              "nodes": 23058,
+              "source_bytes": 65818,
+              "work": 433241
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7470583,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7406167,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7643584,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7497917,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7602042,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7647833,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7561125,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 65818,
+            "fingerprint": "d80ff16f1f13c8cb",
+            "nodes": 23058,
+            "diagnostics": 1,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 7561125
+          },
+          "work_range": {
+            "baseline": [
+              433241,
+              433241
+            ]
+          }
+        },
+        {
+          "id": "64k-junk",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/64k-junk.engine",
+          "bytes": 65947,
+          "sha256": "d0857c40ad26d35a600671b579a8a521925c0e59f91396789d0773fff3030b7b",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 25,
+              "elapsed_ns": 7693875,
+              "fallbacks": 0,
+              "fingerprint": "48c4889689fb2abe",
+              "native_lexical_calls": 6601,
+              "native_syntax_calls": 11009,
+              "nodes": 23006,
+              "source_bytes": 65947,
+              "work": 435036
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7743083,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7475459,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7698750,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7473666,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7541583,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7764666,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7644875,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 65947,
+            "fingerprint": "48c4889689fb2abe",
+            "nodes": 23006,
+            "diagnostics": 25,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 7644875
+          },
+          "work_range": {
+            "baseline": [
+              435036,
+              435036
+            ]
+          }
+        },
+        {
+          "id": "64k-dense",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/64k-dense.engine",
+          "bytes": 65593,
+          "sha256": "586e0079702d5476a060b2488161daa82fb1b9031ddfcc4bcb34aa88281e0b96",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 226,
+              "elapsed_ns": 29231292,
+              "fallbacks": 0,
+              "fingerprint": "bf488cdb84a7c638",
+              "native_lexical_calls": 13778,
+              "native_syntax_calls": 51965,
+              "nodes": 23058,
+              "source_bytes": 65593,
+              "work": 729298
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 40865875,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 29988125,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 31411000,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 30502125,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 29976958,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 30200708,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 29234625,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 65593,
+            "fingerprint": "bf488cdb84a7c638",
+            "nodes": 23058,
+            "diagnostics": 226,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 30200708
+          },
+          "work_range": {
+            "baseline": [
+              729298,
+              729298
+            ]
+          }
+        },
+        {
+          "id": "256k-valid",
+          "mode": "strict",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/256k-valid.engine",
+          "bytes": 262289,
+          "sha256": "aa74807d6fb3043bce616b5a60f89d1d7d3bc4eb6a6b81e642c5b64595315670",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 0,
+              "elapsed_ns": 15691292,
+              "fallbacks": 0,
+              "fingerprint": "a6419dcafcbaa445",
+              "native_lexical_calls": 52631,
+              "native_syntax_calls": 86527,
+              "nodes": 90990,
+              "source_bytes": 262289,
+              "work": 3167727
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15638917,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15685375,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15247042,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15317625,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 16069084,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15627916,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15574375,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 262289,
+            "fingerprint": "a6419dcafcbaa445",
+            "nodes": 90990,
+            "diagnostics": 0,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 15627916
+          },
+          "work_range": {
+            "baseline": [
+              3167727,
+              3167727
+            ]
+          }
+        },
+        {
+          "id": "256k-one",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/256k-one.engine",
+          "bytes": 262288,
+          "sha256": "5725135377be9f4d422d7b47e6282e7ae6d58c014b0adec544d45c1834725107",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 1,
+              "elapsed_ns": 26724750,
+              "fallbacks": 0,
+              "fingerprint": "36030df5c46f82b6",
+              "native_lexical_calls": 26249,
+              "native_syntax_calls": 43319,
+              "nodes": 90990,
+              "source_bytes": 262288,
+              "work": 1899653
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 26257167,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 26380709,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 26419917,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 26585834,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 26171417,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 25974416,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 26422542,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 262288,
+            "fingerprint": "36030df5c46f82b6",
+            "nodes": 90990,
+            "diagnostics": 1,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 26380709
+          },
+          "work_range": {
+            "baseline": [
+              1899653,
+              1899653
+            ]
+          }
+        },
+        {
+          "id": "256k-junk",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/256k-junk.engine",
+          "bytes": 262417,
+          "sha256": "f12d6cf656b505c48d83971a62ebe7cc6cae417bb55e406befd141dbef2757cd",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 97,
+              "elapsed_ns": 26530708,
+              "fallbacks": 0,
+              "fingerprint": "68b614c49f8f7bc6",
+              "native_lexical_calls": 26248,
+              "native_syntax_calls": 43334,
+              "nodes": 90890,
+              "source_bytes": 262417,
+              "work": 1907128
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26124292,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26258125,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26651042,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 25832334,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26051750,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26146167,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 25942000,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 262417,
+            "fingerprint": "68b614c49f8f7bc6",
+            "nodes": 90890,
+            "diagnostics": 97,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 26124292
+          },
+          "work_range": {
+            "baseline": [
+              1907128,
+              1907128
+            ]
+          }
+        },
+        {
+          "id": "256k-dense",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/256k-dense.engine",
+          "bytes": 261397,
+          "sha256": "d4873757449a38d2ed25af4f670ef492ac1f2a35f5e12751c7830223e16eeb63",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 892,
+              "elapsed_ns": 119417084,
+              "fallbacks": 0,
+              "fingerprint": "5401f6cbb5e7e5b4",
+              "native_lexical_calls": 54404,
+              "native_syntax_calls": 231833,
+              "nodes": 90990,
+              "source_bytes": 261397,
+              "work": 3102877
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 114354708,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 115536000,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 115008625,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 116219583,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 118930750,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 116338250,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 115958541,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 261397,
+            "fingerprint": "5401f6cbb5e7e5b4",
+            "nodes": 90990,
+            "diagnostics": 892,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 115958541
+          },
+          "work_range": {
+            "baseline": [
+              3102877,
+              3102877
+            ]
+          }
+        },
+        {
+          "id": "1m-valid",
+          "mode": "strict",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/1m-valid.engine",
+          "bytes": 1048619,
+          "sha256": "53e65218994c84c0b226b256be8c048135d0cdcca4de654af74b974be5be1dd6",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 0,
+              "elapsed_ns": 60028916,
+              "fallbacks": 0,
+              "fingerprint": "0d683a8f4a968c05",
+              "native_lexical_calls": 205913,
+              "native_syntax_calls": 338533,
+              "nodes": 355986,
+              "source_bytes": 1048619,
+              "work": 12483297
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 60789333,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 59451917,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 59714291,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 58963167,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 59735458,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 59225375,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 59421084,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 1048619,
+            "fingerprint": "0d683a8f4a968c05",
+            "nodes": 355986,
+            "diagnostics": 0,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 59451917
+          },
+          "work_range": {
+            "baseline": [
+              12483297,
+              12483297
+            ]
+          }
+        },
+        {
+          "id": "1m-one",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/1m-one.engine",
+          "bytes": 1048618,
+          "sha256": "895fe730833ae82c51d7ca7dc03dbfd22fce35d0fd99102e1ee061d294e35f72",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 1,
+              "elapsed_ns": 98806709,
+              "fallbacks": 0,
+              "fingerprint": "70b09355f166ee58",
+              "native_lexical_calls": 102103,
+              "native_syntax_calls": 167960,
+              "nodes": 355986,
+              "source_bytes": 1048618,
+              "work": 8202875
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 98489708,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 98673292,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 99705209,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 99352875,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 99640042,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 99785750,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 99416041,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 1048618,
+            "fingerprint": "70b09355f166ee58",
+            "nodes": 355986,
+            "diagnostics": 1,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 99416041
+          },
+          "work_range": {
+            "baseline": [
+              8202875,
+              8202875
+            ]
+          }
+        },
+        {
+          "id": "1m-junk",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/1m-junk.engine",
+          "bytes": 1048747,
+          "sha256": "c98715709043bd75a361221fd6e9be13cb5b7309182d61ca035e3f102a7dbca6",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 3,
+              "elapsed_ns": 100035458,
+              "fallbacks": 0,
+              "fingerprint": "6dad1b2e0b0b5e72",
+              "native_lexical_calls": 102063,
+              "native_syntax_calls": 167945,
+              "nodes": 355980,
+              "source_bytes": 1048747,
+              "work": 8207993
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 101183666,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 100922917,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 100811667,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 99825833,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 99281958,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 100072500,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 100199458,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 1048747,
+            "fingerprint": "6dad1b2e0b0b5e72",
+            "nodes": 355980,
+            "diagnostics": 3,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 100199458
+          },
+          "work_range": {
+            "baseline": [
+              8207993,
+              8207993
+            ]
+          }
+        },
+        {
+          "id": "1m-dense",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-ids4fsy8/inputs/1m-dense.engine",
+          "bytes": 1045129,
+          "sha256": "dde1d8c7cc8cc5470a4f4bc3ad40f7914f14d55bd8680e7a7e3c05000793d514",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 3490,
+              "elapsed_ns": 455406708,
+              "fallbacks": 0,
+              "fingerprint": "0e8d4d66bd2f1a32",
+              "native_lexical_calls": 212888,
+              "native_syntax_calls": 1094369,
+              "nodes": 355986,
+              "source_bytes": 1045129,
+              "work": 13053281
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 456344334,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 459647125,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 486420166,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 495174750,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 486883625,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 462503209,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 464559208,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212887,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 1045129,
+            "fingerprint": "0e8d4d66bd2f1a32",
+            "nodes": 355986,
+            "diagnostics": 3490,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 464559208
+          },
+          "work_range": {
+            "baseline": [
+              13053281,
+              13053281
+            ]
+          }
+        }
+      ],
+      "complete": true,
+      "mismatch_count": 0,
+      "finished_at": "2026-12-22T23:37:04.227014+00:00"
+    },
+    {
+      "started_at": "2026-12-22T23:37:18.567486+00:00",
+      "profile": "generated Engine",
+      "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+      "cpu": "Apple M4 Pro",
+      "target": "aarch64-apple-darwin",
+      "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: aarch64-apple-darwin\nrelease: 1.100.0\nLLVM version: 23.1.5",
+      "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+      "sources": {
+        "scripts/benchmark_recovery_speed.py": "a0982b64e9087abd0d768acf30b85e7b90ce2af144d675e821a4ea019f8d79dd",
+        "scripts/workloads.py": "e1fbbceb7d37084bb61312ec5f1df19032e2f1e14809918420eb2fa609417a27"
+      },
+      "variants": {
+        "baseline": {
+          "revision": "3e05c3f6123c31a998af9f801d2f148ec4cda0e0",
+          "tree": "52e6aae703067f3cc155543d0a04c9152460bb10",
+          "command": [
+            "cargo",
+            "+1.100.0",
+            "build",
+            "--locked",
+            "--release",
+            "--no-default-features",
+            "--target",
+            "aarch64-apple-darwin",
+            "--target-dir",
+            "/Users/dmitrikamenetski/work/Nitride/target/recovery-audit/run-5a9ccn18/baseline/target",
+            "--manifest-path",
+            "/var/folders/vx/sr5h142j4b51c8_zc2g53syr0000gn/T/nitride-recovery-source-w67jx31t/scripts/compiler-audit/Cargo.toml",
+            "--offline"
+          ],
+          "file": "target/recovery-audit/run-5a9ccn18/baseline/target/aarch64-apple-darwin/release/nitride-compiler-audit",
+          "build_log": "target/recovery-audit/run-5a9ccn18/baseline/build.log",
+          "sha256": "e4c90dfcf4840fb17b3d1adbfeea43f6363fe1be37da24b1b46e6149ba5209d8",
+          "bytes": 1448752,
+          "core_fingerprint_file": "target/recovery-audit/run-5a9ccn18/baseline/target/aarch64-apple-darwin/release/build/nitride-core/90f1b22791be7808/fingerprint/lib-nitride_core.json",
+          "core_rustflags": [],
+          "core_features": []
+        }
+      },
+      "rounds": 7,
+      "sizes": [
+        "64k",
+        "256k",
+        "1m"
+      ],
+      "patterns": [
+        "valid",
+        "one",
+        "junk",
+        "dense"
+      ],
+      "method": "Portable release with full LTO, no PGO or optional scanners. One checked fresh process warmup per case/variant, followed by fresh process samples with alternating variant order. The snapshot timer excludes I/O, export, fingerprinting and process launch.",
+      "cases": [
+        {
+          "id": "64k-valid",
+          "mode": "strict",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/64k-valid.engine",
+          "bytes": 65819,
+          "sha256": "f51da9e1631f2c4725a1c6c3493bdb24f3a0be419e6fe2272cd896b43ffcb1e6",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 0,
+              "elapsed_ns": 4720708,
+              "fallbacks": 0,
+              "fingerprint": "a89dea93ed60712f",
+              "native_lexical_calls": 13337,
+              "native_syntax_calls": 21925,
+              "nodes": 23058,
+              "source_bytes": 65819,
+              "work": 800097
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4339167,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4281458,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4287625,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4304292,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4335833,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4355750,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 4242459,
+                "fallbacks": 0,
+                "fingerprint": "a89dea93ed60712f",
+                "native_lexical_calls": 13337,
+                "native_syntax_calls": 21925,
+                "nodes": 23058,
+                "source_bytes": 65819,
+                "work": 800097
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 65819,
+            "fingerprint": "a89dea93ed60712f",
+            "nodes": 23058,
+            "diagnostics": 0,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 4304292
+          },
+          "work_range": {
+            "baseline": [
+              800097,
+              800097
+            ]
+          }
+        },
+        {
+          "id": "64k-one",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/64k-one.engine",
+          "bytes": 65818,
+          "sha256": "2dbf10125c669f144cbd592a54dd6bebe7c334c0ad2f5370841caa8d3306f955",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 1,
+              "elapsed_ns": 7572875,
+              "fallbacks": 0,
+              "fingerprint": "d80ff16f1f13c8cb",
+              "native_lexical_calls": 6602,
+              "native_syntax_calls": 11018,
+              "nodes": 23058,
+              "source_bytes": 65818,
+              "work": 433241
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7462708,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7487792,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7441292,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7545000,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7600500,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7553625,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 7481625,
+                "fallbacks": 0,
+                "fingerprint": "d80ff16f1f13c8cb",
+                "native_lexical_calls": 6602,
+                "native_syntax_calls": 11018,
+                "nodes": 23058,
+                "source_bytes": 65818,
+                "work": 433241
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 65818,
+            "fingerprint": "d80ff16f1f13c8cb",
+            "nodes": 23058,
+            "diagnostics": 1,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 7487792
+          },
+          "work_range": {
+            "baseline": [
+              433241,
+              433241
+            ]
+          }
+        },
+        {
+          "id": "64k-junk",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/64k-junk.engine",
+          "bytes": 65947,
+          "sha256": "d0857c40ad26d35a600671b579a8a521925c0e59f91396789d0773fff3030b7b",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 25,
+              "elapsed_ns": 7575625,
+              "fallbacks": 0,
+              "fingerprint": "48c4889689fb2abe",
+              "native_lexical_calls": 6601,
+              "native_syntax_calls": 11009,
+              "nodes": 23006,
+              "source_bytes": 65947,
+              "work": 435036
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7682417,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7749209,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7951042,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7791541,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7563667,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7513125,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              },
+              {
+                "diagnostics": 25,
+                "elapsed_ns": 7715500,
+                "fallbacks": 0,
+                "fingerprint": "48c4889689fb2abe",
+                "native_lexical_calls": 6601,
+                "native_syntax_calls": 11009,
+                "nodes": 23006,
+                "source_bytes": 65947,
+                "work": 435036
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 65947,
+            "fingerprint": "48c4889689fb2abe",
+            "nodes": 23006,
+            "diagnostics": 25,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 7715500
+          },
+          "work_range": {
+            "baseline": [
+              435036,
+              435036
+            ]
+          }
+        },
+        {
+          "id": "64k-dense",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/64k-dense.engine",
+          "bytes": 65593,
+          "sha256": "586e0079702d5476a060b2488161daa82fb1b9031ddfcc4bcb34aa88281e0b96",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 226,
+              "elapsed_ns": 29252417,
+              "fallbacks": 0,
+              "fingerprint": "bf488cdb84a7c638",
+              "native_lexical_calls": 13778,
+              "native_syntax_calls": 51965,
+              "nodes": 23058,
+              "source_bytes": 65593,
+              "work": 729298
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 30114750,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 29395458,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 30309791,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 29353917,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 29498916,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 30590209,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              },
+              {
+                "diagnostics": 226,
+                "elapsed_ns": 29839959,
+                "fallbacks": 0,
+                "fingerprint": "bf488cdb84a7c638",
+                "native_lexical_calls": 13778,
+                "native_syntax_calls": 51965,
+                "nodes": 23058,
+                "source_bytes": 65593,
+                "work": 729298
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 65593,
+            "fingerprint": "bf488cdb84a7c638",
+            "nodes": 23058,
+            "diagnostics": 226,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 29839959
+          },
+          "work_range": {
+            "baseline": [
+              729298,
+              729298
+            ]
+          }
+        },
+        {
+          "id": "256k-valid",
+          "mode": "strict",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/256k-valid.engine",
+          "bytes": 262289,
+          "sha256": "aa74807d6fb3043bce616b5a60f89d1d7d3bc4eb6a6b81e642c5b64595315670",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 0,
+              "elapsed_ns": 15974292,
+              "fallbacks": 0,
+              "fingerprint": "a6419dcafcbaa445",
+              "native_lexical_calls": 52631,
+              "native_syntax_calls": 86527,
+              "nodes": 90990,
+              "source_bytes": 262289,
+              "work": 3167727
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15937625,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 16032625,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15881000,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15540958,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15523583,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 15753875,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 16133042,
+                "fallbacks": 0,
+                "fingerprint": "a6419dcafcbaa445",
+                "native_lexical_calls": 52631,
+                "native_syntax_calls": 86527,
+                "nodes": 90990,
+                "source_bytes": 262289,
+                "work": 3167727
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 262289,
+            "fingerprint": "a6419dcafcbaa445",
+            "nodes": 90990,
+            "diagnostics": 0,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 15881000
+          },
+          "work_range": {
+            "baseline": [
+              3167727,
+              3167727
+            ]
+          }
+        },
+        {
+          "id": "256k-one",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/256k-one.engine",
+          "bytes": 262288,
+          "sha256": "5725135377be9f4d422d7b47e6282e7ae6d58c014b0adec544d45c1834725107",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 1,
+              "elapsed_ns": 27012500,
+              "fallbacks": 0,
+              "fingerprint": "36030df5c46f82b6",
+              "native_lexical_calls": 26249,
+              "native_syntax_calls": 43319,
+              "nodes": 90990,
+              "source_bytes": 262288,
+              "work": 1899653
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 26901833,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 26984333,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 27058083,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 26969417,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 27281584,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 26800125,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 27147292,
+                "fallbacks": 0,
+                "fingerprint": "36030df5c46f82b6",
+                "native_lexical_calls": 26249,
+                "native_syntax_calls": 43319,
+                "nodes": 90990,
+                "source_bytes": 262288,
+                "work": 1899653
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 262288,
+            "fingerprint": "36030df5c46f82b6",
+            "nodes": 90990,
+            "diagnostics": 1,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 26984333
+          },
+          "work_range": {
+            "baseline": [
+              1899653,
+              1899653
+            ]
+          }
+        },
+        {
+          "id": "256k-junk",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/256k-junk.engine",
+          "bytes": 262417,
+          "sha256": "f12d6cf656b505c48d83971a62ebe7cc6cae417bb55e406befd141dbef2757cd",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 97,
+              "elapsed_ns": 26500417,
+              "fallbacks": 0,
+              "fingerprint": "68b614c49f8f7bc6",
+              "native_lexical_calls": 26248,
+              "native_syntax_calls": 43334,
+              "nodes": 90890,
+              "source_bytes": 262417,
+              "work": 1907128
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26361333,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26444500,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26377000,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26446750,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26577833,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26256709,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              },
+              {
+                "diagnostics": 97,
+                "elapsed_ns": 26467042,
+                "fallbacks": 0,
+                "fingerprint": "68b614c49f8f7bc6",
+                "native_lexical_calls": 26248,
+                "native_syntax_calls": 43334,
+                "nodes": 90890,
+                "source_bytes": 262417,
+                "work": 1907128
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 262417,
+            "fingerprint": "68b614c49f8f7bc6",
+            "nodes": 90890,
+            "diagnostics": 97,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 26444500
+          },
+          "work_range": {
+            "baseline": [
+              1907128,
+              1907128
+            ]
+          }
+        },
+        {
+          "id": "256k-dense",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/256k-dense.engine",
+          "bytes": 261397,
+          "sha256": "d4873757449a38d2ed25af4f670ef492ac1f2a35f5e12751c7830223e16eeb63",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 892,
+              "elapsed_ns": 116051584,
+              "fallbacks": 0,
+              "fingerprint": "5401f6cbb5e7e5b4",
+              "native_lexical_calls": 54404,
+              "native_syntax_calls": 231833,
+              "nodes": 90990,
+              "source_bytes": 261397,
+              "work": 3102877
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 116734875,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 115896209,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 116232584,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 115373458,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 116090750,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 117575666,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              },
+              {
+                "diagnostics": 892,
+                "elapsed_ns": 116568958,
+                "fallbacks": 0,
+                "fingerprint": "5401f6cbb5e7e5b4",
+                "native_lexical_calls": 54404,
+                "native_syntax_calls": 231833,
+                "nodes": 90990,
+                "source_bytes": 261397,
+                "work": 3102877
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 261397,
+            "fingerprint": "5401f6cbb5e7e5b4",
+            "nodes": 90990,
+            "diagnostics": 892,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 116232584
+          },
+          "work_range": {
+            "baseline": [
+              3102877,
+              3102877
+            ]
+          }
+        },
+        {
+          "id": "1m-valid",
+          "mode": "strict",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/1m-valid.engine",
+          "bytes": 1048619,
+          "sha256": "53e65218994c84c0b226b256be8c048135d0cdcca4de654af74b974be5be1dd6",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 0,
+              "elapsed_ns": 60576750,
+              "fallbacks": 0,
+              "fingerprint": "0d683a8f4a968c05",
+              "native_lexical_calls": 205913,
+              "native_syntax_calls": 338533,
+              "nodes": 355986,
+              "source_bytes": 1048619,
+              "work": 12483297
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 60491625,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 60791875,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 60231667,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 59915834,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 60267250,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 60396333,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              },
+              {
+                "diagnostics": 0,
+                "elapsed_ns": 60358500,
+                "fallbacks": 0,
+                "fingerprint": "0d683a8f4a968c05",
+                "native_lexical_calls": 205913,
+                "native_syntax_calls": 338533,
+                "nodes": 355986,
+                "source_bytes": 1048619,
+                "work": 12483297
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 1048619,
+            "fingerprint": "0d683a8f4a968c05",
+            "nodes": 355986,
+            "diagnostics": 0,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 60358500
+          },
+          "work_range": {
+            "baseline": [
+              12483297,
+              12483297
+            ]
+          }
+        },
+        {
+          "id": "1m-one",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/1m-one.engine",
+          "bytes": 1048618,
+          "sha256": "895fe730833ae82c51d7ca7dc03dbfd22fce35d0fd99102e1ee061d294e35f72",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 1,
+              "elapsed_ns": 101106291,
+              "fallbacks": 0,
+              "fingerprint": "70b09355f166ee58",
+              "native_lexical_calls": 102103,
+              "native_syntax_calls": 167960,
+              "nodes": 355986,
+              "source_bytes": 1048618,
+              "work": 8202875
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 100601834,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 101550458,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 101050875,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 100979291,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 101007459,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 100217458,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              },
+              {
+                "diagnostics": 1,
+                "elapsed_ns": 100915333,
+                "fallbacks": 0,
+                "fingerprint": "70b09355f166ee58",
+                "native_lexical_calls": 102103,
+                "native_syntax_calls": 167960,
+                "nodes": 355986,
+                "source_bytes": 1048618,
+                "work": 8202875
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 1048618,
+            "fingerprint": "70b09355f166ee58",
+            "nodes": 355986,
+            "diagnostics": 1,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 100979291
+          },
+          "work_range": {
+            "baseline": [
+              8202875,
+              8202875
+            ]
+          }
+        },
+        {
+          "id": "1m-junk",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/1m-junk.engine",
+          "bytes": 1048747,
+          "sha256": "c98715709043bd75a361221fd6e9be13cb5b7309182d61ca035e3f102a7dbca6",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 3,
+              "elapsed_ns": 102299750,
+              "fallbacks": 0,
+              "fingerprint": "6dad1b2e0b0b5e72",
+              "native_lexical_calls": 102063,
+              "native_syntax_calls": 167945,
+              "nodes": 355980,
+              "source_bytes": 1048747,
+              "work": 8207993
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 101400792,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 102373500,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 101696459,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 101355250,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 102408125,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 100985958,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              },
+              {
+                "diagnostics": 3,
+                "elapsed_ns": 100965834,
+                "fallbacks": 0,
+                "fingerprint": "6dad1b2e0b0b5e72",
+                "native_lexical_calls": 102063,
+                "native_syntax_calls": 167945,
+                "nodes": 355980,
+                "source_bytes": 1048747,
+                "work": 8207993
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 1048747,
+            "fingerprint": "6dad1b2e0b0b5e72",
+            "nodes": 355980,
+            "diagnostics": 3,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 101400792
+          },
+          "work_range": {
+            "baseline": [
+              8207993,
+              8207993
+            ]
+          }
+        },
+        {
+          "id": "1m-dense",
+          "mode": "recover",
+          "file": "target/recovery-audit/run-5a9ccn18/inputs/1m-dense.engine",
+          "bytes": 1045129,
+          "sha256": "dde1d8c7cc8cc5470a4f4bc3ad40f7914f14d55bd8680e7a7e3c05000793d514",
+          "warmups": {
+            "baseline": {
+              "diagnostics": 3490,
+              "elapsed_ns": 461805791,
+              "fallbacks": 0,
+              "fingerprint": "0e8d4d66bd2f1a32",
+              "native_lexical_calls": 212887,
+              "native_syntax_calls": 1094369,
+              "nodes": 355986,
+              "source_bytes": 1045129,
+              "work": 13053281
+            }
+          },
+          "samples": {
+            "baseline": [
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 465351875,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 469044250,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 464489459,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212887,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 470798083,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 467541041,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 465634625,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212888,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              },
+              {
+                "diagnostics": 3490,
+                "elapsed_ns": 465680834,
+                "fallbacks": 0,
+                "fingerprint": "0e8d4d66bd2f1a32",
+                "native_lexical_calls": 212887,
+                "native_syntax_calls": 1094369,
+                "nodes": 355986,
+                "source_bytes": 1045129,
+                "work": 13053281
+              }
+            ]
+          },
+          "mismatches": [],
+          "signature": {
+            "source_bytes": 1045129,
+            "fingerprint": "0e8d4d66bd2f1a32",
+            "nodes": 355986,
+            "diagnostics": 3490,
+            "fallbacks": 0
+          },
+          "median_ns": {
+            "baseline": 465680834
+          },
+          "work_range": {
+            "baseline": [
+              13053281,
+              13053281
+            ]
+          }
+        }
+      ],
+      "complete": true,
+      "mismatch_count": 0,
+      "finished_at": "2026-12-22T23:37:29.440985+00:00"
+    }
+  ],
+  "paired_smoke": {
+    "started_at": "2026-12-22T23:38:03.736535+00:00",
+    "profile": "generated Engine",
+    "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "cpu": "Apple M4 Pro",
+    "target": "aarch64-apple-darwin",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)\nbinary: rustc\ncommit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a\ncommit-date: 2026-11-09\nhost: aarch64-apple-darwin\nrelease: 1.100.0\nLLVM version: 23.1.5",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+    "sources": {
+      "scripts/benchmark_recovery_speed.py": "a0982b64e9087abd0d768acf30b85e7b90ce2af144d675e821a4ea019f8d79dd",
+      "scripts/workloads.py": "e1fbbceb7d37084bb61312ec5f1df19032e2f1e14809918420eb2fa609417a27"
+    },
+    "variants": {
+      "baseline": {
+        "revision": "3e05c3f6123c31a998af9f801d2f148ec4cda0e0",
+        "tree": "52e6aae703067f3cc155543d0a04c9152460bb10",
+        "command": [
+          "cargo",
+          "+1.100.0",
+          "build",
+          "--locked",
+          "--release",
+          "--no-default-features",
+          "--target",
+          "aarch64-apple-darwin",
+          "--target-dir",
+          "/Users/dmitrikamenetski/work/Nitride/target/recovery-audit/run-cgq3ewah/baseline/target",
+          "--manifest-path",
+          "/var/folders/vx/sr5h142j4b51c8_zc2g53syr0000gn/T/nitride-recovery-source-97trgrk4/scripts/compiler-audit/Cargo.toml",
+          "--offline"
+        ],
+        "file": "target/recovery-audit/run-cgq3ewah/baseline/target/aarch64-apple-darwin/release/nitride-compiler-audit",
+        "build_log": "target/recovery-audit/run-cgq3ewah/baseline/build.log",
+        "sha256": "8d122e7f1aae285ddcde27d2d4b11ffdafffbb9cd1f8f0f1d3bca7a58a07a52d",
+        "bytes": 1448560,
+        "core_fingerprint_file": "target/recovery-audit/run-cgq3ewah/baseline/target/aarch64-apple-darwin/release/build/nitride-core/010e76fbdd0cff41/fingerprint/lib-nitride_core.json",
+        "core_rustflags": [],
+        "core_features": []
+      },
+      "candidate": {
+        "revision": "3e05c3f6123c31a998af9f801d2f148ec4cda0e0",
+        "tree": "52e6aae703067f3cc155543d0a04c9152460bb10",
+        "command": [
+          "cargo",
+          "+1.100.0",
+          "build",
+          "--locked",
+          "--release",
+          "--no-default-features",
+          "--target",
+          "aarch64-apple-darwin",
+          "--target-dir",
+          "/Users/dmitrikamenetski/work/Nitride/target/recovery-audit/run-cgq3ewah/candidate/target",
+          "--manifest-path",
+          "/var/folders/vx/sr5h142j4b51c8_zc2g53syr0000gn/T/nitride-recovery-source-4td2109l/scripts/compiler-audit/Cargo.toml",
+          "--offline"
+        ],
+        "file": "target/recovery-audit/run-cgq3ewah/candidate/target/aarch64-apple-darwin/release/nitride-compiler-audit",
+        "build_log": "target/recovery-audit/run-cgq3ewah/candidate/build.log",
+        "sha256": "04947d31b9660cea61ca89f76f11cbaa44f3df6d78557f66999c88b64398d23f",
+        "bytes": 1448720,
+        "core_fingerprint_file": "target/recovery-audit/run-cgq3ewah/candidate/target/aarch64-apple-darwin/release/build/nitride-core/c09f27c242ff96b1/fingerprint/lib-nitride_core.json",
+        "core_rustflags": [],
+        "core_features": []
+      }
+    },
+    "rounds": 3,
+    "sizes": [
+      "64k"
+    ],
+    "patterns": [
+      "valid",
+      "one",
+      "junk",
+      "dense"
+    ],
+    "method": "Portable release with full LTO, no PGO or optional scanners. One checked fresh process warmup per case/variant, followed by fresh process samples with alternating variant order. The snapshot timer excludes I/O, export, fingerprinting and process launch.",
+    "cases": [
+      {
+        "id": "64k-valid",
+        "mode": "strict",
+        "file": "target/recovery-audit/run-cgq3ewah/inputs/64k-valid.engine",
+        "bytes": 65819,
+        "sha256": "f51da9e1631f2c4725a1c6c3493bdb24f3a0be419e6fe2272cd896b43ffcb1e6",
+        "warmups": {
+          "baseline": {
+            "diagnostics": 0,
+            "elapsed_ns": 4841958,
+            "fallbacks": 0,
+            "fingerprint": "a89dea93ed60712f",
+            "native_lexical_calls": 13337,
+            "native_syntax_calls": 21925,
+            "nodes": 23058,
+            "source_bytes": 65819,
+            "work": 800097
+          },
+          "candidate": {
+            "diagnostics": 0,
+            "elapsed_ns": 7586542,
+            "fallbacks": 0,
+            "fingerprint": "a89dea93ed60712f",
+            "native_lexical_calls": 13337,
+            "native_syntax_calls": 21925,
+            "nodes": 23058,
+            "source_bytes": 65819,
+            "work": 800097
+          }
+        },
+        "samples": {
+          "baseline": [
+            {
+              "diagnostics": 0,
+              "elapsed_ns": 4351125,
+              "fallbacks": 0,
+              "fingerprint": "a89dea93ed60712f",
+              "native_lexical_calls": 13337,
+              "native_syntax_calls": 21925,
+              "nodes": 23058,
+              "source_bytes": 65819,
+              "work": 800097
+            },
+            {
+              "diagnostics": 0,
+              "elapsed_ns": 4315000,
+              "fallbacks": 0,
+              "fingerprint": "a89dea93ed60712f",
+              "native_lexical_calls": 13337,
+              "native_syntax_calls": 21925,
+              "nodes": 23058,
+              "source_bytes": 65819,
+              "work": 800097
+            },
+            {
+              "diagnostics": 0,
+              "elapsed_ns": 4408291,
+              "fallbacks": 0,
+              "fingerprint": "a89dea93ed60712f",
+              "native_lexical_calls": 13337,
+              "native_syntax_calls": 21925,
+              "nodes": 23058,
+              "source_bytes": 65819,
+              "work": 800097
+            }
+          ],
+          "candidate": [
+            {
+              "diagnostics": 0,
+              "elapsed_ns": 4520000,
+              "fallbacks": 0,
+              "fingerprint": "a89dea93ed60712f",
+              "native_lexical_calls": 13337,
+              "native_syntax_calls": 21925,
+              "nodes": 23058,
+              "source_bytes": 65819,
+              "work": 800097
+            },
+            {
+              "diagnostics": 0,
+              "elapsed_ns": 4380792,
+              "fallbacks": 0,
+              "fingerprint": "a89dea93ed60712f",
+              "native_lexical_calls": 13337,
+              "native_syntax_calls": 21925,
+              "nodes": 23058,
+              "source_bytes": 65819,
+              "work": 800097
+            },
+            {
+              "diagnostics": 0,
+              "elapsed_ns": 5422834,
+              "fallbacks": 0,
+              "fingerprint": "a89dea93ed60712f",
+              "native_lexical_calls": 13337,
+              "native_syntax_calls": 21925,
+              "nodes": 23058,
+              "source_bytes": 65819,
+              "work": 800097
+            }
+          ]
+        },
+        "mismatches": [],
+        "signature": {
+          "source_bytes": 65819,
+          "fingerprint": "a89dea93ed60712f",
+          "nodes": 23058,
+          "diagnostics": 0,
+          "fallbacks": 0
+        },
+        "median_ns": {
+          "baseline": 4351125,
+          "candidate": 4520000
+        },
+        "work_range": {
+          "baseline": [
+            800097,
+            800097
+          ],
+          "candidate": [
+            800097,
+            800097
+          ]
+        },
+        "work_assessment": {
+          "policy": "exact",
+          "passed": true,
+          "allowed_range": [
+            800097,
+            800097
+          ]
+        }
+      },
+      {
+        "id": "64k-one",
+        "mode": "recover",
+        "file": "target/recovery-audit/run-cgq3ewah/inputs/64k-one.engine",
+        "bytes": 65818,
+        "sha256": "2dbf10125c669f144cbd592a54dd6bebe7c334c0ad2f5370841caa8d3306f955",
+        "warmups": {
+          "baseline": {
+            "diagnostics": 1,
+            "elapsed_ns": 8113458,
+            "fallbacks": 0,
+            "fingerprint": "d80ff16f1f13c8cb",
+            "native_lexical_calls": 6602,
+            "native_syntax_calls": 11018,
+            "nodes": 23058,
+            "source_bytes": 65818,
+            "work": 433241
+          },
+          "candidate": {
+            "diagnostics": 1,
+            "elapsed_ns": 7587459,
+            "fallbacks": 0,
+            "fingerprint": "d80ff16f1f13c8cb",
+            "native_lexical_calls": 6602,
+            "native_syntax_calls": 11018,
+            "nodes": 23058,
+            "source_bytes": 65818,
+            "work": 433241
+          }
+        },
+        "samples": {
+          "baseline": [
+            {
+              "diagnostics": 1,
+              "elapsed_ns": 11762417,
+              "fallbacks": 0,
+              "fingerprint": "d80ff16f1f13c8cb",
+              "native_lexical_calls": 6602,
+              "native_syntax_calls": 11018,
+              "nodes": 23058,
+              "source_bytes": 65818,
+              "work": 433241
+            },
+            {
+              "diagnostics": 1,
+              "elapsed_ns": 8193333,
+              "fallbacks": 0,
+              "fingerprint": "d80ff16f1f13c8cb",
+              "native_lexical_calls": 6602,
+              "native_syntax_calls": 11018,
+              "nodes": 23058,
+              "source_bytes": 65818,
+              "work": 433241
+            },
+            {
+              "diagnostics": 1,
+              "elapsed_ns": 7673584,
+              "fallbacks": 0,
+              "fingerprint": "d80ff16f1f13c8cb",
+              "native_lexical_calls": 6602,
+              "native_syntax_calls": 11018,
+              "nodes": 23058,
+              "source_bytes": 65818,
+              "work": 433241
+            }
+          ],
+          "candidate": [
+            {
+              "diagnostics": 1,
+              "elapsed_ns": 12564458,
+              "fallbacks": 0,
+              "fingerprint": "d80ff16f1f13c8cb",
+              "native_lexical_calls": 6602,
+              "native_syntax_calls": 11018,
+              "nodes": 23058,
+              "source_bytes": 65818,
+              "work": 433241
+            },
+            {
+              "diagnostics": 1,
+              "elapsed_ns": 7730792,
+              "fallbacks": 0,
+              "fingerprint": "d80ff16f1f13c8cb",
+              "native_lexical_calls": 6602,
+              "native_syntax_calls": 11018,
+              "nodes": 23058,
+              "source_bytes": 65818,
+              "work": 433241
+            },
+            {
+              "diagnostics": 1,
+              "elapsed_ns": 7787292,
+              "fallbacks": 0,
+              "fingerprint": "d80ff16f1f13c8cb",
+              "native_lexical_calls": 6602,
+              "native_syntax_calls": 11018,
+              "nodes": 23058,
+              "source_bytes": 65818,
+              "work": 433241
+            }
+          ]
+        },
+        "mismatches": [],
+        "signature": {
+          "source_bytes": 65818,
+          "fingerprint": "d80ff16f1f13c8cb",
+          "nodes": 23058,
+          "diagnostics": 1,
+          "fallbacks": 0
+        },
+        "median_ns": {
+          "baseline": 8193333,
+          "candidate": 7787292
+        },
+        "work_range": {
+          "baseline": [
+            433241,
+            433241
+          ],
+          "candidate": [
+            433241,
+            433241
+          ]
+        },
+        "work_assessment": {
+          "policy": "exact",
+          "passed": true,
+          "allowed_range": [
+            433241,
+            433241
+          ]
+        }
+      },
+      {
+        "id": "64k-junk",
+        "mode": "recover",
+        "file": "target/recovery-audit/run-cgq3ewah/inputs/64k-junk.engine",
+        "bytes": 65947,
+        "sha256": "d0857c40ad26d35a600671b579a8a521925c0e59f91396789d0773fff3030b7b",
+        "warmups": {
+          "baseline": {
+            "diagnostics": 25,
+            "elapsed_ns": 7959667,
+            "fallbacks": 0,
+            "fingerprint": "48c4889689fb2abe",
+            "native_lexical_calls": 6601,
+            "native_syntax_calls": 11009,
+            "nodes": 23006,
+            "source_bytes": 65947,
+            "work": 435036
+          },
+          "candidate": {
+            "diagnostics": 25,
+            "elapsed_ns": 7811791,
+            "fallbacks": 0,
+            "fingerprint": "48c4889689fb2abe",
+            "native_lexical_calls": 6601,
+            "native_syntax_calls": 11009,
+            "nodes": 23006,
+            "source_bytes": 65947,
+            "work": 435036
+          }
+        },
+        "samples": {
+          "baseline": [
+            {
+              "diagnostics": 25,
+              "elapsed_ns": 7800084,
+              "fallbacks": 0,
+              "fingerprint": "48c4889689fb2abe",
+              "native_lexical_calls": 6601,
+              "native_syntax_calls": 11009,
+              "nodes": 23006,
+              "source_bytes": 65947,
+              "work": 435036
+            },
+            {
+              "diagnostics": 25,
+              "elapsed_ns": 7761333,
+              "fallbacks": 0,
+              "fingerprint": "48c4889689fb2abe",
+              "native_lexical_calls": 6601,
+              "native_syntax_calls": 11009,
+              "nodes": 23006,
+              "source_bytes": 65947,
+              "work": 435036
+            },
+            {
+              "diagnostics": 25,
+              "elapsed_ns": 7781209,
+              "fallbacks": 0,
+              "fingerprint": "48c4889689fb2abe",
+              "native_lexical_calls": 6601,
+              "native_syntax_calls": 11009,
+              "nodes": 23006,
+              "source_bytes": 65947,
+              "work": 435036
+            }
+          ],
+          "candidate": [
+            {
+              "diagnostics": 25,
+              "elapsed_ns": 7666417,
+              "fallbacks": 0,
+              "fingerprint": "48c4889689fb2abe",
+              "native_lexical_calls": 6601,
+              "native_syntax_calls": 11009,
+              "nodes": 23006,
+              "source_bytes": 65947,
+              "work": 435036
+            },
+            {
+              "diagnostics": 25,
+              "elapsed_ns": 7973375,
+              "fallbacks": 0,
+              "fingerprint": "48c4889689fb2abe",
+              "native_lexical_calls": 6601,
+              "native_syntax_calls": 11009,
+              "nodes": 23006,
+              "source_bytes": 65947,
+              "work": 435036
+            },
+            {
+              "diagnostics": 25,
+              "elapsed_ns": 7845041,
+              "fallbacks": 0,
+              "fingerprint": "48c4889689fb2abe",
+              "native_lexical_calls": 6601,
+              "native_syntax_calls": 11009,
+              "nodes": 23006,
+              "source_bytes": 65947,
+              "work": 435036
+            }
+          ]
+        },
+        "mismatches": [],
+        "signature": {
+          "source_bytes": 65947,
+          "fingerprint": "48c4889689fb2abe",
+          "nodes": 23006,
+          "diagnostics": 25,
+          "fallbacks": 0
+        },
+        "median_ns": {
+          "baseline": 7781209,
+          "candidate": 7845041
+        },
+        "work_range": {
+          "baseline": [
+            435036,
+            435036
+          ],
+          "candidate": [
+            435036,
+            435036
+          ]
+        },
+        "work_assessment": {
+          "policy": "exact",
+          "passed": true,
+          "allowed_range": [
+            435036,
+            435036
+          ]
+        }
+      },
+      {
+        "id": "64k-dense",
+        "mode": "recover",
+        "file": "target/recovery-audit/run-cgq3ewah/inputs/64k-dense.engine",
+        "bytes": 65593,
+        "sha256": "586e0079702d5476a060b2488161daa82fb1b9031ddfcc4bcb34aa88281e0b96",
+        "warmups": {
+          "baseline": {
+            "diagnostics": 226,
+            "elapsed_ns": 30004542,
+            "fallbacks": 0,
+            "fingerprint": "bf488cdb84a7c638",
+            "native_lexical_calls": 13778,
+            "native_syntax_calls": 51965,
+            "nodes": 23058,
+            "source_bytes": 65593,
+            "work": 729298
+          },
+          "candidate": {
+            "diagnostics": 226,
+            "elapsed_ns": 29760875,
+            "fallbacks": 0,
+            "fingerprint": "bf488cdb84a7c638",
+            "native_lexical_calls": 13778,
+            "native_syntax_calls": 51965,
+            "nodes": 23058,
+            "source_bytes": 65593,
+            "work": 729298
+          }
+        },
+        "samples": {
+          "baseline": [
+            {
+              "diagnostics": 226,
+              "elapsed_ns": 30215833,
+              "fallbacks": 0,
+              "fingerprint": "bf488cdb84a7c638",
+              "native_lexical_calls": 13778,
+              "native_syntax_calls": 51965,
+              "nodes": 23058,
+              "source_bytes": 65593,
+              "work": 729298
+            },
+            {
+              "diagnostics": 226,
+              "elapsed_ns": 29970500,
+              "fallbacks": 0,
+              "fingerprint": "bf488cdb84a7c638",
+              "native_lexical_calls": 13778,
+              "native_syntax_calls": 51965,
+              "nodes": 23058,
+              "source_bytes": 65593,
+              "work": 729298
+            },
+            {
+              "diagnostics": 226,
+              "elapsed_ns": 30125458,
+              "fallbacks": 0,
+              "fingerprint": "bf488cdb84a7c638",
+              "native_lexical_calls": 13778,
+              "native_syntax_calls": 51965,
+              "nodes": 23058,
+              "source_bytes": 65593,
+              "work": 729298
+            }
+          ],
+          "candidate": [
+            {
+              "diagnostics": 226,
+              "elapsed_ns": 30680667,
+              "fallbacks": 0,
+              "fingerprint": "bf488cdb84a7c638",
+              "native_lexical_calls": 13778,
+              "native_syntax_calls": 51965,
+              "nodes": 23058,
+              "source_bytes": 65593,
+              "work": 729298
+            },
+            {
+              "diagnostics": 226,
+              "elapsed_ns": 29761667,
+              "fallbacks": 0,
+              "fingerprint": "bf488cdb84a7c638",
+              "native_lexical_calls": 13778,
+              "native_syntax_calls": 51965,
+              "nodes": 23058,
+              "source_bytes": 65593,
+              "work": 729298
+            },
+            {
+              "diagnostics": 226,
+              "elapsed_ns": 30223125,
+              "fallbacks": 0,
+              "fingerprint": "bf488cdb84a7c638",
+              "native_lexical_calls": 13778,
+              "native_syntax_calls": 51965,
+              "nodes": 23058,
+              "source_bytes": 65593,
+              "work": 729298
+            }
+          ]
+        },
+        "mismatches": [],
+        "signature": {
+          "source_bytes": 65593,
+          "fingerprint": "bf488cdb84a7c638",
+          "nodes": 23058,
+          "diagnostics": 226,
+          "fallbacks": 0
+        },
+        "median_ns": {
+          "baseline": 30125458,
+          "candidate": 30223125
+        },
+        "work_range": {
+          "baseline": [
+            729298,
+            729298
+          ],
+          "candidate": [
+            729298,
+            729298
+          ]
+        },
+        "work_assessment": {
+          "policy": "exact",
+          "passed": true,
+          "allowed_range": [
+            729298,
+            729298
+          ]
+        }
+      }
+    ],
+    "complete": true,
+    "mismatch_count": 0,
+    "finished_at": "2026-12-22T23:38:04.788690+00:00"
+  }
+}
