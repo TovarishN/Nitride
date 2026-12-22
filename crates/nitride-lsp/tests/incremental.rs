@@ -349,3 +349,272 @@ fn background_and_synchronous_protocol_outputs_match() {
         }
     }
 }
+
+fn semantic_workspace(module: &str, profile: &str) -> (Registry, std::path::PathBuf) {
+    let dir = scratch(profile);
+    let inputs = repo().join("languages").join(profile);
+    manifest(
+        &dir,
+        "nitride.nproj",
+        module,
+        &format!(".{profile}"),
+        &[inputs.join(format!("{module}.ngr"))],
+        &format!("{module}.Program"),
+        Some(&inputs.join(format!("{module}.ncatalog"))),
+    );
+    let mut registry = Registry::default();
+    registry.reload(std::slice::from_ref(&dir), &|_| None);
+    (registry, dir.join(format!("sample.{profile}")))
+}
+
+fn declaration(
+    analysis: &analysis::Analysis,
+    name: &str,
+    occurrence: usize,
+) -> nitride_core::DeclarationIdentity {
+    analysis
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .with_semantic_facts(|facts| {
+            let mut found: Vec<_> = facts
+                .unwrap()
+                .declarations()
+                .filter(|decl| {
+                    let [start, end] = decl.name_span.map(|n| n as usize);
+                    &analysis.lines.text()[start..end] == name
+                })
+                .cloned()
+                .collect();
+            found.sort_by_key(|decl| decl.name_span);
+            found[occurrence].clone()
+        })
+}
+
+fn reference(
+    analysis: &analysis::Analysis,
+    context: &str,
+    spelling: &str,
+) -> Option<nitride_core::DeclarationId> {
+    let text = analysis.lines.text();
+    let at = (text.find(context).unwrap() + context.find(spelling).unwrap()) as u32;
+    analysis
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .with_semantic_facts(|facts| {
+            facts
+                .unwrap()
+                .references()
+                .find(|reference| reference.span[0] == at)
+                .unwrap()
+                .target
+        })
+}
+
+fn reuse(analysis: &analysis::Analysis) -> nitride_core::SemanticReuse {
+    analysis
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .with_semantic_facts(|facts| facts.unwrap().reuse())
+}
+
+fn check_full_oracle(analysis: &analysis::Analysis) {
+    use nitride_core::{Limits, RecoveredAnalysis};
+    let snapshot = analysis.snapshot.as_ref().unwrap();
+    let observe = |analysis: RecoveredAnalysis<'_>| {
+        let program = analysis.program.map(|program| {
+            format!(
+                "{:?}",
+                (
+                    program.nodes,
+                    program.args,
+                    program.statements,
+                    program.bindings,
+                    program.builtin_bindings,
+                    program.origin_spans,
+                    program.origin_ranges,
+                    program.origin_rewrites,
+                    program.text,
+                )
+            )
+        });
+        (analysis.diagnostics, program)
+    };
+    let cold = snapshot
+        .with_analyzed(Limits::default(), |_, checked| observe(checked))
+        .unwrap();
+    let cached = snapshot
+        .with_editor_analysis_timed(Limits::default(), |_, checked, _| observe(checked))
+        .unwrap();
+    assert_eq!(cold, cached);
+}
+
+fn semantic_edit(
+    registry: &Registry,
+    path: &std::path::Path,
+    source: &str,
+    previous: Option<&analysis::Analysis>,
+) -> analysis::Analysis {
+    let next = analysis::analyze_incremental(registry, path, source, &|_| None, previous).unwrap();
+    let stats = reuse(&next);
+    let fresh = analysis::analyze(registry, path, source, &|_| None).unwrap();
+    assert_eq!(next.problems, fresh.problems, "{source}");
+    assert_eq!(next.values, fresh.values, "{source}");
+    assert_eq!(next.index.definitions, fresh.index.definitions, "{source}");
+    assert_eq!(next.index.references, fresh.index.references, "{source}");
+    assert_eq!(next.index.builtins, fresh.index.builtins, "{source}");
+    assert_eq!(next.index.types, fresh.index.types, "{source}");
+    check_full_oracle(&next);
+    // Inspect the original edit's counters before the full-oracle check asks
+    // the same snapshot to compile again.
+    assert_eq!(reuse(&next), stats);
+    next
+}
+
+#[test]
+fn semantic_edits_reuse_untouched_bindings_and_recheck_shadowing_and_overloads() {
+    let (registry, path) = semantic_workspace("Inference", "inference");
+    let original = "rate x=2;\nlet keep=1;\neither(x)+3;\nvalue(keep)+2;\nvalue(later);";
+    let initial = semantic_edit(&registry, &path, original, None);
+    let rate = declaration(&initial, "x", 0);
+    let keep = declaration(&initial, "keep", 0);
+    let shifted = format!("// é 😀\n{original}");
+    let first = semantic_edit(&registry, &path, &shifted, Some(&initial));
+    assert_eq!(declaration(&first, "x", 0).id, rate.id);
+    assert_eq!(declaration(&first, "keep", 0).scope, keep.scope);
+    assert_ne!(declaration(&first, "keep", 0).name_span, keep.name_span);
+    assert_eq!(reuse(&first).reused_bindings, 3);
+    assert_eq!(reuse(&first).reused_overloads, 2);
+
+    let shadowed = shifted.replace("either(x)", "let x=10;\neither(x)");
+    let second = semantic_edit(&registry, &path, &shadowed, Some(&first));
+    let local = declaration(&second, "x", 1);
+    assert_ne!(local.id, rate.id);
+    assert_eq!(reference(&second, "either(x)", "x"), Some(local.id));
+    assert_eq!(reference(&second, "value(keep)", "keep"), Some(keep.id));
+    assert_eq!(reuse(&second).computed_bindings, 1);
+    assert_eq!(reuse(&second).reused_bindings, 2);
+
+    let changed = shadowed.replace("let x=10", "let x=duration(10)");
+    let third = semantic_edit(&registry, &path, &changed, Some(&second));
+    assert_eq!(declaration(&third, "x", 1).id, local.id);
+    assert_eq!(reuse(&third).reused_bindings, 3);
+    assert_eq!(reuse(&third).computed_overloads, 1);
+    assert_eq!(reuse(&third).reused_overloads, 1);
+    assert!(
+        third
+            .problems
+            .iter()
+            .any(|problem| problem.message == "no exact overload")
+    );
+
+    let resolved = changed.replace("value(later)", "let later=42;\nvalue(later)");
+    let fourth = semantic_edit(&registry, &path, &resolved, Some(&third));
+    assert_eq!(
+        reference(&fourth, "value(later)", "later"),
+        Some(declaration(&fourth, "later", 0).id)
+    );
+    assert_eq!(reuse(&fourth).computed_bindings, 1);
+    let fifth = semantic_edit(&registry, &path, &changed, Some(&fourth));
+    assert_eq!(reference(&fifth, "value(later)", "later"), None);
+    assert_eq!(reuse(&fifth).computed_bindings, 1);
+    assert_eq!(declaration(&initial, "x", 0).id, rate.id);
+}
+
+#[test]
+fn template_scopes_survive_edits_and_track_local_and_ambiguous_names() {
+    let (registry, path) = semantic_workspace("Functions", "functions");
+    let original = "def first(x: Scalar)=add(x,1);\ndef second(x: Scalar)=add(x,2);\ncall first(2); call second(3);";
+    let initial = semantic_edit(&registry, &path, original, None);
+    let template = declaration(&initial, "first", 0);
+    let first_parameter = declaration(&initial, "x", 0);
+    let second_parameter = declaration(&initial, "x", 1);
+    assert_ne!(first_parameter.scope, second_parameter.scope);
+    initial
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .with_semantic_facts(|facts| {
+            assert_eq!(
+                facts.unwrap().template_scope(template.id),
+                Some(first_parameter.scope)
+            );
+        });
+    let shifted = format!("// shift 😀\n{original}");
+    let first = semantic_edit(&registry, &path, &shifted, Some(&initial));
+    assert_eq!(reuse(&first).reused_bindings, 4);
+    assert_eq!(declaration(&first, "x", 0).id, first_parameter.id);
+    assert_eq!(declaration(&first, "x", 1).scope, second_parameter.scope);
+
+    let renamed = shifted.replacen("first(x:", "first(y:", 1);
+    let second = semantic_edit(&registry, &path, &renamed, Some(&first));
+    assert_eq!(declaration(&second, "first", 0).id, template.id);
+    assert_eq!(declaration(&second, "y", 0).scope, first_parameter.scope);
+    assert_ne!(declaration(&second, "y", 0).id, first_parameter.id);
+    assert_eq!(reference(&second, "add(x,1)", "x"), None);
+    assert_eq!(
+        reference(&second, "add(x,2)", "x"),
+        Some(second_parameter.id)
+    );
+    assert_eq!(reuse(&second).computed_bindings, 1);
+
+    let ambiguous = renamed.replace("call first", "alias first;\ncall first");
+    let third = semantic_edit(&registry, &path, &ambiguous, Some(&second));
+    assert_eq!(reference(&third, "call first", "first"), None);
+    assert_eq!(reuse(&third).computed_bindings, 1);
+}
+
+#[test]
+fn editor_binding_cache_rechecks_builtin_shadowing() {
+    let (registry, path) = semantic_workspace("Calls", "calls");
+    let original = "neg(3); sum(2,3);";
+    let initial = semantic_edit(&registry, &path, original, None);
+    assert_eq!(initial.index.builtins.len(), 2);
+
+    let source = format!("function neg=2;\n{original}");
+    let shadowed = semantic_edit(&registry, &path, &source, Some(&initial));
+    assert_eq!(
+        reference(&shadowed, "neg(3)", "neg"),
+        Some(declaration(&shadowed, "neg", 0).id)
+    );
+    assert_eq!(shadowed.index.builtins.len(), 1);
+    assert_eq!(reuse(&shadowed).computed_bindings, 1);
+    assert_eq!(reuse(&shadowed).reused_bindings, 1);
+
+    let restored = semantic_edit(&registry, &path, original, Some(&shadowed));
+    assert_eq!(restored.index.builtins.len(), 2);
+    assert_eq!(reuse(&restored).computed_bindings, 1);
+}
+
+#[test]
+fn cancelled_editor_check_does_not_publish_semantic_facts() {
+    use nitride_core::{CancellationToken, Limits, TextEdit, with_cancellation};
+    let (registry, path) = semantic_workspace("Inference", "inference");
+    let first = semantic_edit(&registry, &path, "let x=2; value(x);", None);
+    let id = declaration(&first, "x", 0).id;
+    let snapshot = first.snapshot.as_ref().unwrap();
+    let next = snapshot
+        .edit(
+            &TextEdit {
+                range: [6, 7],
+                replacement: "3".into(),
+            },
+            Limits::default(),
+        )
+        .unwrap();
+    let token = CancellationToken::new();
+    let interrupted = with_cancellation(&token, || {
+        next.with_editor_analysis_timed(Limits::default(), |_, _, _| token.cancel())
+    });
+    assert!(interrupted.is_err());
+    next.with_semantic_facts(|facts| assert!(facts.is_none()));
+    assert_eq!(declaration(&first, "x", 0).id, id);
+
+    next.with_editor_analysis_timed(Limits::default(), |_, _, _| ())
+        .unwrap();
+    next.with_semantic_facts(|facts| {
+        assert_eq!(facts.unwrap().declarations().next().unwrap().id, id)
+    });
+}

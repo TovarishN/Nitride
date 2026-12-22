@@ -79,9 +79,33 @@ its required bindings fail validation. `execute` runs admitted programs under
 limits. [Host binding documentation](../guides/host-binding.md) describes the native,
 process and component contracts.
 
-Incremental syntax does not imply incremental semantics. Binding, structural
-checks, navigation indexes and hints currently recompute across the document.
-Syntax-only languages such as XML do not gain a type system from their parser coverage.
+### Incremental editor semantics
+
+Typed editor snapshots retain declaration identities independently of the byte
+offsets used by execution and editor protocols. The document has a stable
+scope, and each template declaration supplies its parameter scope. An identity
+survives when its name anchor maps through the edit to the same declaration
+rule and scope. Names touched by a replacement, ambiguous anchors and language
+reloads can require new identities.
+
+Name-resolution decisions record the ordered scope and symbol-kind buckets
+they read. A cached answer is valid when those buckets still contain the same
+declaration identities or the same missing or ambiguous state. A new shadowing
+declaration or a newly resolved name changes the relevant read. Overload
+decisions also require the same candidates and current nominal argument types.
+Cached decisions are translated back to the current node IDs and byte spans.
+The [whole-document compiler path with reuse disabled](../../crates/nitride-codegen/src/runtime_snapshot.rs)
+is used as an oracle in the editor edit-sequence tests.
+
+Each snapshot can retain the previous revision's facts while its own analysis
+runs, and replaces that reference after publishing its facts. Old readers
+keep their own state. The cache is scoped to the loaded language and validates
+its source transition before reuse.
+
+The engine still visits the whole document to reconstruct visibility and
+produce HIR. Structural checks, template type inference, navigation indexes and
+inlay hints remain whole-document work. Execution and syntax-only analysis
+retain their existing paths.
 
 ## Editor analysis
 

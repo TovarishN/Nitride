@@ -23,7 +23,7 @@ pub(super) fn analyze(
     }
     check_cancellation([0, 0])?;
     let diagnostics = snapshot.diagnostics();
-    snapshot.with_analyzed_timed(limits, |tree, checked, times| {
+    snapshot.with_editor_analysis_timed(limits, |tree, checked, times| {
         let started = std::time::Instant::now();
         let mut result =
             program_analysis(loaded, text, tree, &diagnostics, checked, value_evaluator);

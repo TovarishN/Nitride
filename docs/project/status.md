@@ -76,8 +76,11 @@ documentation-only validation.
   The core remains dependency-free; codegen uses `self_cell` for the owner/session.
 - The LSP accepts ordered UTF-16 ranged edits transactionally, rejects stale
   versions and reuses recovering syntax snapshots for workspace programs.
-  Binding, structural checks, navigation indexes and hints still recompute for
-  the whole document; frontend authoring files retain full analysis.
+  Typed editor snapshots can retain stable declaration and scope identities,
+  reuse unchanged name resolutions and recheck only overload decisions whose
+  inputs differ. Structural checks, HIR construction, navigation indexes and
+  hints still run across the document. Frontend authoring files retain full
+  analysis. See [incremental editor semantics](architecture.md#incremental-editor-semantics).
   [Background analysis and scheduling](../editor/lsp-scheduling.md) use one worker in
   positive-debounce mode, retain fresh request barriers, support cancellation
   of waiting requests and reject obsolete results by document/workspace
