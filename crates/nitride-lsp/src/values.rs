@@ -39,7 +39,13 @@ pub fn iso_date(day: i64) -> String {
 fn label(value: &Datum, ty: &str) -> String {
     match value {
         Datum::Number(n) => number_label(*n, ty),
-        Datum::Integer(i) => number_label(*i as f64, ty),
+        Datum::Integer(i) => {
+            if ty.ends_with("Date") && (-999_999_999..=999_999_999).contains(i) {
+                format!("= {}", iso_date(*i))
+            } else {
+                numeric_label(i, ty)
+            }
+        }
         Datum::Boolean(b) => format!("= {b}"),
         other => format!("= {other}"),
     }
@@ -53,12 +59,18 @@ fn number_label(value: f64, ty: &str) -> String {
             format!("{value}")
         }
     };
-    if ty == "Core.Scalar" {
-        format!("= {}", number())
-    } else if ty.ends_with("Date") && value.fract() == 0.0 && value.abs() < 1e9 {
+    if ty.ends_with("Date") && value.fract() == 0.0 && value.abs() < 1e9 {
         format!("= {}", iso_date(value as i64))
     } else {
-        format!("= {} {}", number(), ty.rsplit('.').next().unwrap_or(ty))
+        numeric_label(number(), ty)
+    }
+}
+
+fn numeric_label(number: impl std::fmt::Display, ty: &str) -> String {
+    if ty == "Core.Scalar" {
+        format!("= {number}")
+    } else {
+        format!("= {number} {}", ty.rsplit('.').next().unwrap_or(ty))
     }
 }
 
@@ -131,6 +143,19 @@ pub fn compute(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_hints_preserve_all_digits() {
+        assert_eq!(
+            label(&Datum::Integer(i64::MAX), "Test.Id"),
+            "= 9223372036854775807 Id"
+        );
+        assert_eq!(
+            label(&Datum::Integer(i64::MIN), "Core.Scalar"),
+            "= -9223372036854775808"
+        );
+        assert_eq!(label(&Datum::Integer(0), "Dates.Date"), "= 0001-01-01");
+    }
 
     #[test]
     fn iso_round_trip() {

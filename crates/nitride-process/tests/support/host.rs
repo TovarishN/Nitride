@@ -12,6 +12,12 @@ fn main() {
         let id = index + 1;
         let response = match mode.as_str() {
             "eof" => return,
+            "stall" => loop { std::thread::park(); },
+            "oversized" => {
+                output.write_all(&[b'x'; 512]).unwrap();
+                output.flush().unwrap();
+                loop { std::thread::park(); }
+            }
             "malformed" => "{".to_owned(),
             "wrong-id" => format!(r#"{{"jsonrpc":"2.0","id":{},"result":42}}"#, id + 1),
             "version" => format!(r#"{{"jsonrpc":"1.0","id":{id},"result":42}}"#),

@@ -20,6 +20,33 @@ pub fn parse_project_in(
     observe(sources, |text| syntax_observe(loaded.language(), text))
 }
 
+/// Strict syntax projection for a host compiler, using the saved grammar.
+pub fn project_tokens_in(
+    project: &Path,
+    sources: &[String],
+    reader: &dyn ProjectReader,
+    natives: &Natives,
+) -> Result<Vec<Value>, String> {
+    let prepared =
+        nitride_prepare::prepare_project_in(project, reader, natives).map_err(|e| e.to_string())?;
+    if !nitride_prepare::projection::has_rewrites(&prepared.data) {
+        return observe(sources, |_| json!({"ok":true,"nodes":[]}));
+    }
+    let loaded = LoadedLanguage::load_in(&prepared.data.to_string(), natives)?;
+    let language = loaded.language();
+    observe(sources, |text| {
+        match parse(language, text, Limits::default()) {
+            Ok(tree) => {
+                match nitride_prepare::projection::source_edits(&prepared.data, language, &tree) {
+                    Ok(nodes) => json!({"ok":true,"nodes":nodes}),
+                    Err(error) => json!({"ok":false,"error":error,"span":[0,text.len()]}),
+                }
+            }
+            Err(error) => json!({"ok":false,"error":error.category,"span":error.span}),
+        }
+    })
+}
+
 /// [`parse_project_in`], recovering from errors.
 pub fn recover_project_in(
     project: &Path,
@@ -27,8 +54,7 @@ pub fn recover_project_in(
     reader: &dyn ProjectReader,
     natives: &Natives,
 ) -> Result<Vec<Value>, String> {
-    // A recovered analysis borrows its language for the life of the process.
-    let loaded: &'static LoadedLanguage = Box::leak(Box::new(load(project, reader, natives)?));
+    let loaded = load(project, reader, natives)?;
     observe(sources, |text| recovery_observe(loaded.language(), text))
 }
 
@@ -135,7 +161,7 @@ pub fn syntax_observe(language: &Language<'_>, source: &str) -> Value {
 }
 /// The recovering parse of `source`: nodes, repairs, coverage, diagnostics
 /// and what analysis made of it. Nothing is executed.
-pub fn recovery_observe(language: &'static Language<'static>, source: &str) -> Value {
+pub fn recovery_observe(language: &Language<'_>, source: &str) -> Value {
     let start = std::time::Instant::now();
     let parsed = parse_recovering(
         language,

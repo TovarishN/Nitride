@@ -16,6 +16,7 @@ pub struct Entry {
     pub name: String,
     pub extensions: Vec<String>,
     pub grammars: Vec<PathBuf>,
+    pub base_projects: Vec<PathBuf>,
     pub libraries: Vec<nitride_prepare::LibraryReference>,
     pub start: String,
     /// The `.ncatalog` files of a typed language, in merge order.
@@ -63,6 +64,32 @@ pub fn read(
     }
 }
 
+/// Read the manifest selected by a host editor, with the same buffer overlays
+/// and relative path resolution as a workspace's conventional manifest.
+pub fn read_explicit(
+    path: &Path,
+    open: &dyn Fn(&Path) -> Option<String>,
+    natives: &Natives,
+) -> Vec<(PathBuf, Parsed)> {
+    let read = |path: &Path| open(path).or_else(|| std::fs::read_to_string(path).ok());
+    match read(path) {
+        Some(source) if path.extension().is_some_and(|ext| ext == "json") => {
+            vec![(
+                path.to_owned(),
+                nitrogen(&source, path.parent().unwrap_or(Path::new(""))),
+            )]
+        }
+        Some(source) => projects(path, source, &read, open, natives),
+        None => vec![(
+            path.to_owned(),
+            Err(vec![ManifestError {
+                span: [0, 0],
+                message: format!("cannot read workspace manifest {}", path.display()),
+            }]),
+        )],
+    }
+}
+
 fn projects(
     workspace: &Path,
     text: String,
@@ -78,18 +105,14 @@ fn projects(
     if nitride_prepare::project_outline(&source)
         .is_ok_and(|items| items.first().is_some_and(|i| i.kind == "language"))
     {
-        let parsed = nitride_prepare::read_language_in(&source, &exists, natives)
-            .map(|language| (vec![entry(language)], vec![]))
-            .map_err(|errors| {
-                errors
-                    .into_iter()
-                    .map(|e| ManifestError {
-                        span: e.span.map(|v| v as u32),
-                        message: e.message,
-                    })
-                    .collect()
-            });
-        return vec![(workspace.to_owned(), parsed)];
+        return match nitride_prepare::read_language_with(&source, read, &exists, natives) {
+            Ok(language) => vec![(workspace.to_owned(), Ok((vec![entry(language)], vec![])))],
+            Err(errors) => {
+                let mut found = vec![(workspace.to_owned(), Err(vec![]))];
+                add_project_errors(&mut found, errors);
+                found
+            }
+        };
     }
     let resolved = nitride_prepare::read_workspace_in(&source, read, &exists, natives);
     if resolved.damaged {
@@ -104,7 +127,21 @@ fn projects(
     for language in resolved.languages {
         found.push((language.path.clone(), Ok((vec![entry(language)], vec![]))));
     }
-    for error in resolved.errors {
+    found.extend(
+        resolved
+            .failed_projects
+            .into_iter()
+            .map(|path| (path, Err(vec![]))),
+    );
+    add_project_errors(&mut found, resolved.errors);
+    found
+}
+
+fn add_project_errors(
+    found: &mut Vec<(PathBuf, Parsed)>,
+    errors: Vec<nitride_prepare::PrepareError>,
+) {
+    for error in errors {
         let path = PathBuf::from(&error.path);
         let problem = ManifestError {
             span: error.span.map(|v| v as u32),
@@ -117,7 +154,20 @@ fn projects(
             None => found.push((path, Err(vec![problem]))),
         }
     }
-    found
+}
+
+/// Resolve a language project against live buffers, falling back to disk.
+pub(crate) fn resolve_language(
+    source: &Source,
+    open: &dyn Fn(&Path) -> Option<String>,
+    natives: &Natives,
+) -> Result<ProjectLanguage, Vec<nitride_prepare::PrepareError>> {
+    nitride_prepare::read_language_with(
+        source,
+        &|path| open(path).or_else(|| std::fs::read_to_string(path).ok()),
+        &|path| open(path).is_some() || path.exists(),
+        natives,
+    )
 }
 
 /// The language file beside `grammar` that lists it, for a grammar no workspace
@@ -134,7 +184,6 @@ pub fn language_beside(
         .filter(|p| p.extension().is_some_and(|e| e == "nproj"))
         .collect();
     files.sort();
-    let exists = |path: &Path| open(path).is_some() || path.exists();
     let mut found = files
         .into_iter()
         .filter_map(|path| {
@@ -143,7 +192,7 @@ pub fn language_beside(
                 path: path.display().to_string(),
                 text,
             };
-            let language = nitride_prepare::read_language_in(&source, &exists, natives).ok()?;
+            let language = resolve_language(&source, open, natives).ok()?;
             language
                 .grammars
                 .iter()
@@ -165,6 +214,7 @@ pub(crate) fn entry(language: ProjectLanguage) -> Entry {
         name: language.name,
         extensions: language.extensions,
         grammars: language.grammars,
+        base_projects: language.base_projects,
         libraries: language.libraries,
         start: language.start,
         start_span: Some(language.start_span.map(|v| v as u32)),
@@ -213,6 +263,7 @@ fn nitrogen(text: &str, folder: &Path) -> Parsed {
                 .collect(),
             start: string("start")?,
             libraries: vec![],
+            base_projects: vec![],
             catalogs: vec![],
             bindings: vec![],
             mode: Mode::Syntax,

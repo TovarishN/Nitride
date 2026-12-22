@@ -67,6 +67,7 @@ pub struct Rule {
     pub name: String,
     pub body: Value,
     pub lexical: bool,
+    pub expansion: Option<String>,
     pub clauses: Vec<Value>,
     /// The rule's own `check` and `match` diagnostics, kept in every mode.
     pub checks: Vec<Value>,
@@ -1181,6 +1182,11 @@ impl Decoder<'_> {
             name,
             body,
             lexical: self.kind(id) == "TokenRule",
+            expansion: self
+                .tree
+                .field(id, "Expansion")
+                .map(|expansion| self.literal(self.field(expansion, "Text")))
+                .transpose()?,
             clauses: vec![],
             checks: vec![],
             block: false,

@@ -34,21 +34,30 @@ fn is_word(text: &str) -> bool {
 /// unfinished last statement to completing it, so the words a grammar would
 /// accept at the cursor cannot be read from it; all are offered.
 fn keywords(language: &Language<'_>) -> Vec<String> {
-    fn walk(expr: &Expr<'_>, words: &mut Vec<String>) {
+    fn walk(language: &Language<'_>, expr: &Expr<'_>, words: &mut Vec<String>) {
         match expr {
             Expr::Literal(text) if is_word(text) => words.push((*text).to_owned()),
+            Expr::Ref(id) => {
+                let rule = &language.rules[*id as usize];
+                if rule.lexical
+                    && let Expr::Literal(text) = rule.expr
+                    && is_word(text)
+                {
+                    words.push(text.to_owned());
+                }
+            }
             Expr::Sequence(items) | Expr::Choice(items) => {
-                items.iter().for_each(|e| walk(e, words))
+                items.iter().for_each(|e| walk(language, e, words))
             }
             Expr::Label(_, inner) | Expr::Predicate { inner, .. } | Expr::Repeat { inner, .. } => {
-                walk(inner, words)
+                walk(language, inner, words)
             }
             _ => {}
         }
     }
     let mut words = Vec::new();
     for rule in language.rules.iter().filter(|r| !r.lexical) {
-        walk(&rule.expr, &mut words);
+        walk(language, &rule.expr, &mut words);
     }
     words.sort();
     words.dedup();

@@ -76,6 +76,34 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 #[test]
+fn attaches_without_registering_the_companion_language() {
+    let root = folder("attach");
+    let mut description = engine();
+    description["server"]["attachTo"] = json!([{"vscode":"ngr", "zed":"Nitride Grammar"}]);
+    generate(&root, &description, &[]).unwrap();
+    let out = root.join("out");
+    let package: Value = serde_json::from_str(&read(out.join("vscode/package.json"))).unwrap();
+    assert_eq!(
+        package["contributes"]["languages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        package["activationEvents"],
+        json!(["onLanguage:enginelike", "onLanguage:ngr"])
+    );
+    let client: Value =
+        serde_json::from_str(&read(out.join("vscode/src/description.json"))).unwrap();
+    assert_eq!(client["languages"], json!(["enginelike", "ngr"]));
+    let manifest = read(out.join("zed/extension.toml"));
+    assert!(manifest.contains("languages = [\"Engine\", \"Engine Like\", \"Nitride Grammar\"]"));
+    assert!(manifest.contains("\"Nitride Grammar\" = \"ngr\""));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn writes_both_extensions() {
     let root = folder("both");
     let out = root.join("out");
@@ -246,4 +274,25 @@ fn the_guide_shows_a_valid_description() {
     let root = folder("guide");
     generate(&root, &serde_json::from_str(example).unwrap(), &[]).unwrap();
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn zed_coalesces_identical_registrations_and_rejects_conflicts() {
+    let dir = folder("zed-language-registration");
+    let mut description = engine();
+    description["server"]["attachTo"] = json!([
+        {"vscode": "enginelike", "zed": "Engine Like"},
+        {"zed": "Engine"}
+    ]);
+    generate(&dir, &description, &[]).unwrap();
+    let client: Value =
+        serde_json::from_str(&read(dir.join("out/vscode/src/description.json"))).unwrap();
+    assert_eq!(client["languages"], json!(["enginelike"]));
+    let manifest = read(dir.join("out/zed/extension.toml"));
+    assert_eq!(manifest.matches("\"Engine Like\" = ").count(), 1);
+    assert!(manifest.contains("languages = [\"Engine\", \"Engine Like\"]"));
+    description["server"]["attachTo"][0]["vscode"] = json!("another-id");
+    let error = generate(&dir, &description, &["--editor", "zed"]).unwrap_err();
+    assert!(error.contains("conflicting language IDs"), "{error}");
+    assert_eq!(read(dir.join("out/zed/extension.toml")), manifest);
 }

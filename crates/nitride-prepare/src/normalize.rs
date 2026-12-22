@@ -397,6 +397,8 @@ pub fn prepare(
     let mut omitted = Vec::new();
     let mut declarations = Vec::new();
     let mut references = Vec::new();
+    let mut token_expansions = serde_json::Map::new();
+    let mut inline_rewrites = Vec::new();
     let mut add = |module: &Module,
                    rule: &Rule,
                    owner: Option<&str>,
@@ -433,8 +435,23 @@ pub fn prepare(
                 format!("C# semantics in {name} are not admitted"),
             ));
         }
-        if mode == "syntax" && (rule.block || !rule.clauses.is_empty()) {
-            omitted.push(json!({"rule":name,"block":rule.block,"clauses":rule.clauses.iter().map(|c|c["kind"].clone()).collect::<Vec<_>>()}));
+        let inline_quote = (mode == "syntax")
+            .then(|| {
+                rule.clauses.iter().find_map(|clause| {
+                    (clause["kind"] == "Rewrites")
+                        .then(|| clause["template"].as_str())
+                        .flatten()
+                })
+            })
+            .flatten();
+        let omitted_clauses: Vec<_> = rule
+            .clauses
+            .iter()
+            .filter(|clause| !(inline_quote.is_some() && clause["kind"] == "Rewrites"))
+            .map(|clause| clause["kind"].clone())
+            .collect();
+        if mode == "syntax" && (rule.block || !omitted_clauses.is_empty()) {
+            omitted.push(json!({"rule":name,"block":rule.block,"clauses":omitted_clauses}));
         }
         validate_fields(rule, source, owner.is_none())?;
         for clause in &rule.clauses {
@@ -549,6 +566,18 @@ pub fn prepare(
             }
             check.as_object_mut().unwrap().remove("span");
             checks.push(check);
+        }
+        if let Some(template) = inline_quote {
+            if owner.is_none() {
+                return Err(source.error(
+                    rule.span,
+                    "inline rewrites require an extensible alternative",
+                ));
+            }
+            inline_rewrites.push((name.clone(), template.to_owned(), module.source, rule.span));
+        }
+        if let Some(expansion) = &rule.expansion {
+            token_expansions.insert(name.clone(), json!(expansion));
         }
         let mut value = json!({"name":name,"lexical":rule.lexical,"expr":expr,
             "clauses":if mode=="syntax"{Vec::<Value>::new()}else{clauses},"except":rule.except,
@@ -695,6 +724,9 @@ pub fn prepare(
     let mut output = json!({"version":1,"symbol_kinds":symbol_kinds,"builtins":builtins,"mode":mode,"omitted_semantics":omitted,
         "modules":modules.iter().map(|m|json!({"name":m.name,"imports":m.imports})).collect::<Vec<_>>(),
         "source_hash":hash(&identity),"catalog_hash":hash(catalog),"start":start,"rules":rules,"catalog":catalog_value});
+    if !token_expansions.is_empty() {
+        output["token_expansions"] = Value::Object(token_expansions);
+    }
     if !contexts.is_empty() {
         output["contexts"] = json!(contexts);
     }
@@ -710,6 +742,17 @@ pub fn prepare(
     check(&output).map_err(|e| vec![e])?;
     nitride_codegen::generate_in(&output.to_string(), natives)
         .map_err(|e| vec![first.project_error(format!("profile validation: {e}"))])?;
+    if !inline_rewrites.is_empty() {
+        let loaded = nitride_codegen::LoadedLanguage::load_in(&output.to_string(), natives)
+            .map_err(|e| vec![first.project_error(e)])?;
+        let mut rewrites = serde_json::Map::new();
+        for (name, template, source, span) in inline_rewrites {
+            let segments = crate::projection::prepare_quote(loaded.language(), &name, &template)
+                .map_err(|error| vec![sources[source].error(span, error)])?;
+            rewrites.insert(name, json!(segments));
+        }
+        output["inline_rewrites"] = Value::Object(rewrites);
+    }
     Ok(crate::Prepared {
         data: output,
         warnings,

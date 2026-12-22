@@ -63,6 +63,7 @@ pub struct ManifestState {
 #[derive(Clone)]
 pub struct Registry {
     natives: Natives,
+    pub(crate) workspace_manifest: Option<PathBuf>,
     /// Shared by copies, so a language one of them prepares serves all.
     builtins: Option<Arc<builtin::Set>>,
     pub(crate) value_evaluator: Option<crate::ValueEvaluator>,
@@ -97,6 +98,7 @@ impl Registry {
             builtins: builtins.map(|b| Arc::new(builtin::Set::new(b, natives, version))),
             value_evaluator: None,
             languages: vec![],
+            workspace_manifest: None,
             manifests: vec![],
             included: HashMap::new(),
             input_references: HashMap::new(),
@@ -152,12 +154,16 @@ impl Registry {
         self.manifests.clear();
         let mut jobs = Vec::new();
         let mut included = HashMap::new();
-        for folder in folders {
-            let manifests = manifest::read(folder, open, &self.natives);
+        let manifests: Vec<_> = match &self.workspace_manifest {
+            Some(path) => vec![manifest::read_explicit(path, open, &self.natives)],
+            None => folders
+                .iter()
+                .map(|folder| manifest::read(folder, open, &self.natives))
+                .collect(),
+        };
+        for manifests in manifests {
             if let Some((workspace, parsed)) = manifests.first()
-                && workspace
-                    .file_name()
-                    .is_some_and(|n| n == manifest::NAMES[0])
+                && workspace.extension().is_some_and(|ext| ext == "nproj")
             {
                 let files = match parsed {
                     // An unreadable workspace keeps the languages it included.
@@ -234,6 +240,11 @@ impl Registry {
             .iter()
             .map(|m| m.path.clone())
             .chain(self.included.values().flatten().cloned())
+            .chain(
+                self.languages
+                    .iter()
+                    .flat_map(|l| l.entry.base_projects.iter().cloned()),
+            )
             .collect();
         for path in paths {
             if !path.extension().is_some_and(|ext| ext == "nproj") {
@@ -251,7 +262,7 @@ impl Registry {
                 .map(|references| {
                     references
                         .into_iter()
-                        .filter(|r| matches!(r.kind, "grammar" | "catalog" | "binding"))
+                        .filter(|r| matches!(r.kind, "extends" | "grammar" | "catalog" | "binding"))
                         .filter_map(|r| r.target)
                         .collect()
                 });
@@ -297,6 +308,7 @@ impl Registry {
         let catalogs: Vec<_> = sidecar.exists().then_some(sidecar).into_iter().collect();
         let entry = Entry {
             libraries: vec![],
+            base_projects: vec![],
             trivia: nitride_core::TriviaPolicy::Nitrogen,
             name: declaration.name.clone(),
             extensions: declaration.extensions.clone(),
@@ -563,16 +575,19 @@ pub(crate) fn workspace_file(folders: &[PathBuf], path: &Path) -> bool {
     folders.iter().any(|folder| {
         path.strip_prefix(folder).is_ok_and(|relative| {
             relative.parent().is_some_and(|parent| {
-                parent
-                    .iter()
-                    .all(|name| !skip_directory(&name.to_string_lossy()))
+                let mut directory = folder.clone();
+                parent.iter().all(|name| {
+                    directory.push(name);
+                    !skip_directory(name) && !directory.join(".git").exists()
+                })
             })
         })
     })
 }
 
-fn skip_directory(name: &str) -> bool {
-    name.starts_with('.') || SKIPPED.contains(&name)
+fn skip_directory(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.starts_with('.') || SKIPPED.contains(&name.as_ref())
 }
 
 pub(crate) fn visit_workspace_files(folders: &[PathBuf], mut visit: impl FnMut(std::fs::DirEntry)) {
@@ -589,12 +604,12 @@ pub(crate) fn visit_workspace_files(folders: &[PathBuf], mut visit: impl FnMut(s
         let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
         entries.sort_by_key(|e| e.file_name());
         for entry in entries {
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let name = entry.file_name();
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
             if kind.is_dir() {
-                if !skip_directory(&name) {
+                if !skip_directory(&name) && !entry.path().join(".git").exists() {
                     pending.push(entry.path());
                 }
                 continue;
@@ -646,7 +661,7 @@ pub fn discover(
         }
     });
     for path in open_paths {
-        let inside = folders.iter().any(|f| path.starts_with(f));
+        let inside = workspace_file(folders, path);
         if inside
             && !found.iter().any(|f| same_file(f, path))
             && open(path).is_some_and(|t| signed(&t))
@@ -680,6 +695,7 @@ impl<'r> LanguageInputs<'r> {
     fn paths(&self) -> impl Iterator<Item = &'r PathBuf> {
         let languages = self.registry.languages.iter().flat_map(|l| {
             std::iter::once(&l.manifest)
+                .chain(&l.entry.base_projects)
                 .chain(&l.entry.grammars)
                 .chain(&l.entry.catalogs)
                 .chain(&l.entry.bindings)
@@ -938,10 +954,12 @@ fn read_inputs(
         .to_string()
         .hash(&mut hasher);
     for source in sources.iter().chain(&catalogs).chain(&bindings) {
+        source.path.hash(&mut hasher);
         source.text.hash(&mut hasher);
     }
     (
         &state.entry.start,
+        state.entry.start_span,
         state.entry.mode == Mode::Typed,
         state.entry.trivia,
     )
@@ -1063,6 +1081,7 @@ mod input_classification_tests {
         ));
         let entry = Entry {
             libraries: vec![],
+            base_projects: vec![],
             name: "Test".into(),
             extensions: vec![".test".into()],
             grammars: vec!["/virtual/grammar.json".into()],

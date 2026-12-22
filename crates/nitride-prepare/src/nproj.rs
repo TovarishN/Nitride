@@ -5,8 +5,9 @@ use nitride_core::{Limits, SyntaxTree};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// One language as its `.nproj` declares it; paths are joined to the file's
-/// directory, lists keep source order.
+/// Resolved language project shared by preparation and editor tooling.
+/// Input paths are relative to the manifest that declares them, with base
+/// inputs ordered before derived inputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectLanguage {
     pub path: PathBuf,
@@ -16,6 +17,8 @@ pub struct ProjectLanguage {
     pub extensions: Vec<String>,
     /// The span of each extension, in `extensions` order.
     pub extension_spans: Vec<[usize; 2]>,
+    /// The base manifests, starting at the root of the composition.
+    pub base_projects: Vec<PathBuf>,
     pub grammars: Vec<PathBuf>,
     pub libraries: Vec<crate::LibraryReference>,
     pub start: String,
@@ -48,6 +51,9 @@ pub struct NitrogenSection {
 #[derive(Clone, Debug, Default)]
 pub struct ProjectWorkspace {
     pub languages: Vec<ProjectLanguage>,
+    /// Included language manifests that failed to resolve, even when their
+    /// diagnostics belong to a different file in the inheritance chain.
+    pub failed_projects: Vec<PathBuf>,
     pub errors: Vec<PrepareError>,
     /// The workspace file itself does not parse, or is not a workspace: its
     /// includes are unknown (editors keep the languages they had).
@@ -163,6 +169,33 @@ pub fn read_language_in(
     exists: &dyn Fn(&Path) -> bool,
     natives: &nitride_core::natives::Natives,
 ) -> Result<ProjectLanguage, Vec<PrepareError>> {
+    read_language_with(
+        source,
+        &|p| std::fs::read_to_string(p).ok(),
+        exists,
+        natives,
+    )
+}
+
+/// A language and its base manifests. `read` can supply unsaved editor buffers.
+pub fn read_language_with(
+    source: &Source,
+    read: &dyn Fn(&Path) -> Option<String>,
+    exists: &dyn Fn(&Path) -> bool,
+    natives: &nitride_core::natives::Natives,
+) -> Result<ProjectLanguage, Vec<PrepareError>> {
+    let path = PathBuf::from(&source.path);
+    let identity = path.canonicalize().unwrap_or(path);
+    resolve_language(source, read, exists, natives, &mut vec![identity])
+}
+
+fn resolve_language(
+    source: &Source,
+    read: &dyn Fn(&Path) -> Option<String>,
+    exists: &dyn Fn(&Path) -> bool,
+    natives: &nitride_core::natives::Natives,
+    chain: &mut Vec<PathBuf>,
+) -> Result<ProjectLanguage, Vec<PrepareError>> {
     let tree = syntax(source).map_err(|e| vec![e])?;
     let d = Decoder { tree: &tree };
     let item = d.item();
@@ -195,6 +228,47 @@ pub fn read_language_in(
     let mut bindings = Vec::new();
     let mut nitrogen: Option<NitrogenBlock> = None;
     let mut trivia = None;
+    let mut base_projects = Vec::new();
+    let mut base = None;
+    if let Some(node) = tree.field(item, "Base") {
+        let reference = d.written(node);
+        let path = directory.join(&reference.text);
+        if path.extension().is_none_or(|ext| ext != "nproj") {
+            return Err(vec![
+                source.error(reference.span, "expected a base .nproj file"),
+            ]);
+        }
+        let identity = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if chain.contains(&identity) {
+            return Err(vec![
+                source.error(reference.span, "cyclic project composition"),
+            ]);
+        }
+        if chain.len() >= 64 {
+            return Err(vec![
+                source.error(reference.span, "project composition exceeds 64 levels"),
+            ]);
+        }
+        let text = read(&path).ok_or_else(|| {
+            vec![source.error(
+                reference.span,
+                format!("cannot read base project {}", path.display()),
+            )]
+        })?;
+        chain.push(identity);
+        let parent = resolve_language(
+            &Source {
+                path: path.display().to_string(),
+                text,
+            },
+            read,
+            exists,
+            natives,
+            chain,
+        );
+        chain.pop();
+        base = Some((reference.span, parent?));
+    }
     for member in children(&tree, item, "Members") {
         let m = d.concrete(
             member,
@@ -288,6 +362,29 @@ pub fn read_language_in(
             }
         }
     }
+    if let Some((span, mut parent)) = base {
+        base_projects = parent.base_projects;
+        base_projects.push(parent.path);
+        parent.grammars.append(&mut grammars);
+        grammars = parent.grammars;
+        parent.catalogs.append(&mut catalogs);
+        catalogs = parent.catalogs;
+        parent.bindings.append(&mut bindings);
+        bindings = parent.bindings;
+        // Inherited references are reported at the clause that imports them.
+        for library in &mut parent.libraries {
+            library.span = span;
+            library.name_span = span;
+            library.version_span = span;
+        }
+        parent.libraries.append(&mut libraries);
+        libraries = parent.libraries;
+        start.get_or_insert(Written {
+            text: parent.start,
+            span,
+        });
+        trivia.get_or_insert(parent.trivia);
+    }
     if grammars.is_empty() {
         errors.push(source.error(name.span, "language needs a grammar"));
     }
@@ -329,6 +426,7 @@ pub fn read_language_in(
         name_span: name.span,
         extension_spans: extensions.iter().map(|e| e.span).collect(),
         extensions: extensions.into_iter().map(|e| e.text).collect(),
+        base_projects,
         grammars,
         libraries,
         start: start.text,
@@ -407,6 +505,7 @@ pub fn read_workspace_in(
             }
         };
         let Some(text) = read(&file) else {
+            workspace.failed_projects.push(file.clone());
             workspace
                 .errors
                 .push(source.error(path.span, format!("cannot read {}", file.display())));
@@ -416,8 +515,11 @@ pub fn read_workspace_in(
             path: file.display().to_string(),
             text,
         };
-        match read_language_in(&included, exists, natives) {
-            Err(errors) => workspace.errors.extend(errors),
+        match read_language_with(&included, read, exists, natives) {
+            Err(errors) => {
+                workspace.failed_projects.push(file);
+                workspace.errors.extend(errors);
+            }
             Ok(mut language) => {
                 let mut kept = (Vec::new(), Vec::new());
                 for (extension, span) in language.extensions.iter().zip(&language.extension_spans) {
@@ -565,6 +667,9 @@ pub fn references(source: &Source) -> Result<Vec<ProjectReference>, PrepareError
             });
         }
         return Ok(found);
+    }
+    if let Some(base) = tree.field(item, "Base") {
+        files("extends", vec![d.written(base)], &mut found);
     }
     let mut members = children(&tree, item, "Members");
     while let Some(member) = members.pop() {

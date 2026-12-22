@@ -399,3 +399,49 @@ fn broken_workspace_keeps_languages() {
     assert!(registry.manifests().iter().all(|m| m.errors.is_empty()));
     assert_eq!(registry.languages().len(), 2);
 }
+
+#[test]
+fn broken_base_keeps_the_included_derived_language() {
+    let dir = scratch("workspace-broken-base");
+    workspace(&dir, &["derived"]);
+    let base = dir.join("base/Base.nproj");
+    write(
+        &dir,
+        "base/Base.nproj",
+        "language Base { grammar Base.ngr; start Base.Start; }",
+    );
+    write(
+        &dir,
+        "base/Base.ngr",
+        "syntax module Base { syntax Start = \"x\"; }",
+    );
+    write(
+        &dir,
+        "derived/Derived.nproj",
+        "language Derived extends ../base/Base.nproj { extensions .derived; }",
+    );
+
+    let mut registry = Registry::default();
+    let source = dir.join("sample.derived");
+    registry.reload(std::slice::from_ref(&dir), &no_buffers);
+    let initial = registry
+        .for_path(&source)
+        .unwrap()
+        .current
+        .as_ref()
+        .unwrap()
+        .clone();
+    registry.reload(std::slice::from_ref(&dir), &|path| {
+        nitride_lsp::registry::same_file(path, &base).then(|| "language Base {".into())
+    });
+    let retained = registry
+        .for_path(&source)
+        .unwrap()
+        .current
+        .as_ref()
+        .unwrap();
+    assert!(std::sync::Arc::ptr_eq(&initial, retained));
+    assert!(registry.manifests().iter().any(|manifest| {
+        nitride_lsp::registry::same_file(&manifest.path, &base) && !manifest.errors.is_empty()
+    }));
+}

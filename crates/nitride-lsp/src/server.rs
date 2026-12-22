@@ -289,6 +289,9 @@ impl<W: Write> Server<W> {
             self.registry = Registry::new(*self.registry.natives(), self.builtins, version.ok());
             self.registry.value_evaluator = value_evaluator;
         }
+        self.registry.workspace_manifest = params["initializationOptions"]["workspaceManifestUri"]
+            .as_str()
+            .and_then(uri::to_path);
         self.project_create = params["capabilities"]["workspace"]["workspaceEdit"]["documentChanges"]
             == true
             && params["capabilities"]["workspace"]["workspaceEdit"]["resourceOperations"]
@@ -371,6 +374,7 @@ impl<W: Write> Server<W> {
             };
         }
         match method {
+            "nitride/syntaxTokens" => self.syntax_tokens(&uri, params),
             "codeAction/resolve" => {
                 if std::mem::take(&mut self.reload) {
                     self.reload_languages()
@@ -453,43 +457,35 @@ impl<W: Write> Server<W> {
                     .map_or(json!([]), |a| structure::selections(a, &positions)))
             }
             "textDocument/hover" | "textDocument/completion" if uri.ends_with(".nproj") => {
-                let analysis = self.current(&uri);
-                let Some(analysis) = analysis else {
+                let Some(path) = uri::to_path(&uri) else {
+                    return Ok(Value::Null);
+                };
+                let Some(analysis) = self.current(&uri) else {
                     return Ok(Value::Null);
                 };
                 let offset = analysis.lines.offset(
                     params["position"]["line"].as_u64().unwrap_or(0) as u32,
                     params["position"]["character"].as_u64().unwrap_or(0) as u32,
-                ) as usize;
-                let text = analysis.lines.text();
+                );
                 if method.ends_with("hover") {
-                    let source = nitride_prepare::Source {
-                        path: uri.clone(),
-                        text: text.into(),
-                    };
-                    let references =
-                        nitride_prepare::project_references(&source).unwrap_or_default();
-                    let library = references
-                        .iter()
-                        .find(|r| r.span[0] <= offset && offset <= r.span[1])
-                        .and_then(|r| r.library.as_ref());
-                    return Ok(library.map_or(Value::Null,|l|json!({"contents":{"kind":"markdown","value":format!("Bundled `{}@{}` (offline, read-only)",l.name,l.version)}})));
-                }
-                let prefix = &text[..offset.min(text.len())];
-                let member = prefix
-                    .rsplit([';', '{', '}'])
-                    .next()
-                    .unwrap_or_default()
-                    .trim_start();
-                let items = if member.starts_with("library ") {
-                    nitride_prepare::stdlib::libraries().iter().map(|l| if member.contains(" version ") {json!({"label":l.version,"kind":12,"detail":l.name})}else{json!({"label":l.name,"kind":9,"detail":format!("bundled {}",l.version)})}).collect::<Vec<_>>()
+                    Ok(crate::project_assist::hover(&path, &analysis.lines, offset))
                 } else {
-                    Vec::new()
-                };
-                Ok(json!(items))
+                    Ok(crate::project_assist::completions(
+                        &path,
+                        &analysis.lines,
+                        offset,
+                    ))
+                }
             }
             "textDocument/definition" | "textDocument/declaration" if uri.ends_with(".nproj") => {
-                Ok(self.project_definition(&uri, params).unwrap_or(Value::Null))
+                let links = if method == "textDocument/definition" {
+                    self.definition_links
+                } else {
+                    self.declaration_links
+                };
+                Ok(self
+                    .project_definition(&uri, params, links)
+                    .unwrap_or(Value::Null))
             }
             "textDocument/hover"
             | "textDocument/definition"
@@ -547,11 +543,22 @@ impl<W: Write> Server<W> {
                             && let Some((origin, locations)) = self.catalog_definition(&uri, offset)
                         {
                             let analysis = &self.analyses[&uri];
-                            return Ok(navigation::catalog_links(
+                            return Ok(navigation::definition_locations(
                                 analysis, origin, locations, links,
                             ));
                         }
                         let location = navigation::definition(analysis, &uri, offset, at);
+                        if location.is_null()
+                            && at.is_none()
+                            && let Some((origin, target)) = self.syntax_definition(&uri, offset)
+                        {
+                            return Ok(navigation::definition_locations(
+                                analysis,
+                                origin,
+                                vec![target],
+                                links,
+                            ));
+                        }
                         if !self.library_documents
                             && location["uri"]
                                 .as_str()
@@ -880,9 +887,70 @@ impl<W: Write> Server<W> {
         (!locations.is_empty()).then_some((span, locations))
     }
 
-    /// The document's analysis, brought up to date first if an edit is pending.
+    /// Syntax projection using the same open grammar buffers
+    /// and resolved language as diagnostics. Offsets are UTF-8 bytes.
+    fn syntax_tokens(&mut self, uri: &str, params: &Value) -> Result<Value, (i64, String)> {
+        let path =
+            uri::to_path(uri).ok_or_else(|| (INVALID_PARAMS, "expected a file URI".into()))?;
+        let text = params["text"]
+            .as_str()
+            .ok_or_else(|| (INVALID_PARAMS, "expected text".into()))?;
+        if std::mem::take(&mut self.reload) {
+            self.reload_languages()
+                .map_err(|error| (INVALID_REQUEST, error.to_string()))?;
+        }
+        let Some(loaded) = self
+            .registry
+            .for_path(&path)
+            .and_then(|state| state.current.as_ref())
+        else {
+            return Ok(json!({"nodes":[]}));
+        };
+        if !nitride_prepare::projection::has_rewrites(&loaded.prepared.data) {
+            return Ok(json!({"nodes":[]}));
+        }
+        let language = loaded.language.language();
+        let parse =
+            nitride_core::parse_recovering(language, text, Default::default(), Default::default());
+        let nodes =
+            nitride_prepare::projection::source_edits(&loaded.prepared.data, language, &parse.tree)
+                .map_err(|error| (INVALID_REQUEST, error.into()))?;
+        Ok(json!({"nodes":nodes}))
+    }
+
+    /// A named literal token in a workspace language can open its grammar declaration.
+    fn syntax_definition(&self, uri: &str, offset: u32) -> Option<([u32; 2], Value)> {
+        let tree = self.analyses.get(uri)?.tree.as_ref()?;
+        let path = uri::to_path(uri)?;
+        let language = self.registry.workspace_language(&path)?;
+        let (rule, origin) = tree.nodes.iter().find_map(|node| {
+            if !(node.span[0]..node.span[1]).contains(&offset) {
+                return None;
+            }
+            let rule = &tree.grammar.language().rules[node.rule as usize];
+            (rule.lexical && matches!(rule.expr, nitride_core::Expr::Literal(_)))
+                .then_some((rule.name, node.span))
+        })?;
+        let buffers = self.buffers();
+        let uri_of = self.uri_of();
+        let mut index =
+            grammar_index::build(&language.entry.grammars, &|p| buffers.get(p), &uri_of);
+        if self.library_documents
+            && let Some(first) = language.entry.grammars.first()
+        {
+            index.add_libraries(&self.registry.libraries_at(first));
+        }
+        let definition = index.definition(rule, "")?;
+        let file = &index.files[definition.file];
+        let span = definition.item.name_span.map(|v| v as u32);
+        Some((
+            origin,
+            json!({"uri":file.uri,"range":range(&LineIndex::new(&file.text), span)}),
+        ))
+    }
+
     /// The file, language file or start rule named at a position of a `.nproj`.
-    fn project_definition(&mut self, uri: &str, params: &Value) -> Option<Value> {
+    fn project_definition(&mut self, uri: &str, params: &Value, links: bool) -> Option<Value> {
         let line = params["position"]["line"].as_u64()? as u32;
         let character = params["position"]["character"].as_u64()? as u32;
         let offset = self.current(uri)?.lines.offset(line, character) as usize;
@@ -893,9 +961,18 @@ impl<W: Write> Server<W> {
             text: buffers.get(&path)?,
         };
         let references = nitride_prepare::project_references(&source).ok()?;
-        let at = references
-            .iter()
-            .find(|r| r.span[0] <= offset && offset <= r.span[1])?;
+        let (at, span) = references.iter().find_map(|r| {
+            let span = crate::project_assist::reference_span(&source.text, r);
+            (span[0] <= offset && offset <= span[1]).then_some((r, span))
+        })?;
+        let result = |target| {
+            navigation::definition_locations(
+                &self.analyses[uri],
+                span.map(|n| n as u32),
+                vec![target],
+                links,
+            )
+        };
         if let Some(library) = &at.library {
             if !self.library_documents {
                 return None;
@@ -903,25 +980,44 @@ impl<W: Write> Server<W> {
             let source = nitride_prepare::stdlib::find(&library.name, &library.version)?
                 .sources
                 .first()?;
-            return Some(
+            return Some(result(
                 json!({"uri":source.uri,"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}}}),
-            );
+            ));
         }
         let uri_of = self.uri_of();
         if let Some(target) = &at.target {
             let start = json!({"line":0,"character":0});
-            return Some(json!({"uri":uri_of(target),"range":{"start":start,"end":start}}));
+            return Some(result(
+                json!({"uri":uri_of(target),"range":{"start":start,"end":start}}),
+            ));
         }
-        let grammars: Vec<PathBuf> = references
-            .iter()
-            .filter(|r| r.kind == "grammar")
-            .filter_map(|r| r.target.clone())
-            .collect();
-        let index = grammar_index::build(&grammars, &|p: &Path| buffers.get(p), &uri_of);
+        let open = |p: &Path| buffers.get(p);
+        let resolved =
+            crate::manifest::resolve_language(&source, &open, self.registry.natives()).ok();
+        // Direct inputs still support navigation when a manifest is invalid.
+        let grammars = resolved
+            .as_ref()
+            .map(|project| project.grammars.clone())
+            .unwrap_or_else(|| {
+                references
+                    .iter()
+                    .filter(|r| r.kind == "grammar")
+                    .filter_map(|r| r.target.clone())
+                    .collect()
+            });
+        let mut index = grammar_index::build(&grammars, &open, &uri_of);
+        if self.library_documents
+            && let Some(project) = resolved
+            && let Ok(libraries) = nitride_prepare::resolve_libraries(&source, &project.libraries)
+        {
+            index.add_libraries(&libraries);
+        }
         let rule = index.definition(&at.text, "")?;
         let file = &index.files[rule.file];
         let span = rule.item.name_span.map(|v| v as u32);
-        Some(json!({"uri":file.uri,"range":range(&LineIndex::new(&file.text), span)}))
+        Some(result(
+            json!({"uri":file.uri,"range":range(&LineIndex::new(&file.text), span)}),
+        ))
     }
 
     fn current(&mut self, uri: &str) -> Option<&Analysis> {
