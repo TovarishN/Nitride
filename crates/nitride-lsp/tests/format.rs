@@ -141,6 +141,38 @@ fn on_type_dedents_closing_brace() {
     );
 }
 
+#[test]
+fn a_language_declares_which_rules_indent() {
+    let dir = scratch("format-declared");
+    std::fs::write(
+        dir.join("nitride.nproj"),
+        "language Blocks { extensions .blocks; grammar Blocks.ngr; start Blocks.File; format indent Blocks.Block; }",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Blocks.ngr"),
+        "syntax module Blocks { syntax File = Block; syntax Block = \"begin\" (Block / \"item\")* \"end\"; }",
+    )
+    .unwrap();
+    let path = dir.join("sample.blocks");
+    let text = "begin\nitem\nbegin\n// nested\nitem\nend\nend\n";
+    let expected = "begin\n  item\n  begin\n    // nested\n    item\n  end\nend\n";
+    let edits = format_all(
+        &dir,
+        &[(path.clone(), text.to_owned())],
+        "textDocument/formatting",
+        json!({}),
+    );
+    assert_eq!(apply(text, &edits[0]), expected);
+    let repeated = format_all(
+        &dir,
+        &[(path, expected.to_owned())],
+        "textDocument/formatting",
+        json!({}),
+    );
+    assert_eq!(repeated[0], json!([]));
+}
+
 fn squeeze(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }

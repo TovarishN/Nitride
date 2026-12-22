@@ -88,6 +88,58 @@ fn keywords_at_statement_start() {
 }
 
 #[test]
+fn program_keywords_follow_the_grammar_context() {
+    let dir = calls("complete-contextual-keywords");
+    let program = dir.join("x.calls");
+    let statement = labels(&complete(&dir, &program, ""));
+    assert!(
+        statement.iter().any(|label| label == "let"),
+        "{statement:?}"
+    );
+    let expression = labels(&complete(&dir, &program, "let a = "));
+    assert!(
+        expression.iter().any(|label| label == "call"),
+        "{expression:?}"
+    );
+    assert!(
+        !expression.iter().any(|label| label == "let"),
+        "{expression:?}"
+    );
+    assert!(
+        !expression.iter().any(|label| label == "function"),
+        "{expression:?}"
+    );
+}
+
+#[test]
+fn program_completion_replaces_the_name_after_the_cursor_too() {
+    let dir = calls("complete-replace");
+    let path = dir.join("x.calls");
+    let messages = Session::run(
+        &dir,
+        vec![
+            open(&path, "let alpha=1;\nsum(alwrong);"),
+            request(
+                5,
+                "textDocument/completion",
+                json!({"textDocument":{"uri":uri(&path)},"position":{"line":1,"character":6}}),
+            ),
+        ],
+    );
+    let result = response(&messages, 5);
+    let alpha = result["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["label"] == "alpha")
+        .expect("alpha completion");
+    assert_eq!(
+        alpha["textEdit"],
+        json!({"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":11}},"newText":"alpha"})
+    );
+}
+
+#[test]
 fn completion_mid_edit() {
     let dir = calls("complete-mid-edit");
     for text in ["sum(", "let a=1;\nsu", "let ", ""] {

@@ -25,6 +25,7 @@ pub struct Entry {
     pub bindings: Vec<PathBuf>,
     pub mode: Mode,
     pub trivia: nitride_core::TriviaPolicy,
+    pub format_indent: Vec<nitride_prepare::FormatIndent>,
     /// Where a `.nproj` names the start rule.
     pub start_span: Option<[u32; 2]>,
 }
@@ -211,6 +212,7 @@ pub(crate) fn entry(language: ProjectLanguage) -> Entry {
         } else {
             Mode::Syntax
         },
+        format_indent: language.format_indent,
         name: language.name,
         extensions: language.extensions,
         grammars: language.grammars,
@@ -255,6 +257,7 @@ fn nitrogen(text: &str, folder: &Path) -> Parsed {
         };
         Ok(Entry {
             trivia: nitride_core::TriviaPolicy::Nitrogen,
+            format_indent: vec![],
             name: string("name")?,
             extensions: strings("extensions")?,
             grammars: strings("grammars")?

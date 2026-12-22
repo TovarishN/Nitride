@@ -118,6 +118,7 @@ fn prepare_nproj(
         })?
         .data;
     apply_trivia(&mut data, language.trivia);
+    apply_format_indent(&mut data, &language.format_indent, &project)?;
     with_bindings(&mut data, bindings);
     crate::apply_libraries(&mut data, &libraries);
     Ok(PreparedProject {
@@ -370,4 +371,38 @@ pub fn apply_trivia(data: &mut Value, policy: nitride_core::TriviaPolicy) {
     );
     data["source_hash"] = format!("{:x}", Sha256::digest(identity.as_bytes())).into();
     data["trivia"] = policy.name().into();
+}
+
+/// Validate the formatter's rule references and retain them as editor metadata.
+pub fn apply_format_indent(
+    data: &mut Value,
+    indent: &[crate::FormatIndent],
+    project: &Source,
+) -> Result<(), PrepareError> {
+    if indent.is_empty() {
+        return Ok(());
+    }
+    let mut names = Vec::new();
+    for entry in indent {
+        let valid = data["rules"].as_array().into_iter().flatten().any(|rule| {
+            rule["name"] == entry.rule && rule["lexical"] == false && rule["transparent"] != true
+        });
+        if !valid {
+            let [start, end] = entry.span;
+            let span = if project.text.get(start..end).is_some() {
+                entry.span
+            } else {
+                [0, 0]
+            };
+            return Err(project.project_error_at(
+                span,
+                format!("format indent needs a concrete syntax rule: {}", entry.rule),
+            ));
+        }
+        if !names.contains(&entry.rule.as_str()) {
+            names.push(&entry.rule);
+        }
+    }
+    data["format_indent"] = serde_json::json!(names);
+    Ok(())
 }

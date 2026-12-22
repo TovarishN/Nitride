@@ -27,7 +27,15 @@ pub struct ProjectLanguage {
     /// `.nbind` files for the catalogs' interfaces.
     pub bindings: Vec<PathBuf>,
     pub trivia: nitride_core::TriviaPolicy,
+    /// Syntax rules whose interior lines receive an additional indentation level.
+    pub format_indent: Vec<FormatIndent>,
     pub nitrogen: Option<NitrogenSection>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FormatIndent {
+    pub rule: String,
+    pub span: [usize; 2],
 }
 
 impl ProjectLanguage {
@@ -228,6 +236,7 @@ fn resolve_language(
     let mut bindings = Vec::new();
     let mut nitrogen: Option<NitrogenBlock> = None;
     let mut trivia = None;
+    let mut format_indent = Vec::new();
     let mut base_projects = Vec::new();
     let mut base = None;
     if let Some(node) = tree.field(item, "Base") {
@@ -281,6 +290,7 @@ fn resolve_language(
                 "Binding",
                 "Nitrogen",
                 "Trivia",
+                "FormatIndent",
             ],
         );
         match d.kind(m) {
@@ -325,6 +335,13 @@ fn resolve_language(
                         format!("unknown trivia policy; expected {}", natives.trivia_names()),
                     ));
                 }
+            }
+            "FormatIndent" => {
+                let rule = d.field(m, "Rule");
+                format_indent.push(FormatIndent {
+                    rule: rule.text,
+                    span: rule.span,
+                });
             }
             "Start" => {
                 if start.is_some() {
@@ -384,6 +401,11 @@ fn resolve_language(
             span,
         });
         trivia.get_or_insert(parent.trivia);
+        for rule in &mut parent.format_indent {
+            rule.span = span;
+        }
+        parent.format_indent.append(&mut format_indent);
+        format_indent = parent.format_indent;
     }
     if grammars.is_empty() {
         errors.push(source.error(name.span, "language needs a grammar"));
@@ -434,6 +456,7 @@ fn resolve_language(
         catalogs,
         bindings,
         trivia: trivia.unwrap_or_default(),
+        format_indent,
         nitrogen,
     })
 }
@@ -684,6 +707,7 @@ pub fn references(source: &Source) -> Result<Vec<ProjectReference>, PrepareError
                 "Binding",
                 "Nitrogen",
                 "Trivia",
+                "FormatIndent",
                 "Namespace",
                 "Source",
             ],
@@ -719,6 +743,16 @@ pub fn references(source: &Source) -> Result<Vec<ProjectReference>, PrepareError
             "Binding" => files("binding", d.fields(m, "Paths"), &mut found),
             "Source" => files("source", d.fields(m, "Paths"), &mut found),
             "Nitrogen" => members.extend(children(&tree, m, "Members")),
+            "FormatIndent" => {
+                let rule = d.field(m, "Rule");
+                found.push(ProjectReference {
+                    kind: "format-rule",
+                    text: rule.text,
+                    span: rule.span,
+                    target: None,
+                    library: None,
+                });
+            }
             "Start" => {
                 let rule = d.field(m, "Rule");
                 found.push(ProjectReference {

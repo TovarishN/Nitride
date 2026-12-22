@@ -51,6 +51,37 @@ pub fn parse_with_options<'g>(
     Ok(tree)
 }
 
+/// Word literals reached by the grammar at the end of a source prefix.
+/// Returns `None` if parsing stopped before the cursor or exceeded its limits.
+pub fn keyword_candidates<'g>(
+    language: &'g Language<'g>,
+    prefix: &str,
+    limits: Limits,
+) -> Option<Vec<&'g str>> {
+    let preprocessed = crate::preprocess::for_trivia(language.trivia, prefix, &[]);
+    let prefix = match &preprocessed {
+        Some(source) if !source.diagnostics.is_empty() => return None,
+        Some(source) => source.masked.as_deref().unwrap_or(prefix),
+        None => prefix,
+    };
+    if prefix.len() > u32::MAX as usize {
+        return None;
+    }
+    let mut parser = Parser::new(
+        language,
+        prefix,
+        limits,
+        ParseOptions::default(),
+        &[],
+        limits.parser_stack_bytes,
+    );
+    parser.keywords = Some(Default::default());
+    parser.rule(language.start, 0, 0).ok()?;
+    parser.trivia().ok()?;
+    (parser.furthest.max(parser.position) == prefix.len())
+        .then(|| parser.keywords.unwrap().into_iter().collect())
+}
+
 /// `parse_with_options` of text a trivia policy already preprocessed.
 pub(crate) fn parse_preprocessed<'g>(
     language: &'g Language<'g>,
@@ -273,6 +304,7 @@ struct Parser<'g, 'a> {
     label_ids: std::collections::HashMap<(usize, usize), u16>,
     source: &'a str,
     options: ParseOptions,
+    keywords: Option<std::collections::BTreeSet<&'g str>>,
     limits: Limits,
     position: usize,
     furthest: usize,
@@ -345,6 +377,7 @@ impl<'g, 'a> Parser<'g, 'a> {
             language,
             source,
             options,
+            keywords: None,
             limits,
             position: 0,
             furthest: 0,
@@ -817,6 +850,13 @@ impl<'g> Parser<'g, '_> {
             self.trivia()?;
         }
         let start = self.position;
+        if start == self.source.len()
+            && self.in_token == 1
+            && let Expr::Literal(text) = rule.expr
+            && !rule.except.contains(&text)
+        {
+            self.suggest_keyword(text);
+        }
         if let Expr::Pratt {
             prefixes,
             infixes,
@@ -1173,7 +1213,9 @@ impl<'g> Parser<'g, '_> {
                 let mark = self.mark();
                 let furthest = self.furthest;
                 let len = out.len();
+                let keywords = self.keywords.take();
                 let matched = self.expression(inner, lexical, None, 0, depth + 1, out);
+                self.keywords = keywords;
                 self.restore(mark);
                 self.furthest = furthest;
                 out.truncate(len);
@@ -1186,6 +1228,9 @@ impl<'g> Parser<'g, '_> {
                         .next()
                         .is_some_and(|c| c.is_alphabetic() || c == '_')
                     && text.chars().all(|c| c.is_alphanumeric() || c == '_');
+                if keyword && self.position == self.source.len() {
+                    self.suggest_keyword(text);
+                }
                 let end = self.position + text.len();
                 let boundary = !keyword
                     || self
@@ -1314,6 +1359,15 @@ impl<'g> Parser<'g, '_> {
             self.furthest = self.furthest.max(self.position);
         }
         Ok(result)
+    }
+
+    fn suggest_keyword(&mut self, text: &'g str) {
+        if let Some(keywords) = &mut self.keywords
+            && text.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && text.chars().all(|c| c.is_alphanumeric() || c == '_')
+        {
+            keywords.insert(text);
+        }
     }
     /// The lexical-block expression kinds. Kept out of [`Self::expression`]
     /// so their locals do not enlarge every recursive frame of ordinary
