@@ -100,7 +100,7 @@ impl<W: std::io::Write> super::Server<W> {
     }
     pub(super) fn schedule_languages(&mut self) {
         self.timing.languages(
-            self.documents.keys().map(String::as_str),
+            self.pending.iter().map(String::as_str),
             Instant::now(),
             self.debounce,
         );

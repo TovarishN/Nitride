@@ -70,6 +70,9 @@ impl<W: Write> Server<W> {
     }
     pub(super) fn changed_document(&mut self, uri: &str) -> io::Result<()> {
         self.navigation_grammars.clear();
+        self.cancel_projections(CONTENT_MODIFIED, "document changed", |_, target| {
+            target == uri
+        })?;
         if self.jobs.worker.is_none() {
             return Ok(());
         }
@@ -92,18 +95,22 @@ impl<W: Write> Server<W> {
         }
         self.reload = true;
         self.navigation_grammars.clear();
+        self.cancel_projections(CONTENT_MODIFIED, "workspace changed", |_, _| true)?;
         if self.jobs.worker.is_some() {
             self.jobs.workspace = self.jobs.changed();
             if let Some(active) = self
                 .jobs
                 .active
                 .as_ref()
-                .filter(|a| a.disk && !a.cancelled.load(Ordering::Relaxed))
+                .filter(|a| !a.cancelled.load(Ordering::Relaxed))
             {
-                self.disk_pending.insert(active.uri.clone());
+                if active.disk {
+                    self.disk_pending.insert(active.uri.clone());
+                } else {
+                    self.pending.insert(active.uri.clone());
+                }
             }
             self.jobs.cancel_active();
-            self.pending.extend(self.documents.keys().cloned());
             self.reject_waiting(CONTENT_MODIFIED, "workspace changed", |_| true)?;
         }
         Ok(())
@@ -129,6 +136,9 @@ impl<W: Write> Server<W> {
         if !id.is_number() && !id.is_string() {
             return Ok(());
         }
+        self.cancel_projections(REQUEST_CANCELLED, "request cancelled", |request, _| {
+            request == id
+        })?;
         self.reject_waiting(REQUEST_CANCELLED, "request cancelled", |w| {
             w.message["id"] == *id
         })
@@ -297,6 +307,10 @@ impl<W: Write> Server<W> {
             && self.disk_pending.is_empty()
             && self.jobs.active.is_none()
             && self.jobs.waiting.is_empty()
+            && self
+                .projections
+                .as_ref()
+                .is_none_or(syntax_projection::State::is_idle)
         {
             let id = self.jobs.shutdown_id.take().unwrap();
             self.send(json!({"jsonrpc":"2.0","id":id,"result":null}))?;

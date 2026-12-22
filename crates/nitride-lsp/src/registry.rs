@@ -458,6 +458,31 @@ impl Registry {
         })
     }
 
+    /// Whether extension-based program analysis may differ after a reload.
+    /// Built-ins are immutable across reloads and need not be prepared here.
+    pub(crate) fn program_changed(&self, before: &Self, path: &Path) -> bool {
+        match (
+            before.workspace_language(path),
+            self.workspace_language(path),
+        ) {
+            (None, None) => false,
+            (Some(old), Some(new)) => {
+                let changed = match (&old.current, &new.current) {
+                    (Some(old), Some(new)) => !Arc::ptr_eq(old, new),
+                    (None, None) => old.entry.name != new.entry.name,
+                    _ => true,
+                };
+                changed
+                    || old
+                        .errors
+                        .iter()
+                        .map(ToString::to_string)
+                        .ne(new.errors.iter().map(ToString::to_string))
+            }
+            _ => true,
+        }
+    }
+
     /// The grammar and catalog files navigation from `path` spans: every
     /// grammar and catalog of the languages that use it, else the file alone.
     pub fn grammar_set(&self, path: &Path) -> Vec<PathBuf> {

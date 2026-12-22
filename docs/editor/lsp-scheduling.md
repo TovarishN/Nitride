@@ -12,7 +12,7 @@ document and removes its old ready placement; edits in B do not postpone A.
 Unrelated requests, ignored notifications, stale versions and invalid transactions
 reset no deadline. Ready work runs oldest-ready first, with URI as a deterministic
 tie break. New requests and hot files cannot jump older ready work. There is still
-only one outstanding worker job; pending URIs coalesce newer versions.
+only one outstanding diagnostic job; pending URIs coalesce newer versions.
 
 Language inputs share a reload deadline because preparation affects the registry.
 Relevant grammar, catalog, binding, project and workspace changes invalidate the
@@ -61,9 +61,25 @@ languages and previous analyses are shared with `Arc`; flat trees are not copied
 for a job. Existing canonical-path lookup preserves open-buffer precedence.
 Only the main thread commits a result or writes JSON-RPC.
 
+## Syntax projection
+
+`nitride/syntaxTokens` accepts full source text and returns rewrite spans in
+UTF-8 bytes. With positive debounce, a separate worker handles projection.
+Diagnostics and unrelated requests can proceed while projection runs. If a
+diagnostic snapshot has the same source and loaded language, projection can
+materialize and reuse it. Request-only buffers and text that differs from the
+snapshot use the recovering parser with the submitted text.
+
+The worker accepts at most 16 active and queued requests and 32 MiB of
+combined source text. An overflow receives ServerCancelled. Client cancellation
+returns RequestCancelled. An edit, close or reopen of the URI, or a relevant
+language-input change, invalidates the request with ContentModified. The main
+loop suppresses late replies. Zero-debounce sessions retain synchronous
+projection. The queue limit applies after message decoding.
+
 ## Lifecycle and remaining boundaries
 
-Shutdown drains accepted analyses and waiting requests before acknowledging.
+Shutdown drains accepted analyses, projections and waiting requests before acknowledging.
 Pipelined exit/EOF after an accepted shutdown preserves that barrier; bare
 exit/EOF terminates without joining in-flight analysis. Late results are dropped.
 
@@ -84,11 +100,20 @@ release panic-isolation guarantee is added.
 
 Registry preparation/reload, grammar-index construction, request response
 formatting and RPC writes remain synchronous on the message loop. Continuous
-edits can keep their own document waiting for quiet; shared language-input
-changes still affect all open documents under the current registry invalidation
-policy. Language-scoped reloads remain a possible follow-up. No end-to-end GUI latency claim is made here.
+edits can keep their own document waiting for quiet. After a reload, settled
+ordinary documents are reanalyzed only when their selected workspace language,
+its availability or its preparation errors change. Disk diagnostics also retain work and results
+for unchanged languages. The server still refreshes authoring and signed
+documents conservatively after registry changes. During a pending reload it
+retains a workspace-wide barrier for in-flight work and deferred requests.
+Registry preparation and discovery remain shared. No GUI latency claim is made
+here.
 
 ## Evidence and reproduction
+
+The [milestone 3 benchmarks](../benchmarks/reports/editor-milestone-3.md)
+measure native LSP responsiveness during syntax projection and the work
+avoided after a language reload.
 
 The original framed regressions reproduced diagnostic starvation under unrelated
 traffic and unscheduled idle file-watch reloads. Background integration briefly
