@@ -51,7 +51,8 @@ class VersionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         for name in ['Cargo.toml', 'Cargo.lock', 'editors/vscode/package.json',
-                     'editors/vscode/package-lock.json', 'scripts/version.py']:
+                     'editors/vscode/package-lock.json', 'editors/zed/extension.toml',
+                     'editors/zed/Cargo.toml', 'editors/zed/Cargo.lock', 'scripts/version.py']:
             destination = self.root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             if (ROOT / name).exists():

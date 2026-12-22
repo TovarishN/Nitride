@@ -122,9 +122,51 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  zed:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Build and verify the Zed extension
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target wasm32-wasip2
+          rustup override set "$RUST_TOOLCHAIN"
+          cargo test --locked --manifest-path editors/zed/Cargo.toml
+          cargo build --locked --release --target wasm32-wasip2 --manifest-path editors/zed/Cargo.toml
+      - name: Archive the installable Zed extension
+        run: |
+          version=$(python scripts/version.py check)
+          mkdir -p zed-dist
+          python - "$version" <<'PY'
+          from pathlib import Path
+          import sys
+          import zipfile
+
+          version = sys.argv[1]
+          zed = Path("editors/zed")
+          path = Path("zed-dist") / f"nitride-{version}-zed.zip"
+          with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+              for name in ("extension.toml", "Cargo.toml", "Cargo.lock", "LICENSE", "README.md"):
+                  archive.write(zed / name, f"nitride-zed/{name}")
+              for folder in ("src", "languages"):
+                  for file in sorted((zed / folder).rglob("*")):
+                      if file.is_file():
+                          archive.write(file, Path("nitride-zed") / file.relative_to(zed))
+              archive.write(zed / "target/wasm32-wasip2/release/nitride_zed.wasm", "nitride-zed/extension.wasm")
+          PY
+          python -m zipfile -t "zed-dist/nitride-$version-zed.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nitride-zed
+          path: zed-dist/*.zip
+          if-no-files-found: error
+
   publish:
-    needs: [version, native]
-    if: ${{ always() && !cancelled() && needs.version.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish) }}
+    needs: [version, native, zed]
+    if: ${{ always() && !cancelled() && needs.zed.result == 'success' && needs.version.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -141,12 +183,20 @@ jobs:
           pattern: native-*
           merge-multiple: true
           path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: nitride-zed
+          path: zed-dist
       - name: Verify all three targets, archives, VSIXs and checksums
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           python scripts/version.py check --tag "$RELEASE_TAG"
           python scripts/release/package.py verify
+          zed="nitride-${RELEASE_TAG#v}-zed.zip"
+          python -m zipfile -t "zed-dist/$zed"
+          cp "zed-dist/$zed" dist/
+          (cd dist && sha256sum "$zed" >> SHA256SUMS.txt)
       - name: Create draft, upload assets and publish complete release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -155,7 +205,11 @@ jobs:
           if gh release view "$RELEASE_TAG" --json isDraft > release-state.json 2>/dev/null; then
             python -c 'import json; assert json.load(open("release-state.json"))["isDraft"], "Refusing to overwrite a published release"'
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft --generate-notes --title "Nitride $RELEASE_TAG"
+            notes=()
+            if [[ -f "docs/releases/${RELEASE_TAG#v}.md" ]]; then
+              notes=(--notes-file "docs/releases/${RELEASE_TAG#v}.md")
+            fi
+            gh release create "$RELEASE_TAG" --verify-tag --draft --generate-notes "${notes[@]}" --title "Nitride $RELEASE_TAG"
           fi
           gh release upload "$RELEASE_TAG" dist/* --clobber
           gh release edit "$RELEASE_TAG" --draft=false
