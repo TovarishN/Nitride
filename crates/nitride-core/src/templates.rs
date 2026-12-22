@@ -1,4 +1,7 @@
 //! Bounded document-local declarative templates. No host handler runs here.
+use crate::semantic::incremental::{
+    Anchor, Resolution, Revision, local_resolution, read_dependencies,
+};
 use crate::syntax::access::SyntaxAccess;
 use crate::*;
 use std::{collections::HashMap, rc::Rc};
@@ -80,7 +83,7 @@ impl<'g, 'a> Compiler<'g, 'a> {
         };
         self.field(id, label)
     }
-    fn bind(&mut self) -> Result<(), Diagnostic> {
+    fn bind(&mut self, mut revision: Option<&mut Revision<'_, 'g>>) -> Result<(), Diagnostic> {
         let mut stack = vec![(self.tree.root(), None)];
         let mut visited = vec![false; self.tree.nodes().len()];
         while let Some((id, owner)) = stack.pop() {
@@ -99,6 +102,22 @@ impl<'g, 'a> Compiler<'g, 'a> {
                         self.span(id),
                         "nested template definitions are not admitted",
                     ));
+                }
+                if let Some(revision) = revision.as_deref_mut()
+                    && let Action::Template { field, .. } = self.action(id)
+                {
+                    let span = self
+                        .tree
+                        .field(id, field)
+                        .map_or([self.span(id)[0]; 2], |name| self.span(name));
+                    revision.declare(
+                        Anchor {
+                            rule: self.tree.nodes()[id as usize].rule,
+                            span,
+                        },
+                        id,
+                        revision.document(),
+                    );
                 }
                 Some(id)
             } else {
@@ -140,6 +159,16 @@ impl<'g, 'a> Compiler<'g, 'a> {
                 Action::Alias { kind, .. } => {
                     let name = self.name(id)?;
                     if !self.recovering || !self.missing.contains(&name) {
+                        if let Some(revision) = revision.as_deref_mut() {
+                            revision.declare(
+                                Anchor {
+                                    rule: self.tree.nodes()[id as usize].rule,
+                                    span: self.span(name),
+                                },
+                                id,
+                                revision.document(),
+                            );
+                        }
                         globals.entry((kind, self.text(name))).or_default().push(id);
                     }
                 }
@@ -151,6 +180,16 @@ impl<'g, 'a> Compiler<'g, 'a> {
                     })?;
                     let name = self.name(id)?;
                     if !self.recovering || !self.missing.contains(&name) {
+                        if let Some(revision) = revision.as_deref_mut() {
+                            revision.declare(
+                                Anchor {
+                                    rule: self.tree.nodes()[id as usize].rule,
+                                    span: self.span(name),
+                                },
+                                id,
+                                revision.scope(owner),
+                            );
+                        }
                         locals
                             .entry((owner, kind, self.text(name)))
                             .or_default()
@@ -214,23 +253,65 @@ impl<'g, 'a> Compiler<'g, 'a> {
                     continue;
                 }
                 let text = self.text(name);
-                let found = self.owner[id as usize]
-                    .and_then(|owner| {
-                        kinds.iter().find_map(|kind| {
-                            locals.get(&(owner, *kind, text)).map(|ids| (*kind, ids))
+                let owner = self.owner[id as usize];
+                let selected = if let Some(revision) = revision.as_deref_mut() {
+                    let document = revision.document();
+                    let scope = owner.map_or(document, |owner| revision.scope(owner));
+                    let candidates = |ids: Option<&Vec<Id>>| match ids.map(Vec::as_slice) {
+                        None | Some([]) => Candidates::Missing,
+                        Some([id]) => Candidates::Unique(revision.declaration(*id)),
+                        _ => Candidates::Ambiguous,
+                    };
+                    let dependencies = read_dependencies(
+                        owner
+                            .into_iter()
+                            .flat_map(|owner| kinds.iter().map(move |&kind| (owner, kind)))
+                            .map(|(owner, kind)| NameDependency {
+                                scope,
+                                kind,
+                                candidates: candidates(locals.get(&(owner, kind, text))),
+                            })
+                            .chain(kinds.iter().map(|&kind| NameDependency {
+                                scope: document,
+                                kind,
+                                candidates: candidates(globals.get(&(kind, text))),
+                            })),
+                    );
+                    match revision.lookup(
+                        Anchor {
+                            rule: self.tree.nodes()[id as usize].rule,
+                            span: self.span(name),
+                        },
+                        scope,
+                        dependencies,
+                        |read| Ok(local_resolution(read)),
+                    )? {
+                        Resolution::Local(kind, declaration) => {
+                            Some((kind, revision.site(declaration).1))
+                        }
+                        _ => None,
+                    }
+                } else {
+                    owner
+                        .and_then(|owner| {
+                            kinds.iter().find_map(|kind| {
+                                locals.get(&(owner, *kind, text)).map(|ids| (*kind, ids))
+                            })
                         })
-                    })
-                    .or_else(|| {
-                        kinds
-                            .iter()
-                            .find_map(|kind| globals.get(&(*kind, text)).map(|ids| (*kind, ids)))
-                    });
-                if let Some((kind, ids)) = found.filter(|(_, ids)| ids.len() == 1) {
-                    bound.insert(id, ids[0]);
+                        .or_else(|| {
+                            kinds.iter().find_map(|kind| {
+                                globals.get(&(*kind, text)).map(|ids| (*kind, ids))
+                            })
+                        })
+                        .filter(|(_, ids)| ids.len() == 1)
+                        .map(|(kind, ids)| (kind, ids[0]))
+                };
+                if let Some((kind, declaration)) = selected {
+                    bound.insert(id, declaration);
                     observations.push(Binding {
                         kind,
                         span: self.span(name),
-                        symbol: self.span(self.name(ids[0])?)[0],
+                        symbol: self.span(self.name(declaration)?)[0],
                     });
                 } else {
                     binding_errors.push(Diagnostic::new(
@@ -594,6 +675,7 @@ pub(crate) fn compile_mode<'g>(
     tree: &dyn SyntaxAccess<'g>,
     limits: Limits,
     recovering: bool,
+    revision: Option<&mut Revision<'_, 'g>>,
 ) -> Result<Program<'g>, Diagnostic> {
     if tree.nodes().len() as u64 > limits.work {
         return Err(Diagnostic::new(
@@ -635,7 +717,7 @@ pub(crate) fn compile_mode<'g>(
                 .map_or_else(Vec::new, |r| r.diagnostics.clone()),
         },
     };
-    c.bind()?;
+    c.bind(revision)?;
     // Cyclic queries can temporarily lack a result even when an operation in
     // the component fixes its nominal type. Revisit those dependencies until
     // facts stabilize, then use constraints from that final pass. Pure cycles

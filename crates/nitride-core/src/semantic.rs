@@ -3,6 +3,13 @@ use crate::syntax::access::SyntaxAccess;
 use crate::*;
 use std::collections::HashMap;
 
+pub(crate) mod incremental;
+use incremental::{Anchor, Resolution, Revision};
+pub use incremental::{
+    Candidates, DeclarationId, DeclarationIdentity, NameDependency, ReferenceIdentity, ScopeId,
+    SemanticFacts, SemanticReuse, compile_editor_revision,
+};
+
 #[derive(Debug)]
 pub enum HirKind<'g> {
     /// A damaged or invalid value. Never admitted to execution.
@@ -174,6 +181,16 @@ pub(crate) fn compile_mode<'g>(
     limits: Limits,
     recovering: bool,
 ) -> Result<Program<'g>, Diagnostic> {
+    compile_mode_with_revision(language, tree, limits, recovering, None)
+}
+
+pub(crate) fn compile_mode_with_revision<'g>(
+    language: &'g Language<'g>,
+    tree: &dyn SyntaxAccess<'g>,
+    limits: Limits,
+    recovering: bool,
+    mut revision: Option<&mut Revision<'_, 'g>>,
+) -> Result<Program<'g>, Diagnostic> {
     check_storage(language, tree)?;
     if language.rules.iter().any(|r| {
         matches!(
@@ -184,7 +201,7 @@ pub(crate) fn compile_mode<'g>(
                 | Action::Expand { .. }
         )
     }) {
-        return crate::templates::compile_mode(language, tree, limits, recovering);
+        return crate::templates::compile_mode(language, tree, limits, recovering, revision);
     }
     // Every template is validated on each compile, used or not.
     let templates = if language.helpers.is_empty() {
@@ -221,6 +238,7 @@ pub(crate) fn compile_mode<'g>(
         Some(&mut program),
         &mut type_errors,
         recovering,
+        revision.as_deref_mut(),
     )?;
     if !binding_errors.is_empty() && !recovering {
         binding_errors.sort_by_key(|e| e.span[0]);
@@ -240,6 +258,7 @@ pub(crate) fn compile_mode<'g>(
         origins: templates.as_ref().map(|_| Vec::new()),
         active: Vec::new(),
         work: tree.nodes().len() as u64,
+        revision,
     };
     lowerer.lower_tree(tree, &bound, None)?;
     let Lowerer {
@@ -267,6 +286,7 @@ fn bind<'g>(
     mut program: Option<&mut Program<'g>>,
     type_errors: &mut Vec<Diagnostic>,
     recovering: bool,
+    mut revision: Option<&mut Revision<'_, 'g>>,
 ) -> Result<(Bound<'g>, Vec<Diagnostic>), Diagnostic> {
     let mut environment = HashMap::<(&'g str, &str), (u32, u32)>::new();
     let mut bound = Bound::default();
@@ -281,6 +301,9 @@ fn bind<'g>(
             .rules
             .get(node.rule as usize)
             .ok_or_else(|| Diagnostic::new("grammar", node.span, "unknown syntax kind"))?;
+        if revision.is_some() && id.is_multiple_of(256) {
+            check_cancellation(node.span)?;
+        }
         match rule.action {
             Action::Reference {
                 field: label,
@@ -299,74 +322,80 @@ fn bind<'g>(
                 if recovering && text.is_empty() {
                     continue;
                 }
-                // All local kinds precede all builtins, matching Nitrogen Project.Lookup.
-                if let Some((kind, binding)) = kinds
-                    .iter()
-                    .find_map(|kind| environment.get(&(*kind, text)).copied().map(|b| (*kind, b)))
-                {
-                    bound.references.insert(id as u32, binding);
-                    if let Some(program) = program.as_deref_mut() {
-                        program.bindings.push(Binding {
+                let span = tree.nodes()[name as usize].span;
+                let local = || {
+                    kinds.iter().find_map(|kind| {
+                        environment
+                            .get(&(*kind, text))
+                            .copied()
+                            .map(|binding| (*kind, binding))
+                    })
+                };
+                let resolution = if let Some(revision) = revision.as_deref_mut() {
+                    let scope = revision.document();
+                    let dependencies = incremental::read_dependencies(kinds.iter().map(|&kind| {
+                        NameDependency {
+                            scope,
                             kind,
-                            span: tree.nodes()[name as usize].span,
-                            symbol: binding.0,
-                        });
+                            candidates: environment
+                                .get(&(kind, text))
+                                .map_or(Candidates::Missing, |&(_, node)| {
+                                    Candidates::Unique(revision.declaration(node))
+                                }),
+                        }
+                    }));
+                    revision.lookup(
+                        Anchor {
+                            rule: node.rule,
+                            span,
+                        },
+                        scope,
+                        dependencies,
+                        |read| match incremental::local_resolution(read) {
+                            Resolution::Missing => {
+                                external_name(&rule.action, kinds, text, node.span)
+                            }
+                            local => Ok(local),
+                        },
+                    )?
+                } else if let Some((kind, binding)) = local() {
+                    observe_local(&mut bound, &mut program, id as u32, kind, span, binding);
+                    continue;
+                } else {
+                    external_name(&rule.action, kinds, text, node.span)?
+                };
+                match resolution {
+                    Resolution::Local(kind, declaration) => {
+                        let binding = revision.as_ref().unwrap().site(declaration);
+                        observe_local(&mut bound, &mut program, id as u32, kind, span, binding);
                     }
-                } else if let Action::Call { builtins, .. } = rule.action {
-                    for (i, builtin) in builtins.iter().enumerate() {
-                        if builtin.kind.is_empty()
-                            || builtin.name.is_empty()
-                            || !kinds.contains(&builtin.kind)
-                            || builtins[..i]
-                                .iter()
-                                .any(|b| b.kind == builtin.kind && b.name == builtin.name)
-                        {
-                            return Err(Diagnostic::new(
-                                "grammar",
-                                node.span,
-                                "invalid builtin call table",
-                            ));
+                    Resolution::Value(value) => {
+                        bound.values.insert(id as u32, value);
+                        if let Some(program) = program.as_deref_mut() {
+                            program.builtin_bindings.push(BuiltinBinding {
+                                kind: value.kind,
+                                name: value.name,
+                                span,
+                            });
                         }
                     }
-                    if let Some(builtin) = kinds.iter().find_map(|kind| {
-                        builtins.iter().find(|b| b.kind == *kind && b.name == text)
-                    }) {
+                    Resolution::Call(builtin) => {
                         bound.calls.insert(id as u32, builtin.candidates);
                         if let Some(program) = program.as_deref_mut() {
                             program.builtin_bindings.push(BuiltinBinding {
                                 kind: builtin.kind,
                                 name: builtin.name,
-                                span: tree.nodes()[name as usize].span,
+                                span,
                             });
                         }
-                    } else {
+                    }
+                    Resolution::Missing => {
                         binding_errors.push(Diagnostic::new(
                             "binding",
-                            tree.nodes()[name as usize].span,
+                            span,
                             format!("unresolved name {text}"),
                         ));
                     }
-                } else if let Some(value) = match rule.action {
-                    // Built-in values follow every local kind, in authored kind order.
-                    Action::Reference { values, .. } => kinds
-                        .iter()
-                        .find_map(|kind| values.iter().find(|v| v.kind == *kind && v.name == text)),
-                    _ => None,
-                } {
-                    bound.values.insert(id as u32, value);
-                    if let Some(program) = program.as_deref_mut() {
-                        program.builtin_bindings.push(BuiltinBinding {
-                            kind: value.kind,
-                            name: value.name,
-                            span: tree.nodes()[name as usize].span,
-                        });
-                    }
-                } else {
-                    binding_errors.push(Diagnostic::new(
-                        "binding",
-                        tree.nodes()[name as usize].span,
-                        format!("unresolved name {text}"),
-                    ));
                 }
             }
             Action::Declare {
@@ -405,6 +434,17 @@ fn bind<'g>(
                         ));
                     }
                 }
+                if let Some(revision) = revision.as_deref_mut() {
+                    let span = tree.nodes()[name as usize].span;
+                    revision.declare(
+                        Anchor {
+                            rule: node.rule,
+                            span,
+                        },
+                        id as u32,
+                        revision.document(),
+                    );
+                }
                 environment.insert(
                     (
                         kind,
@@ -428,6 +468,61 @@ fn bind<'g>(
     Ok((bound, binding_errors))
 }
 
+fn observe_local<'g>(
+    bound: &mut Bound<'g>,
+    program: &mut Option<&mut Program<'g>>,
+    node: u32,
+    kind: &'g str,
+    span: [u32; 2],
+    binding: (u32, u32),
+) {
+    bound.references.insert(node, binding);
+    if let Some(program) = program.as_deref_mut() {
+        program.bindings.push(Binding {
+            kind,
+            span,
+            symbol: binding.0,
+        });
+    }
+}
+
+/// External names follow every local kind, in authored kind order.
+fn external_name<'g>(
+    action: &Action<'g>,
+    kinds: &[&str],
+    text: &str,
+    span: [u32; 2],
+) -> Result<Resolution<'g>, Diagnostic> {
+    match action {
+        Action::Call { builtins, .. } => {
+            for (i, builtin) in builtins.iter().enumerate() {
+                if builtin.kind.is_empty()
+                    || builtin.name.is_empty()
+                    || !kinds.contains(&builtin.kind)
+                    || builtins[..i]
+                        .iter()
+                        .any(|b| b.kind == builtin.kind && b.name == builtin.name)
+                {
+                    return Err(Diagnostic::new(
+                        "grammar",
+                        span,
+                        "invalid builtin call table",
+                    ));
+                }
+            }
+            Ok(kinds
+                .iter()
+                .find_map(|kind| builtins.iter().find(|b| b.kind == *kind && b.name == text))
+                .map_or(Resolution::Missing, Resolution::Call))
+        }
+        Action::Reference { values, .. } => Ok(kinds
+            .iter()
+            .find_map(|kind| values.iter().find(|v| v.kind == *kind && v.name == text))
+            .map_or(Resolution::Missing, Resolution::Value)),
+        _ => unreachable!("only references and calls resolve names"),
+    }
+}
+
 fn parse_templates<'g>(
     language: &'g Language<'g>,
     limits: Limits,
@@ -448,7 +543,7 @@ fn parse_templates<'g>(
         let (tree, found) = parse_template(language, text, category, holes, limits)
             .map_err(|e| invalid(&e.message))?;
         let bound = if bind_names {
-            let (bound, errors) = bind(language, &tree, None, &mut Vec::new(), false)
+            let (bound, errors) = bind(language, &tree, None, &mut Vec::new(), false, None)
                 .map_err(|e| invalid(&e.message))?;
             if let Some(error) = errors.first() {
                 return Err(invalid(&error.message));
@@ -509,7 +604,34 @@ fn parse_templates<'g>(
     })
 }
 
-struct Lowerer<'g, 'p> {
+fn select_overload<'g>(
+    language: &Language<'_>,
+    candidates: &[u16],
+    argument: impl Fn(usize) -> Option<&'g str>,
+    count: usize,
+    span: [u32; 2],
+) -> Result<incremental::Overload, Diagnostic> {
+    let mut selected = None;
+    for &candidate in candidates {
+        let signature = language
+            .operations
+            .get(candidate as usize)
+            .ok_or_else(|| Diagnostic::new("grammar", span, "unknown overload operation"))?;
+        if signature.inputs.len() == count
+            && signature
+                .inputs
+                .iter()
+                .enumerate()
+                .all(|(index, ty)| argument(index) == Some(*ty))
+            && selected.replace(candidate).is_some()
+        {
+            return Ok(Err(()));
+        }
+    }
+    Ok(Ok(selected))
+}
+
+struct Lowerer<'g, 'p, 'old> {
     recovering: bool,
     language: &'g Language<'g>,
     limits: Limits,
@@ -521,9 +643,10 @@ struct Lowerer<'g, 'p> {
     origins: Option<Vec<Vec<Origin>>>,
     active: Vec<u16>,
     work: u64,
+    revision: Option<&'p mut Revision<'old, 'g>>,
 }
 
-impl<'g> Lowerer<'g, '_> {
+impl<'g> Lowerer<'g, '_, '_> {
     fn push(&mut self, node: HirNode<'g>, depth: u32, origin: Origin) -> u32 {
         let id = self.program.nodes.len() as u32;
         self.program.nodes.push(node);
@@ -741,38 +864,44 @@ impl<'g> Lowerer<'g, '_> {
                                 } else {
                                     bound.calls.get(&(id as u32)).copied().unwrap_or(&[])
                                 };
-                            let mut selected = None;
-                            let mut ambiguous = false;
-                            for candidate in candidates {
-                                let signature = language
-                                    .operations
-                                    .get(*candidate as usize)
-                                    .ok_or_else(|| {
-                                        Diagnostic::new(
-                                            "grammar",
-                                            node.span,
-                                            "unknown overload operation",
-                                        )
-                                    })?;
-                                if signature.inputs.len() == args.len()
-                                    && args.iter().zip(signature.inputs).all(|(arg, ty)| {
-                                        self.program.nodes[*arg as usize].ty == *ty
-                                    })
-                                {
-                                    if selected.is_some() {
-                                        ambiguous = true;
-                                        break;
-                                    }
-                                    selected = Some(*candidate);
-                                }
-                            }
-                            if selected.is_none() || ambiguous {
+                            let select = || {
+                                select_overload(
+                                    language,
+                                    candidates,
+                                    |index| {
+                                        args.get(index)
+                                            .map(|id| self.program.nodes[*id as usize].ty)
+                                    },
+                                    args.len(),
+                                    node.span,
+                                )
+                            };
+                            let decision = if expansion.is_none()
+                                && let Some(revision) = self.revision.as_deref_mut()
+                            {
+                                let arguments = args
+                                    .iter()
+                                    .map(|id| self.program.nodes[*id as usize].ty)
+                                    .collect();
+                                revision.overload(
+                                    Anchor {
+                                        rule: node.rule,
+                                        span: node.span,
+                                    },
+                                    candidates,
+                                    arguments,
+                                    select,
+                                )?
+                            } else {
+                                select()?
+                            };
+                            let Ok(Some(selected)) = decision else {
                                 self.error(
                                     expansion,
                                     Diagnostic::new(
                                         "type",
                                         node.span,
-                                        if ambiguous {
+                                        if decision.is_err() {
                                             "ambiguous exact overload"
                                         } else {
                                             "no exact overload"
@@ -796,8 +925,8 @@ impl<'g> Lowerer<'g, '_> {
                                     origin,
                                 ));
                                 continue;
-                            }
-                            selected.unwrap()
+                            };
+                            selected
                         }
                         _ => unreachable!(),
                     };

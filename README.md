@@ -251,9 +251,9 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings -A
 cargo run --locked -p nitride-prepare --example bootstrap -- --check
 ```
 
-The [CI workflow](.github/workflows/ci.yml) runs native checks on Linux, macOS,
-and Windows. Recorded evidence describes specific checkpoints; it is not a claim
-that tests were rerun for every documentation update.
+The [CI workflow](.github/workflows/ci.yml) runs native checks on Linux and
+Windows. The [release workflow](.github/workflows/release.yml) still builds and
+verifies the macOS release package.
 
 Optional live Nitrogen differential checks require a sibling `../Nitrogen` checkout
 and the .NET 10 SDK. If needed, set `-p:NitrogenRoot=/absolute/path/to/Nitrogen`
