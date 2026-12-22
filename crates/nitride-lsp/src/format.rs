@@ -1,10 +1,11 @@
 //! Formatting: whitespace at the start and end of lines, blank-line runs and
-//! the end of the file. Lines are indented by their `{ }` block; lines inside
+//! the end of the file. Lines are indented by declared syntax rules or their
+//! default `{ }` block; lines inside
 //! an unclosed `(` or `[` keep their indentation, as do lines that start
 //! inside a token or block comment. Comment-only lines take the indentation
 //! of the next code line. Tokens, line breaks and spaces within lines never
 //! change.
-use crate::analysis::Analysis;
+use crate::analysis::{Analysis, Grammar};
 use crate::server::range;
 use serde_json::{Value, json};
 
@@ -115,6 +116,37 @@ fn lines(analysis: &Analysis, mask: &[u8]) -> Vec<Line> {
     out
 }
 
+fn declared_indents(analysis: &Analysis) -> Option<Vec<usize>> {
+    let tree = analysis.tree.as_ref()?;
+    let Grammar::Workspace(loaded) = &tree.grammar else {
+        return None;
+    };
+    let rules = loaded.prepared.data["format_indent"].as_array()?;
+    let names: std::collections::HashSet<_> = rules.iter().filter_map(Value::as_str).collect();
+    let mut changes = vec![0i64; analysis.lines.line_count() as usize];
+    for (id, node) in tree.nodes.iter().enumerate() {
+        if !names.contains(tree.rule(id as u32).name) {
+            continue;
+        }
+        let first = analysis.lines.line_at(node.span[0]) + 1;
+        let last = analysis.lines.line_at(node.span[1]);
+        if first < last {
+            changes[first] += 1;
+            changes[last] -= 1;
+        }
+    }
+    let mut indent = 0;
+    Some(
+        changes
+            .into_iter()
+            .map(|change| {
+                indent += change;
+                indent as usize
+            })
+            .collect(),
+    )
+}
+
 /// `TextEdit`s formatting lines `first..=last`; with `end_of_file`, the
 /// end-of-file rule applies when the last line is among them.
 pub fn edits(
@@ -128,6 +160,7 @@ pub fn edits(
     let text = analysis.lines.text();
     let mask = opaque(analysis);
     let lines = lines(analysis, &mask);
+    let declared = declared_indents(analysis);
     let unit = if spaces {
         " ".repeat(tab_size.clamp(1, 16) as usize)
     } else {
@@ -138,9 +171,14 @@ pub fn edits(
         let t = text[l.start..l.end].trim_start();
         t.starts_with("//") || t.starts_with("/*")
     };
-    let level = |l: &Line| {
-        let starts_closing = text[l.start..l.end].trim_start().starts_with('}');
-        l.braces.saturating_sub(usize::from(starts_closing))
+    let level = |i: usize, l: &Line| {
+        declared.as_ref().map_or_else(
+            || {
+                let starts_closing = text[l.start..l.end].trim_start().starts_with('}');
+                l.braces.saturating_sub(usize::from(starts_closing))
+            },
+            |levels| levels[i],
+        )
     };
     // Trailing blank lines belong to the end-of-file rule.
     let content_lines = lines.iter().rposition(|l| !blank(l)).map_or(0, |i| i + 1);
@@ -175,17 +213,19 @@ pub fn edits(
         if trailing_at < line.end && !line.token_continues {
             edits.push(json!({"range": range(&analysis.lines, [trailing_at as u32, line.end as u32]), "newText": ""}));
         }
-        if line.brackets > 0 {
+        if declared.is_none() && line.brackets > 0 {
             continue;
         }
         // A comment line is indented like the next code line.
         let target = if comment(line) {
-            lines[n..content_lines]
+            lines[..content_lines]
                 .iter()
-                .find(|l| !blank(l) && !comment(l))
-                .map_or(level(line), level)
+                .enumerate()
+                .skip(n)
+                .find(|(_, l)| !blank(l) && !comment(l))
+                .map_or_else(|| level(n, line), |(i, next)| level(i, next))
         } else {
-            level(line)
+            level(n, line)
         };
         let wanted = unit.repeat(target);
         if content[..leading] != wanted {

@@ -74,6 +74,35 @@ fn composition_prepares_relative_inputs_and_detects_cycles() {
 }
 
 #[test]
+fn indentation_references_are_inherited_and_validated() {
+    let root = directory();
+    let base = root.join("Base.nproj");
+    let derived = root.join("Derived.nproj");
+    std::fs::write(
+        root.join("Test.ngr"),
+        "syntax module Test { token Word = \"item\"; syntax Block = \"begin\" Word* \"end\"; }",
+    )
+    .unwrap();
+    std::fs::write(
+        &base,
+        "language Base { grammar Test.ngr; start Test.Block; format indent Test.Block; }",
+    )
+    .unwrap();
+    let text = "language Derived extends Base.nproj { format indent Test.Block; }";
+    std::fs::write(&derived, text).unwrap();
+    assert_eq!(
+        prepare_project(&derived).unwrap().data["format_indent"],
+        serde_json::json!(["Test.Block"])
+    );
+    let invalid = text.replace("Test.Block", "Test.Word");
+    std::fs::write(&derived, &invalid).unwrap();
+    let error = prepare_project(&derived).unwrap_err();
+    assert!(error.message.contains("concrete syntax rule"));
+    assert_eq!(&invalid[error.span[0]..error.span[1]], "Test.Word");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn project_is_relocatable_and_output_is_validated_before_replacement() {
     let a = directory();
     let b = directory();

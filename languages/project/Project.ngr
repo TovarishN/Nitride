@@ -16,7 +16,8 @@ syntax module NitrideProject
   syntax Workspace = "workspace" "{" Includes:Include* "}";
   syntax Include = "include" Path:Path ";";
   syntax Language = "language" Name:Identifier Base:("extends" Path)? "{" Members:Member* "}";
-  syntax Member = Extensions / Grammar / Start / Catalog / Binding / Trivia / Nitrogen / Library;
+  syntax Member = Extensions / Grammar / Start / Catalog / Binding / Trivia / Nitrogen / Library / FormatIndent;
+  syntax FormatIndent = "format" "indent" Rule:QualifiedName ";";
   syntax Library = "library" Name:QualifiedName "version" Version:Version ";";
   syntax Extensions = "extensions" Items:(Extension; ",")+ ";";
   syntax Grammar = "grammar" Paths:(Path; ",")+ ";";

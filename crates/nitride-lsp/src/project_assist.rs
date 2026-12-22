@@ -42,6 +42,7 @@ pub fn hover(path: &Path, lines: &LineIndex, offset: u32) -> Value {
                 ),
                 "grammar" => format!("**Grammar module file** `{}`", reference.text),
                 "rule" => format!("**Start rule** `{}`", reference.text),
+                "format-rule" => format!("**Indent interior lines** of `{}`", reference.text),
                 _ => continue,
             }
         };

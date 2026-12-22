@@ -47,6 +47,54 @@ and optional `nitrogen` block are local to that project. A base can itself exten
 another language. A workspace root may declare a composed language directly or
 include a folder containing one.
 
+## Run and debug a program across files
+
+Pass the files in declaration order. For the typed Calculator starter, use
+`let answer = 42;` in `definitions.calc` and `show answer;` in `main.calc`.
+
+```sh
+nitride run nitride.nproj definitions.calc main.calc
+nitride debug nitride.nproj definitions.calc main.calc
+```
+
+Each file must parse independently, and the language's start rule must accept
+the files joined with newlines. The engine then binds and checks them together
+using the language's usual scope and declaration ordering. Keep each statement
+expression in one file. The listed paths define the dependency order. The
+editor continues to analyze each document independently. Multi-file CLI errors
+identify the file and its local byte span.
+
+`debug` writes one JSON event per line and pauses before the first statement.
+Enter `step` to execute one statement, `continue` to run to a breakpoint,
+`break main.calc:1` to pause at a statement expression on that line, or `quit`
+to stop without executing the paused statement. Breakpoints use the path as
+passed on the command line and a one-based line number. Each completed
+statement emits a value event with its file and byte span. The exit event
+includes the operation trace and values produced so far. The same effect grants
+and whole-program preflight apply to `run` and `debug`.
+
+## Set indentation for a language
+
+Declare the concrete syntax rules whose interior lines should indent in the
+language's `.nproj`. For example, a grammar with a multiline `Blocks.Block`
+can use keywords for its delimiters.
+
+```ngr
+language Blocks {
+  extensions .blocks;
+  grammar Blocks.ngr;
+  start Blocks.File;
+  format indent Blocks.Block;
+}
+```
+
+Each matching node adds one level between its opening and closing lines.
+Multiple directives and inherited directives can name different rules.
+Projects without a directive use the default brace-based indentation.
+Formatting uses the editor's tab and space settings and preserves token
+contents. The editor uses the grammar to suggest keywords at the cursor when
+it can parse the preceding program text within its completion budget.
+
 ## Bundled lexical library
 
 Projects explicitly pin the offline library:

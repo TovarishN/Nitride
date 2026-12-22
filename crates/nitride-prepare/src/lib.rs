@@ -25,12 +25,13 @@ pub mod projection;
 mod project_seed;
 pub use nitride_stdlib as stdlib;
 pub use nproj::{
-    NitrogenSection, ProjectLanguage, ProjectReference, ProjectWorkspace, read_language,
-    read_language_in, read_language_with, read_workspace, read_workspace_in, snapshot,
+    FormatIndent, NitrogenSection, ProjectLanguage, ProjectReference, ProjectWorkspace,
+    read_language, read_language_in, read_language_with, read_workspace, read_workspace_in,
+    snapshot,
 };
 pub use project::{
-    DiskProjectReader, PreparedProject, ProjectReader, apply_trivia, prepare_project,
-    prepare_project_in, prepare_project_with, write_prepared,
+    DiskProjectReader, PreparedProject, ProjectReader, apply_format_indent, apply_trivia,
+    prepare_project, prepare_project_in, prepare_project_with, write_prepared,
 };
 
 use nitride_core::natives::Natives;

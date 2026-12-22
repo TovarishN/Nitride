@@ -310,6 +310,7 @@ impl Registry {
             libraries: vec![],
             base_projects: vec![],
             trivia: nitride_core::TriviaPolicy::Nitrogen,
+            format_indent: vec![],
             name: declaration.name.clone(),
             extensions: declaration.extensions.clone(),
             grammars: std::iter::once(path.to_owned())
@@ -861,6 +862,7 @@ enum Inputs {
     Changed {
         natives: Natives,
         state: LanguageState,
+        project: Source,
         libraries: Vec<nitride_prepare::ResolvedLibrary>,
         sources: Vec<Source>,
         catalogs: Vec<Source>,
@@ -987,6 +989,7 @@ fn read_inputs(
         state.entry.start_span,
         state.entry.mode == Mode::Typed,
         state.entry.trivia,
+        &state.entry.format_indent,
     )
         .hash(&mut hasher);
     state.inputs = hasher.finish();
@@ -998,6 +1001,7 @@ fn read_inputs(
     Inputs::Changed {
         natives: *natives,
         state,
+        project,
         libraries,
         sources,
         catalogs,
@@ -1007,16 +1011,19 @@ fn read_inputs(
 
 impl Inputs {
     fn prepare(self) -> LanguageState {
-        let (natives, mut state, libraries, sources, catalogs, bindings) = match self {
+        let (natives, mut state, project, libraries, sources, catalogs, bindings) = match self {
             Inputs::Done(state) => return state,
             Inputs::Changed {
                 natives,
                 state,
+                project,
                 libraries,
                 sources,
                 catalogs,
                 bindings,
-            } => (natives, state, libraries, sources, catalogs, bindings),
+            } => (
+                natives, state, project, libraries, sources, catalogs, bindings,
+            ),
         };
         let catalog = match nitride_prepare::catalog(&catalogs) {
             Ok(catalog) => catalog,
@@ -1032,6 +1039,14 @@ impl Inputs {
         match prepared {
             Ok(mut prepared) => {
                 nitride_prepare::apply_trivia(&mut prepared.data, state.entry.trivia);
+                if let Err(error) = nitride_prepare::apply_format_indent(
+                    &mut prepared.data,
+                    &state.entry.format_indent,
+                    &project,
+                ) {
+                    state.errors.push(error);
+                    return state;
+                }
                 nitride_prepare::apply_libraries(&mut prepared.data, &libraries);
                 match LoadedLanguage::load_in(&prepared.data.to_string(), &natives) {
                     Ok(language) => {
@@ -1115,6 +1130,7 @@ mod input_classification_tests {
             bindings: vec!["/virtual/host.json".into()],
             mode: Mode::Typed,
             trivia: nitride_core::TriviaPolicy::Nitrogen,
+            format_indent: vec![],
             start_span: None,
         };
         registry.languages.push(LanguageState {

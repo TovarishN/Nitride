@@ -1,5 +1,6 @@
 use crate::*;
 use std::borrow::Cow;
+use std::ops::ControlFlow;
 
 pub type Handler = dyn Fn(&[f64]) -> Result<f64, String> + Send + Sync;
 pub type TextHandler = dyn Fn(&str) -> Result<f64, String> + Send + Sync;
@@ -441,9 +442,33 @@ pub fn execute_with_values_observing<'g>(
     bindings: &[HostBinding],
     host_values: &[HostValue],
     limits: Limits,
-    observe: impl FnMut(&HirNode<'g>, &Datum),
+    mut observe: impl FnMut(&HirNode<'g>, &Datum),
 ) -> Result<ExecutionReport<'g>, ExecutionFailure<'g>> {
-    execute_observed(program, bindings, host_values, limits, observe, None)
+    execute_with_statement_events(program, bindings, host_values, limits, |event| {
+        if let StatementEvent::Value(node, value) = event {
+            observe(node, value);
+        }
+        ControlFlow::Continue(())
+    })
+}
+
+/// A statement's root expression, before evaluation or with its computed value.
+pub enum StatementEvent<'a, 'g> {
+    Before(&'a HirNode<'g>),
+    Value(&'a HirNode<'g>, &'a Datum),
+}
+
+/// Observes statements after whole-program preflight. Returning
+/// `ControlFlow::Break(())` stops execution and returns the report so far.
+/// A break at `Before` prevents the statement's host effects.
+pub fn execute_with_statement_events<'g>(
+    program: &Program<'g>,
+    bindings: &[HostBinding],
+    host_values: &[HostValue],
+    limits: Limits,
+    event: impl FnMut(StatementEvent<'_, 'g>) -> ControlFlow<()>,
+) -> Result<ExecutionReport<'g>, ExecutionFailure<'g>> {
+    execute_observed(program, bindings, host_values, limits, event, None)
 }
 
 /// Evaluates independent statements after a runtime failure. Use with pure
@@ -453,7 +478,7 @@ pub fn execute_with_values_recovering<'g>(
     bindings: &[HostBinding],
     host_values: &[HostValue],
     limits: Limits,
-    observe: impl FnMut(&HirNode<'g>, &Datum),
+    mut observe: impl FnMut(&HirNode<'g>, &Datum),
     mut failed: impl FnMut(Diagnostic),
 ) -> Result<ExecutionReport<'g>, ExecutionFailure<'g>> {
     execute_observed(
@@ -461,7 +486,12 @@ pub fn execute_with_values_recovering<'g>(
         bindings,
         host_values,
         limits,
-        observe,
+        |event| {
+            if let StatementEvent::Value(node, value) = event {
+                observe(node, value);
+            }
+            ControlFlow::Continue(())
+        },
         Some(&mut failed),
     )
 }
@@ -471,7 +501,7 @@ fn execute_observed<'g>(
     bindings: &[HostBinding],
     host_values: &[HostValue],
     limits: Limits,
-    mut observe: impl FnMut(&HirNode<'g>, &Datum),
+    mut event: impl FnMut(StatementEvent<'_, 'g>) -> ControlFlow<()>,
     mut on_failure: Option<&mut dyn FnMut(Diagnostic)>,
 ) -> Result<ExecutionReport<'g>, ExecutionFailure<'g>> {
     if let Err(errors) = preflight_with_values(program, bindings, host_values) {
@@ -496,6 +526,10 @@ fn execute_observed<'g>(
     let mut args_buffer = Vec::new();
     let mut numbers = Vec::new();
     for statement in &program.statements {
+        let root = &program.nodes[statement.value as usize];
+        if event(StatementEvent::Before(root)).is_break() {
+            break;
+        }
         while values.len() <= statement.value as usize {
             let node = &program.nodes[values.len()];
             let result = match &node.kind {
@@ -578,11 +612,14 @@ fn execute_observed<'g>(
         let Some(value) = values[statement.value as usize].clone() else {
             continue;
         };
-        observe(&program.nodes[statement.value as usize], &value);
+        let stop = event(StatementEvent::Value(root, &value)).is_break();
         if let Some(symbol) = statement.symbol {
             symbols.insert(symbol, value);
         } else {
             report.values.push(value);
+        }
+        if stop {
+            break;
         }
     }
     Ok(report)

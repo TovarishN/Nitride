@@ -11,16 +11,17 @@ const CLASS: u32 = 7;
 const CONSTANT: u32 = 21;
 const KEYWORD: u32 = 14;
 
-/// The start of the word (`[A-Za-z0-9_.]*`) that ends at `offset`.
+fn name_character(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '.')
+}
+
+/// The start of the name that ends at `offset`.
 fn word_start(text: &str, offset: usize) -> usize {
-    let bytes = text.as_bytes();
-    let mut start = offset.min(text.len());
-    while start > 0
-        && (bytes[start - 1].is_ascii_alphanumeric() || matches!(bytes[start - 1], b'_' | b'.'))
-    {
-        start -= 1;
-    }
-    start
+    text[..offset]
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| !name_character(c))
+        .map_or(0, |(at, c)| at + c.len_utf8())
 }
 
 fn is_word(text: &str) -> bool {
@@ -30,9 +31,7 @@ fn is_word(text: &str) -> bool {
         && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Every word literal of the grammar. Recovery prefers deleting an
-/// unfinished last statement to completing it, so the words a grammar would
-/// accept at the cursor cannot be read from it; all are offered.
+/// Fallback for documents whose prefix the completion probe cannot parse.
 fn keywords(language: &Language<'_>) -> Vec<String> {
     fn walk(language: &Language<'_>, expr: &Expr<'_>, words: &mut Vec<String>) {
         match expr {
@@ -82,12 +81,13 @@ pub fn items(analysis: &Analysis, offset: u32, grammar: Option<GrammarAt<'_>>) -
         return Value::Array(vec![]);
     }
     let text = analysis.lines.text();
-    let mut start = word_start(text, offset as usize);
+    let offset = (offset as usize).min(text.len());
+    let mut start = word_start(text, offset);
     // `..Pattern`: the dots search below a hole; they are not part of the name.
-    if text[start..].starts_with("..") {
+    if text[start..offset].starts_with("..") {
         start += 2;
     }
-    let typed = text[start..(offset as usize).min(text.len())].to_lowercase();
+    let typed = text[start..offset].to_lowercase();
     let mut names: Vec<Value> = Vec::new();
     if let Some(GrammarAt { index, file }) = grammar {
         // Grammars name rules; catalogs also name their own members.
@@ -146,7 +146,26 @@ pub fn items(analysis: &Analysis, offset: u32, grammar: Option<GrammarAt<'_>>) -
     let mut keywords: Vec<Value> = analysis
         .tree
         .as_ref()
-        .map(|tree| keywords(tree.grammar.language()))
+        .map(|tree| {
+            let language = tree.grammar.language();
+            if matches!(tree.grammar, crate::analysis::Grammar::Workspace(_)) && start <= 64 * 1024
+            {
+                let source = if analysis.header.is_empty() {
+                    std::borrow::Cow::Borrowed(&text[..start])
+                } else {
+                    std::borrow::Cow::Owned(crate::signed::read(&text[..start]).masked)
+                };
+                let limits = Limits {
+                    work: 250_000,
+                    parser_work_per_byte: 0,
+                    ..Limits::default()
+                };
+                if let Some(words) = keyword_candidates(language, &source, limits) {
+                    return words.into_iter().map(str::to_owned).collect();
+                }
+            }
+            keywords(language)
+        })
         .unwrap_or_default()
         .iter()
         .map(|word| item(word, KEYWORD, None))
@@ -158,10 +177,22 @@ pub fn items(analysis: &Analysis, offset: u32, grammar: Option<GrammarAt<'_>>) -
     names.sort_by_key(label);
     keywords.sort_by_key(label);
     let mut seen = std::collections::HashSet::new();
+    let end = text[offset..]
+        .find(|c| !name_character(c))
+        .map_or(text.len(), |len| offset + len);
     let all: Vec<Value> = names
         .into_iter()
         .chain(keywords)
         .filter(|v| seen.insert(label(v)))
+        .map(|mut candidate| {
+            if grammar.is_none() && !typed.starts_with('.') {
+                candidate["textEdit"] = json!({
+                    "range": crate::server::range(&analysis.lines, [start as u32, end as u32]),
+                    "newText": candidate["label"],
+                });
+            }
+            candidate
+        })
         .collect();
     Value::Array(all)
 }

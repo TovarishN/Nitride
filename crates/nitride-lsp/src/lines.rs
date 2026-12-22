@@ -37,16 +37,20 @@ impl LineIndex {
             byte -= 1;
         }
         // Between the `\r` and `\n` of a CRLF is still the end of the line.
+        let line = self.line_at(byte as u32);
         if byte > 0
             && self.text.as_bytes().get(byte) == Some(&b'\n')
             && self.text.as_bytes()[byte - 1] == b'\r'
         {
             byte -= 1;
         }
-        let line = self.starts.partition_point(|&s| s as usize <= byte) - 1;
         let start = self.starts[line] as usize;
         let column = self.text[start..byte].encode_utf16().count();
         (line as u32, column as u32)
+    }
+
+    pub(crate) fn line_at(&self, byte: u32) -> usize {
+        self.starts.partition_point(|&start| start <= byte) - 1
     }
 
     /// The byte at `line`/`column`, clamped to the line's content and to the

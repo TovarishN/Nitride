@@ -207,6 +207,7 @@ impl Set {
                     bindings: vec![],
                     mode: Mode::Syntax,
                     trivia: Default::default(),
+                    format_indent: vec![],
                     start_span: None,
                 };
                 let mut state = LanguageState::new(entry, manifest);

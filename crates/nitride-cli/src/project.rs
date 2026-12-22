@@ -4,6 +4,7 @@
 use nitride_core::host::{Example, ExampleExpr, Expected};
 use nitride_core::*;
 use serde_json::{Value, json};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 /// A prepared project, its language and the bindings of its components.
@@ -108,19 +109,110 @@ pub fn parse_project(manifest: &Path, sources: &[String]) -> Result<Vec<Value>, 
 /// effects outside `granted` are denied.
 pub fn run_project(manifest: &Path, source: &str, granted: &[String]) -> Result<Value, String> {
     let loaded = load(manifest)?;
-    let language = loaded.language.language();
-    let mut bindings = host::bindings(language);
-    for (_, _, component) in bind(&loaded, language, manifest, granted)? {
-        bindings.extend(component);
+    run_source(&loaded, manifest, source, granted, &[], None)
+}
+
+struct ProgramFile<'a> {
+    path: &'a str,
+    start: u32,
+    end: u32,
+    line_breaks: Vec<u32>,
+}
+
+impl ProgramFile<'_> {
+    fn location(&self, span: [u32; 2]) -> Value {
+        let local = span.map(|at| at.clamp(self.start, self.end) - self.start);
+        let line = self.line_breaks.partition_point(|&at| at < local[0]) + 1;
+        json!({"path":self.path,"span":local,"line":line})
     }
-    let error = |e: Diagnostic| {
-        let mut observation =
-            json!({"ok":false,"error":e.category,"span":e.span,"message":e.message});
-        if let Some(code) = e.code {
-            observation["code"] = json!(code);
+}
+
+/// Runs explicitly ordered program files in a single declaration environment.
+/// Each file must be a complete syntactic unit in the project's language.
+pub fn run_project_files(
+    manifest: &Path,
+    paths: &[String],
+    granted: &[String],
+    event: Option<&mut dyn FnMut(Value) -> ControlFlow<()>>,
+) -> Result<Value, String> {
+    if paths.is_empty() {
+        return Err("at least one program file is required".into());
+    }
+    let loaded = load(manifest)?;
+    let language = loaded.language.language();
+    let mut source = String::new();
+    let mut files = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for path in paths {
+        let canonical = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
+        if !seen.insert(canonical) {
+            return Err(format!("{path}: duplicate program file"));
         }
-        observation
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let start = u32::try_from(source.len()).map_err(|_| "program source is too large")?;
+        let end = source
+            .len()
+            .checked_add(text.len())
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|&n| n < u32::MAX)
+            .ok_or("program source is too large")?;
+        let file = ProgramFile {
+            path,
+            start,
+            end,
+            line_breaks: text.match_indices('\n').map(|(i, _)| i as u32).collect(),
+        };
+        if paths.len() > 1 {
+            let options = ParseOptions {
+                strict_comments: true,
+                ..ParseOptions::default()
+            };
+            if let Err(e) = parse_with_options(language, &text, Limits::default(), options) {
+                return Ok(observation_error(
+                    file.location(e.span.map(|at| at + start)),
+                    e,
+                ));
+            }
+        }
+        files.push(file);
+        source.push_str(&text);
+        // A trailing line comment must end before the next file.
+        if files.len() < paths.len() {
+            source.push('\n');
+        }
+    }
+    run_source(&loaded, manifest, &source, granted, &files, event)
+}
+
+fn observation_error(mut location: Value, e: Diagnostic) -> Value {
+    location["ok"] = json!(false);
+    location["error"] = json!(e.category);
+    location["message"] = json!(e.message);
+    if let Some(code) = e.code {
+        location["code"] = json!(code);
+    }
+    location
+}
+
+fn run_source(
+    loaded: &Loaded,
+    manifest: &Path,
+    source: &str,
+    granted: &[String],
+    files: &[ProgramFile<'_>],
+    mut event: Option<&mut dyn FnMut(Value) -> ControlFlow<()>>,
+) -> Result<Value, String> {
+    let language = loaded.language.language();
+    let file_at = |start| {
+        files
+            .partition_point(|file| file.start <= start)
+            .checked_sub(1)
+            .map(|index| &files[index])
     };
+    let locate = |span: [u32; 2]| {
+        file_at(span[0]).map_or_else(|| json!({"span":span}), |file| file.location(span))
+    };
+    let error = |e: Diagnostic| observation_error(locate(e.span), e);
     let tree = match parse(language, source, Limits::default()) {
         Ok(tree) => tree,
         Err(e) => return Ok(error(e)),
@@ -129,21 +221,57 @@ pub fn run_project(manifest: &Path, source: &str, granted: &[String]) -> Result<
         Ok(program) => program,
         Err(e) => return Ok(error(e.into_iter().next().unwrap())),
     };
-    let values = host::host_values(language, host::utc_today());
-    Ok(
-        match execute_with_values(&program, &bindings, &values, Limits::default()) {
-            Ok(report) => json!({
-                "ok": true,
-                "values": report.values.iter().map(crate::datum).collect::<Vec<_>>(),
-                "trace": report.trace,
-            }),
-            Err(failure) => {
-                let mut observation = error(failure.diagnostic);
-                observation["trace"] = json!(failure.trace);
-                observation
+    if files.len() > 1 {
+        for statement in &program.statements {
+            let span = program.nodes[statement.value as usize].span;
+            if file_at(span[0]).is_some_and(|file| span[1] > file.end) {
+                return Ok(error(Diagnostic::new(
+                    "program",
+                    span,
+                    "statement expression crosses a program file boundary",
+                )));
             }
+        }
+    }
+    let mut bindings = host::bindings(language);
+    for (_, _, component) in bind(loaded, language, manifest, granted)? {
+        bindings.extend(component);
+    }
+    let values = host::host_values(language, host::utc_today());
+    let report = execute_with_statement_events(
+        &program,
+        &bindings,
+        &values,
+        Limits::default(),
+        |statement| {
+            let Some(event) = &mut event else {
+                return ControlFlow::Continue(());
+            };
+            let (node, kind) = match statement {
+                StatementEvent::Before(node) => (node, "before"),
+                StatementEvent::Value(node, _) => (node, "value"),
+            };
+            let mut message = locate(node.span);
+            message["event"] = json!(kind);
+            message["type"] = json!(node.ty);
+            if let StatementEvent::Value(_, value) = statement {
+                message["value"] = crate::datum(value);
+            }
+            event(message)
         },
-    )
+    );
+    Ok(match report {
+        Ok(report) => json!({
+            "ok": true,
+            "values": report.values.iter().map(crate::datum).collect::<Vec<_>>(),
+            "trace": report.trace,
+        }),
+        Err(failure) => {
+            let mut observation = error(failure.diagnostic);
+            observation["trace"] = json!(failure.trace);
+            observation
+        }
+    })
 }
 
 /// A catalog example expression, leaked: examples live for the run.

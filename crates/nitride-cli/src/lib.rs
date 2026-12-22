@@ -127,7 +127,7 @@ pub mod profile;
 mod project;
 mod recovery;
 pub use nitride::observe::{recovery_observe, syntax_observe};
-pub use project::{conform_project, parse_project, run_project};
+pub use project::{conform_project, parse_project, run_project, run_project_files};
 pub use recovery::recovery_language;
 
 /// The compiled-in language of a `languages/<profile>` project.
