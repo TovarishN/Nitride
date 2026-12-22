@@ -55,7 +55,7 @@ impl<W: Write> Server<W> {
         }
     }
 
-    pub(super) fn refresh_disk_sources(&mut self) {
+    pub(super) fn refresh_disk_sources(&mut self, before: &Registry, folders_changed: bool) {
         if self.shutdown {
             return;
         }
@@ -65,11 +65,26 @@ impl<W: Write> Server<W> {
             .filter_map(|uri| uri::to_path(uri))
             .map(|path| grammar_index::default_uri(&path))
             .collect();
-        let mut pending: BTreeSet<_> = self.disk_published.difference(&open).cloned().collect();
+        let mut pending = std::mem::take(&mut self.disk_pending);
+        pending.retain(|uri| !open.contains(uri));
+        pending.extend(
+            self.disk_published
+                .difference(&open)
+                .filter(|uri| {
+                    folders_changed
+                        || uri::to_path(uri).is_some_and(|path| {
+                            self.disk_source(uri).is_none()
+                                || self.registry.program_changed(before, &path)
+                        })
+                })
+                .cloned(),
+        );
         if self.registry.languages().iter().any(has_rule_checks) {
             crate::registry::visit_workspace_files(&self.folders, |entry| {
                 let path = entry.path();
-                if self.is_rule_source(&path) {
+                if self.is_rule_source(&path)
+                    && (folders_changed || self.registry.program_changed(before, &path))
+                {
                     let uri = grammar_index::default_uri(&path);
                     if !open.contains(&uri) {
                         pending.insert(uri);

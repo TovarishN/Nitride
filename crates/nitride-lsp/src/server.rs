@@ -3,6 +3,7 @@ use crate::analysis::{self, Analysis};
 use crate::background;
 mod jobs;
 mod schedule;
+mod syntax_projection;
 mod workspace_diagnostics;
 use crate::grammar_index::{self, GrammarIndex};
 use crate::lines::LineIndex;
@@ -26,6 +27,7 @@ enum Incoming {
     Message(Value),
     Malformed(String),
     Wake,
+    Projection(Result<Value, (i64, String)>),
     End,
 }
 
@@ -67,6 +69,7 @@ pub struct Server<W: Write> {
     project_create: bool,
     action_resolve: bool,
     jobs: jobs::State,
+    projections: Option<syntax_projection::State>,
 }
 
 pub fn run(
@@ -110,6 +113,10 @@ fn run_with_analyzer(
     let mut server = Server::new(output, &options);
     server.registry.value_evaluator = value_evaluator;
     if !options.debounce.is_zero() {
+        let projection_sender = sender.clone();
+        server.projections = Some(syntax_projection::State::spawn(move |result| {
+            let _ = projection_sender.send(Incoming::Projection(result));
+        }));
         server.jobs.worker = Some(background::Worker::spawn(
             move |done| {
                 let _ = completed_sender.send(done);
@@ -156,6 +163,7 @@ fn run_with_analyzer(
             }
             Incoming::Malformed(error) => server.error(Value::Null, PARSE_ERROR, &error)?,
             Incoming::Wake => {}
+            Incoming::Projection(result) => server.projection_completed(result)?,
             Incoming::End => {
                 if server.terminate() {
                     return Ok(());
@@ -214,6 +222,7 @@ impl<W: Write> Server<W> {
             project_create: false,
             action_resolve: false,
             jobs: jobs::State::default(),
+            projections: None,
         }
     }
 
@@ -230,10 +239,11 @@ impl<W: Write> Server<W> {
         let Some(method) = message["method"].as_str().map(str::to_owned) else {
             return Ok(false); // A response to a request of ours.
         };
-        let params = message.get("params").cloned().unwrap_or(Value::Null);
         let Some(id) = message.get("id").cloned() else {
+            let params = message.get("params").cloned().unwrap_or(Value::Null);
             return self.notification(&method, params);
         };
+        let params = message.get("params").unwrap_or(&Value::Null);
         if self.shutdown {
             return self
                 .error(id, INVALID_REQUEST, "server is shutting down")
@@ -243,17 +253,21 @@ impl<W: Write> Server<W> {
             self.begin_shutdown(id)?;
             return Ok(false);
         }
+        if method == "nitride/syntaxTokens" && self.projections.is_some() {
+            self.queue_projection(id, params)?;
+            return Ok(false);
+        }
         if self.defer_request(&message)? {
             return Ok(false);
         }
         let result = match method.as_str() {
-            "initialize" => Ok(self.initialize(&params)),
+            "initialize" => Ok(self.initialize(params)),
             "shutdown" => {
                 self.flush()?;
                 self.shutdown = true;
                 Ok(Value::Null)
             }
-            _ => self.request(&method, &params),
+            _ => self.request(&method, params),
         };
         match result {
             Ok(result) => {
@@ -890,32 +904,17 @@ impl<W: Write> Server<W> {
     /// Syntax projection using the same open grammar buffers
     /// and resolved language as diagnostics. Offsets are UTF-8 bytes.
     fn syntax_tokens(&mut self, uri: &str, params: &Value) -> Result<Value, (i64, String)> {
-        let path =
-            uri::to_path(uri).ok_or_else(|| (INVALID_PARAMS, "expected a file URI".into()))?;
-        let text = params["text"]
-            .as_str()
-            .ok_or_else(|| (INVALID_PARAMS, "expected text".into()))?;
+        let (path, text) = syntax_projection::input(uri, params)?;
         if std::mem::take(&mut self.reload) {
             self.reload_languages()
                 .map_err(|error| (INVALID_REQUEST, error.to_string()))?;
         }
-        let Some(loaded) = self
-            .registry
-            .for_path(&path)
-            .and_then(|state| state.current.as_ref())
-        else {
-            return Ok(json!({"nodes":[]}));
-        };
-        if !nitride_prepare::projection::has_rewrites(&loaded.prepared.data) {
-            return Ok(json!({"nodes":[]}));
+        match syntax_projection::language(&self.registry, &path) {
+            Some(language) => {
+                syntax_projection::project(&language, text, self.analyses.get(uri).map(Arc::as_ref))
+            }
+            None => Ok(json!({"nodes":[]})),
         }
-        let language = loaded.language.language();
-        let parse =
-            nitride_core::parse_recovering(language, text, Default::default(), Default::default());
-        let nodes =
-            nitride_prepare::projection::source_edits(&loaded.prepared.data, language, &parse.tree)
-                .map_err(|error| (INVALID_REQUEST, error.into()))?;
-        Ok(json!({"nodes":nodes}))
     }
 
     /// A named literal token in a workspace language can open its grammar declaration.
@@ -1273,6 +1272,8 @@ impl<W: Write> Server<W> {
             .keys()
             .filter_map(|u| uri::to_path(u))
             .collect();
+        let before = self.registry.clone();
+        let old_inputs = std::mem::take(&mut self.input_documents);
         let changed =
             self.registry
                 .reload_with(&self.folders, &|path: &Path| buffers.get(path), &open_paths);
@@ -1300,13 +1301,32 @@ impl<W: Write> Server<W> {
         for (uri, diagnostics) in published {
             self.publish(&uri, diagnostics)?;
         }
-        // Every open document may now belong to a different language.
-        if changed {
-            self.pending.extend(self.documents.keys().cloned());
-        }
         let folders_changed = std::mem::take(&mut self.workspace_folders_changed);
         if changed || folders_changed {
-            self.refresh_disk_sources();
+            let affected: Vec<_> = self
+                .documents
+                .iter()
+                .filter_map(|(uri, document)| {
+                    let path = uri::to_path(uri)?;
+                    // Authoring documents can refer across profiles. Signed
+                    // documents resolve by name or path instead of suffix.
+                    let affected = self.input_documents.contains(uri)
+                        || old_inputs.contains(uri)
+                        || document.text.contains("#!nitrogen")
+                        || self.registry.program_changed(&before, &path);
+                    affected.then(|| uri.clone())
+                })
+                .collect();
+            // Documents already waiting for their own edits retain their
+            // quiet periods. The reload itself has already been debounced.
+            let newly_pending: Vec<_> = affected
+                .iter()
+                .filter(|uri| self.pending.insert((*uri).clone()))
+                .map(String::as_str)
+                .collect();
+            self.timing
+                .expedite(newly_pending.into_iter(), Instant::now());
+            self.refresh_disk_sources(&before, folders_changed);
         }
         Ok(())
     }

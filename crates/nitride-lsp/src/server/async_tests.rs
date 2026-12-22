@@ -49,6 +49,9 @@ struct Client {
 }
 impl Client {
     fn start(analyze: crate::background::Analyzer) -> Self {
+        Self::start_at(analyze, Value::Null)
+    }
+    fn start_at(analyze: crate::background::Analyzer, root: Value) -> Self {
         let (input, receiver) = mpsc::channel();
         let (sender, output) = mpsc::channel();
         let (finished, done) = mpsc::channel();
@@ -79,7 +82,7 @@ impl Client {
             done,
             seen: RefCell::new(vec![]),
         };
-        client.send(json!({"id":1,"method":"initialize","params":{}}));
+        client.send(json!({"id":1,"method":"initialize","params":{"rootUri":root}}));
         client.response(1);
         client.send(json!({"method":"initialized","params":{}}));
         client
@@ -615,4 +618,126 @@ fn registry_reload_refreshes_open_json_input_classification() {
         &json,
         3
     ));
+}
+
+#[test]
+fn syntax_projection_can_finish_while_diagnostic_analysis_is_busy() {
+    let dir = std::env::temp_dir().join(format!(
+        "nitride-background-projection-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("sample.projected");
+    let input_uri = uri::from_path(&input);
+    std::fs::write(
+        dir.join("nitride.nproj"),
+        "language Proj { extensions .projected; grammar Proj.ngr; start Proj.Start; }",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Proj.ngr"),
+        r#"syntax module Proj { token Keyword = "old" => "after"; syntax Start = Keyword; }"#,
+    )
+    .unwrap();
+    let (analyze, started, release) = gate();
+    let client = Client::start_at(analyze, json!(uri::from_path(&dir)));
+    client.send(
+        json!({"method":"textDocument/didOpen","params":{"textDocument":{
+        "uri":input_uri,"version":1,"text":"old"}}}),
+    );
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
+    let projection = |id, text| {
+        json!({"id":id,"method":"nitride/syntaxTokens","params":{
+        "textDocument":{"uri":input_uri},"text":text}})
+    };
+    client.send(projection(2, "old"));
+    let expected = json!({"nodes":[{"span":[0,3],"rule":"Proj.Keyword","replacement":"after"}]});
+    assert_eq!(client.response(2)["result"], expected);
+
+    release.send(()).unwrap();
+    client.send(json!({"id":3,"method":"workspace/symbol","params":{"query":""}}));
+    client.response(3);
+    client.send(projection(4, "old"));
+    assert_eq!(client.response(4)["result"], expected);
+    client.send(projection(5, "old old"));
+    let uncached = client.response(5);
+    assert!(uncached["result"]["nodes"].is_array(), "{uncached}");
+    let grammar_uri = uri::from_path(&dir.join("Proj.ngr"));
+    client.send(json!({"method":"textDocument/didOpen","params":{"textDocument":{
+        "uri":grammar_uri,"version":1,"text":
+            r#"syntax module Proj { token Keyword = "old" => "unsaved"; syntax Start = Keyword; }"#}}}));
+    client.send(projection(6, "old"));
+    assert_eq!(
+        client.response(6)["result"]["nodes"][0]["replacement"],
+        "unsaved"
+    );
+    client.send(
+        json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":grammar_uri}}}),
+    );
+    client.send(projection(7, "old"));
+    assert_eq!(client.response(7)["result"], expected);
+    client.exit();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reload_only_reanalyzes_programs_using_changed_language() {
+    let dir = std::env::temp_dir().join(format!("nitride-narrow-reload-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("nitrogen.json"),
+        json!({"languages":[
+            {"name":"A","extensions":[".aaa"],"grammars":["A.ngr"],"start":"A.Start"},
+            {"name":"B","extensions":[".bbb"],"grammars":["B.ngr"],"start":"B.Start"}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let grammar = dir.join("A.ngr");
+    std::fs::write(&grammar, r#"syntax module A { syntax Start = "x"; }"#).unwrap();
+    std::fs::write(
+        dir.join("B.ngr"),
+        r#"syntax module B { syntax Start = "x"; }"#,
+    )
+    .unwrap();
+    let a = uri::from_path(&dir.join("one.aaa"));
+    let b = uri::from_path(&dir.join("two.bbb"));
+    let client = Client::start_at(
+        Box::new(background::Job::analyze),
+        json!(uri::from_path(&dir)),
+    );
+    for uri in [&a, &b] {
+        client.send(
+            json!({"method":"textDocument/didOpen","params":{"textDocument":{
+            "uri":uri,"version":1,"text":"x"}}}),
+        );
+    }
+    let barrier = |id| json!({"id":id,"method":"workspace/symbol","params":{"query":""}});
+    client.send(barrier(2));
+    client.response(2);
+    client.seen.borrow_mut().clear();
+    client.send(json!({"method":"textDocument/didOpen","params":{"textDocument":{
+        "uri":uri::from_path(&grammar),"version":1,"text":r#"syntax module A { syntax Start = "y"; }"#}}}));
+    client.send(barrier(3));
+    client.response(3);
+    let diagnostics: Vec<_> = client
+        .seen
+        .borrow()
+        .iter()
+        .filter(|m| m["method"] == "textDocument/publishDiagnostics")
+        .map(|m| m["params"].clone())
+        .collect();
+    assert!(
+        diagnostics.iter().any(|d| d["uri"] == a
+            && d["diagnostics"]
+                .as_array()
+                .is_some_and(|values| !values.is_empty())),
+        "{diagnostics:?}"
+    );
+    assert!(
+        !diagnostics.iter().any(|d| d["uri"] == b),
+        "{diagnostics:?}"
+    );
+    client.exit();
+    std::fs::remove_dir_all(dir).unwrap();
 }

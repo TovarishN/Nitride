@@ -90,6 +90,7 @@ pub fn source_edits(
         tree,
         damaged,
         remaining: Limits::default().work,
+        visits: 0,
     };
     projection.edits(tree.root, 0)
 }
@@ -100,6 +101,7 @@ struct Project<'a, 'g> {
     tree: &'a SyntaxTree<'g>,
     damaged: HashSet<u32>,
     remaining: u64,
+    visits: u64,
 }
 
 impl Project<'_, '_> {
@@ -118,6 +120,10 @@ impl Project<'_, '_> {
         let mut edits = Vec::new();
         let mut pending = vec![root];
         while let Some(id) = pending.pop() {
+            self.visits += 1;
+            if self.visits.is_multiple_of(256) && nitride_core::cancellation_requested() {
+                return Err("syntax projection cancelled");
+            }
             self.charge(1)?;
             let node = self.tree.nodes[id as usize];
             let rule = &self.language.rules[node.rule as usize];
