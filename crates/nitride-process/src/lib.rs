@@ -15,10 +15,11 @@
 use nitride_core::host::binding_name as kebab;
 use nitride_core::{Datum, Failure, HostBinding, Inputs, Language};
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 /// A value of catalog type `ty` as protocol JSON.
 fn to_json(catalog: &Value, ty: &str, datum: &Datum) -> Result<Value, String> {
@@ -110,57 +111,151 @@ fn from_json(catalog: &Value, ty: &str, value: &Value) -> Result<Datum, String> 
     })
 }
 
-/// A running implementation: requests take turns on its pipes.
+/// Limits for a single request on a process binding.
+#[derive(Clone, Copy, Debug)]
+pub struct ProcessLimits {
+    /// Time allowed for both writing the request and receiving its reply.
+    pub timeout: Duration,
+    /// Maximum response size in bytes, including the line ending if present.
+    pub response_bytes: usize,
+}
+
+impl Default for ProcessLimits {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(30),
+            response_bytes: 8 * 1024 * 1024,
+        }
+    }
+}
+
+struct Request {
+    id: u64,
+    body: Value,
+    reply: mpsc::SyncSender<Result<Value, String>>,
+}
+
+/// The child stays with the caller so a deadline can interrupt blocked pipe I/O.
 struct Server {
     child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+    requests: Option<mpsc::Sender<Request>>,
+    timeout: Duration,
     next: u64,
 }
 
 impl Server {
+    fn start(child: Child, limits: ProcessLimits) -> Result<Self, String> {
+        let (sender, receiver) = mpsc::channel::<Request>();
+        let mut server = Self {
+            child,
+            requests: Some(sender),
+            timeout: limits.timeout,
+            next: 0,
+        };
+        let mut stdin = server.child.stdin.take().ok_or("no process stdin")?;
+        let mut stdout = BufReader::new(server.child.stdout.take().ok_or("no process stdout")?);
+        std::thread::Builder::new()
+            .name("nitride-process".into())
+            .spawn(move || {
+                for request in receiver {
+                    let result = exchange(&mut stdin, &mut stdout, &request, limits.response_bytes);
+                    let failed = result.is_err();
+                    if request.reply.send(result).is_err() || failed {
+                        break;
+                    }
+                }
+            })
+            .map_err(|error| format!("cannot start process I/O worker: {error}"))?;
+        Ok(server)
+    }
+
     fn call(&mut self, method: &str, params: Vec<Value>) -> Result<Value, String> {
+        let sender = self
+            .requests
+            .as_ref()
+            .ok_or("process connection is closed")?;
         self.next += 1;
         let id = self.next;
-        let request = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
-        writeln!(self.stdin, "{request}")
-            .and_then(|_| self.stdin.flush())
-            .map_err(|e| format!("cannot write to the process: {e}"))?;
-        let mut line = String::new();
-        if self
-            .stdout
-            .read_line(&mut line)
-            .map_err(|e| format!("cannot read from the process: {e}"))?
-            == 0
-        {
-            return Err("the process closed its output".into());
+        let (reply, response) = mpsc::sync_channel(1);
+        let request = Request {
+            id,
+            body: json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+            reply,
+        };
+        let result = if sender.send(request).is_err() {
+            Err("process I/O worker stopped".into())
+        } else {
+            match response.recv_timeout(self.timeout) {
+                Ok(result) => result,
+                Err(mpsc::RecvTimeoutError::Timeout) => Err(format!(
+                    "process request timed out after {:?}",
+                    self.timeout
+                )),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    Err("process I/O worker stopped".into())
+                }
+            }
+        };
+        if result.is_err() {
+            self.close();
         }
-        let response: Value =
-            serde_json::from_str(&line).map_err(|e| format!("not a JSON-RPC response: {e}"))?;
-        if !response.is_object()
-            || response["jsonrpc"] != "2.0"
-            || response.get("result").is_some() == response.get("error").is_some()
-        {
-            return Err("invalid JSON-RPC response envelope".into());
-        }
-        if let Some(error) = response.get("error")
-            && (!error.is_object()
-                || (error["code"].as_i64().is_none() && error["code"].as_u64().is_none())
-                || error["message"].as_str().is_none())
-        {
-            return Err("invalid JSON-RPC error object".into());
-        }
-        if response["id"] != id {
-            return Err(format!("response {} answers request {id}", response["id"]));
-        }
-        Ok(response)
+        result
     }
+
+    fn close(&mut self) {
+        if self.requests.take().is_some() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+fn exchange(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    request: &Request,
+    response_bytes: usize,
+) -> Result<Value, String> {
+    writeln!(stdin, "{}", request.body)
+        .and_then(|_| stdin.flush())
+        .map_err(|e| format!("cannot write to the process: {e}"))?;
+    let mut line = Vec::new();
+    let limit = (response_bytes as u64).saturating_add(1);
+    stdout
+        .take(limit)
+        .read_until(b'\n', &mut line)
+        .map_err(|e| format!("cannot read from the process: {e}"))?;
+    if line.len() > response_bytes {
+        return Err(format!("process response exceeds {response_bytes} bytes"));
+    }
+    if line.is_empty() {
+        return Err("the process closed its output".into());
+    }
+    let response: Value =
+        serde_json::from_slice(&line).map_err(|e| format!("not a JSON-RPC response: {e}"))?;
+    let id = request.id;
+    if !response.is_object()
+        || response["jsonrpc"] != "2.0"
+        || response.get("result").is_some() == response.get("error").is_some()
+    {
+        return Err("invalid JSON-RPC response envelope".into());
+    }
+    if let Some(error) = response.get("error")
+        && (!error.is_object()
+            || (error["code"].as_i64().is_none() && error["code"].as_u64().is_none())
+            || error["message"].as_str().is_none())
+    {
+        return Err("invalid JSON-RPC error object".into());
+    }
+    if response["id"] != id {
+        return Err(format!("response {} answers request {id}", response["id"]));
+    }
+    Ok(response)
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.close();
     }
 }
 
@@ -172,6 +267,24 @@ pub fn bindings<'g>(
     prepared: &Value,
     binding: &Value,
     directory: &Path,
+) -> Result<Vec<HostBinding<'g>>, String> {
+    bindings_with_limits(
+        language,
+        prepared,
+        binding,
+        directory,
+        ProcessLimits::default(),
+    )
+}
+
+/// Build process bindings with caller-selected limits. A transport or protocol
+/// failure closes the connection. A later call will not retry a host operation.
+pub fn bindings_with_limits<'g>(
+    language: &Language<'g>,
+    prepared: &Value,
+    binding: &Value,
+    directory: &Path,
+    limits: ProcessLimits,
 ) -> Result<Vec<HostBinding<'g>>, String> {
     let program = binding["program"]
         .as_str()
@@ -188,7 +301,7 @@ pub fn bindings<'g>(
     } else {
         program.into()
     };
-    let mut child = Command::new(&command)
+    let child = Command::new(&command)
         .args(&args)
         .current_dir(directory)
         .stdin(Stdio::piped())
@@ -196,14 +309,7 @@ pub fn bindings<'g>(
         .stderr(Stdio::inherit())
         .spawn()
         .map_err(|e| format!("cannot start {program}: {e}"))?;
-    let stdin = child.stdin.take().ok_or("no process stdin")?;
-    let stdout = BufReader::new(child.stdout.take().ok_or("no process stdout")?);
-    let server = Arc::new(Mutex::new(Server {
-        child,
-        stdin,
-        stdout,
-        next: 0,
-    }));
+    let server = Arc::new(Mutex::new(Server::start(child, limits)?));
     let catalog = Arc::new(prepared["catalog"].clone());
     let contract = binding["contract"]
         .as_str()

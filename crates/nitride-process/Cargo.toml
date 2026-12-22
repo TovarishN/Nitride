@@ -3,6 +3,7 @@ name = "nitride-process"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 nitride-core = { path = "../nitride-core" }

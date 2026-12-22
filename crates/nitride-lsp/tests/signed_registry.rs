@@ -187,3 +187,22 @@ fn may_declare_tolerates_spacing() {
         "prose about #!nitrogen grammar\n"
     ));
 }
+
+#[test]
+fn discovery_skips_nested_repositories_unless_opened_as_roots() {
+    let dir = scratch("signed-nested-repository");
+    write(&dir, "Local.syntax", CALC);
+    write(&dir, "nested/.git", "gitdir: elsewhere");
+    write(&dir, "nested/Copy.syntax", CALC);
+    let nested = dir.join("nested");
+    let copy = nested.join("Copy.syntax");
+    assert_eq!(
+        discover(
+            std::slice::from_ref(&dir),
+            &|_| Some(CALC.into()),
+            std::slice::from_ref(&copy)
+        ),
+        [dir.join("Local.syntax")]
+    );
+    assert_eq!(discover(&[nested], &|_| None, &[]), [copy]);
+}

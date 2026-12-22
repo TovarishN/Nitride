@@ -5,8 +5,9 @@ use nitride_core::{Limits, SyntaxTree};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// One language as its `.nproj` declares it; paths are joined to the file's
-/// directory, lists keep source order.
+/// Resolved language project shared by preparation and editor tooling.
+/// Input paths are relative to the manifest that declares them, with base
+/// inputs ordered before derived inputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectLanguage {
     pub path: PathBuf,
@@ -50,6 +51,9 @@ pub struct NitrogenSection {
 #[derive(Clone, Debug, Default)]
 pub struct ProjectWorkspace {
     pub languages: Vec<ProjectLanguage>,
+    /// Included language manifests that failed to resolve, even when their
+    /// diagnostics belong to a different file in the inheritance chain.
+    pub failed_projects: Vec<PathBuf>,
     pub errors: Vec<PrepareError>,
     /// The workspace file itself does not parse, or is not a workspace: its
     /// includes are unknown (editors keep the languages they had).
@@ -501,6 +505,7 @@ pub fn read_workspace_in(
             }
         };
         let Some(text) = read(&file) else {
+            workspace.failed_projects.push(file.clone());
             workspace
                 .errors
                 .push(source.error(path.span, format!("cannot read {}", file.display())));
@@ -511,7 +516,10 @@ pub fn read_workspace_in(
             text,
         };
         match read_language_with(&included, read, exists, natives) {
-            Err(errors) => workspace.errors.extend(errors),
+            Err(errors) => {
+                workspace.failed_projects.push(file);
+                workspace.errors.extend(errors);
+            }
             Ok(mut language) => {
                 let mut kept = (Vec::new(), Vec::new());
                 for (extension, span) in language.extensions.iter().zip(&language.extension_spans) {

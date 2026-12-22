@@ -192,6 +192,11 @@ examples. WIT is only the wire contract.
 
 `process` covers existing services and languages without a WASM toolchain.
 
+Process requests allow 30 seconds for the exchange and up to 8 MiB per reply.
+Rust embedders can set both using `nitride_process::bindings_with_limits`.
+A timeout or invalid transport reply closes the binding and terminates the
+child. Calls are never retried automatically.
+
 ### Direction A: binding an existing library
 
 The binding is written by hand against the library's API. A later tool may

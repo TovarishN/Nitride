@@ -128,7 +128,9 @@ assembly identities, training limits and [reproduction commands](scripts/compile
 
 ## Try it
 
-Install a current stable Rust toolchain and run from the repository root:
+Use Rust 1.97 or later for workspace builds, including the component-enabled CLI.
+The dependency-free `nitride-core` crate supports Rust 1.88 or later. Run these
+commands from the repository root:
 
 ```sh
 cargo build --release --locked
@@ -245,7 +247,7 @@ A file can also choose its language with a Nitrogen signature such as
 ```sh
 cargo test --workspace --locked
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings -A clippy::collapsible_if
 cargo run --locked -p nitride-prepare --example bootstrap -- --check
 ```
 

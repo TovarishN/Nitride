@@ -164,6 +164,68 @@ fn manifest_assists_with_the_base_project_clause() {
         json!({"position":{"line":0,"character":text.len()}}),
     );
     assert_eq!(result[0]["textEdit"]["newText"], "Base.nproj", "{result}");
+    let text = "// comment { ; é\nlanguage Derived extends /* } */ Base.nproj {}";
+    let result = ask(
+        &dir,
+        &file,
+        text,
+        "textDocument/completion",
+        json!({"position":{"line":1,"character": "language Derived extends /* } */ Ba".len()}}),
+    );
+    let edit = &result[0]["textEdit"];
+    assert_eq!(edit["newText"], "Base.nproj");
+    assert_eq!(
+        edit["range"]["start"]["character"],
+        "language Derived extends /* } */ ".len()
+    );
+    assert_eq!(
+        edit["range"]["end"]["character"],
+        "language Derived extends /* } */ Base.nproj".len()
+    );
+}
+
+#[test]
+fn project_start_definition_follows_unsaved_base_manifest() {
+    let dir = scratch("nproj-inherited-start");
+    let derived = dir.join("nitride.nproj");
+    let base = dir.join("Base.nproj");
+    let text = "language Derived extends Base.nproj { extensions .derived; start Base.Start; }";
+    let original = "language Base { grammar Base.ngr; start Base.Start; }";
+    std::fs::write(&derived, text).unwrap();
+    std::fs::write(&base, original).unwrap();
+    for name in ["Base.ngr", "Alternate.ngr"] {
+        std::fs::write(
+            dir.join(name),
+            "syntax module Base { syntax Start = \"x\"; }",
+        )
+        .unwrap();
+    }
+    let position = text.find("Base.Start").unwrap() + 1;
+    let definition = |id| {
+        request(
+            id,
+            "textDocument/definition",
+            json!({
+                "textDocument":{"uri":uri(&derived)}, "position":{"line":0,"character":position},
+            }),
+        )
+    };
+    let messages = Session::run(
+        &dir,
+        vec![
+            open(&derived, text),
+            definition(5),
+            open(&base, original),
+            change(&base, 2, &original.replace("Base.ngr", "Alternate.ngr")),
+            definition(6),
+        ],
+    );
+    for (id, name) in [(5, "Base.ngr"), (6, "Alternate.ngr")] {
+        assert_eq!(
+            response(&messages, id)["result"]["uri"],
+            uri(&dir.join(name))
+        );
+    }
 }
 
 #[test]

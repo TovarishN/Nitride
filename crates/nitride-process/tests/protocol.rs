@@ -76,13 +76,21 @@ impl Fixture {
         Self { root, binary }
     }
     fn binding(&self, mode: &str, op: &str) -> HostBinding<'static> {
+        self.binding_with_limits(mode, op, Default::default())
+    }
+    fn binding_with_limits(
+        &self,
+        mode: &str,
+        op: &str,
+        limits: nitride_process::ProcessLimits,
+    ) -> HostBinding<'static> {
         let prepared = json!({"catalog":{
             "representations":{"Test.Record":{"record":[["count","Test.Count"],["tags","Test.Tags"]]},"Test.Count":"i64","Test.Tags":{"list":"Test.Tag"},"Test.Tag":"text","Test.Flag":"bool"},
             "operations":[{"id":op,"fails":["Test.BadInput","Test.Bad__Input_2"]}],
             "failures":{"Test.BadInput":"declared bad input","Test.Bad__Input_2":"declared numeric suffix"}
         }});
         let binding = json!({"program":self.binary,"args":[mode,self.root.join(format!("{mode}.log"))],"contract":"Test.API@fixture","exports":{op:"%invoke"}});
-        nitride_process::bindings(&LANGUAGE, &prepared, &binding, &self.root)
+        nitride_process::bindings_with_limits(&LANGUAGE, &prepared, &binding, &self.root, limits)
             .unwrap()
             .remove(0)
     }
@@ -215,4 +223,28 @@ fn failure_names_match_generated_wit_numeric_suffixes() {
     let error = binding.call(&[], None, &mut Vec::new()).unwrap_err();
     assert_eq!(error.failure.as_deref(), Some("Test.Bad__Input_2"));
     assert_eq!(error.message, "declared numeric suffix");
+}
+
+#[test]
+fn transport_limits_close_the_connection() {
+    use std::time::{Duration, Instant};
+    let fixture = Fixture::new();
+    for (mode, expected) in [("stall", "timed out"), ("oversized", "exceeds 128 bytes")] {
+        let binding = fixture.binding_with_limits(
+            mode,
+            "Test.Number",
+            nitride_process::ProcessLimits {
+                timeout: Duration::from_secs(1),
+                response_bytes: 128,
+            },
+        );
+        let start = Instant::now();
+        let error = binding.call(&[], None, &mut Vec::new()).unwrap_err();
+        assert_eq!(error.failure.as_deref(), Some("host.process"));
+        assert!(error.message.contains(expected), "{error:?}");
+        assert!(start.elapsed() < Duration::from_secs(5));
+        let next = binding.call(&[], None, &mut Vec::new()).unwrap_err();
+        assert!(next.message.contains("connection is closed"), "{next:?}");
+        assert_eq!(fixture.requests(mode).len(), 1);
+    }
 }

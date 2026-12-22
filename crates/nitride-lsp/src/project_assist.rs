@@ -9,7 +9,10 @@ const EXTENDS: &str = "Load the base language's grammar modules first. The deriv
 pub fn reference_span(text: &str, reference: &ProjectReference) -> [usize; 2] {
     let [start, end] = reference.span;
     if reference.kind == "extends"
-        && let Some(prefix) = text[..start].trim_end().strip_suffix("extends")
+        && let Some(prefix) = mask_comments(&text[..start], None)
+            .0
+            .trim_end()
+            .strip_suffix("extends")
     {
         return [prefix.len(), end];
     }
@@ -50,13 +53,60 @@ pub fn hover(path: &Path, lines: &LineIndex, offset: u32) -> Value {
     Value::Null
 }
 
+/// Project paths cannot contain comment delimiters. Mask comments while
+/// preserving byte positions so completions can edit the original buffer.
+fn mask_comments(text: &str, cursor: Option<usize>) -> (String, bool) {
+    let mut masked = text.as_bytes().to_vec();
+    let mut rest = text;
+    let mut inside = false;
+    while let Some((at, block)) = rest.match_indices('/').find_map(|(at, _)| {
+        let candidate = &rest[at..];
+        if candidate.starts_with("//") {
+            Some((at, false))
+        } else if candidate.starts_with("/*") {
+            Some((at, true))
+        } else {
+            None
+        }
+    }) {
+        let start = text.len() - rest.len() + at;
+        let comment = &rest[at + 2..];
+        let closing = block.then(|| comment.find("*/")).flatten();
+        let length = if block {
+            closing.map_or(comment.len(), |end| end + 2)
+        } else {
+            comment.find('\n').unwrap_or(comment.len())
+        };
+        let end = start + 2 + length;
+        inside |= cursor.is_some_and(|offset| {
+            (start..end).contains(&offset) || (offset == end && closing.is_none())
+        });
+        masked[start..end].fill(b' ');
+        rest = &comment[length..];
+    }
+    (
+        String::from_utf8(masked).expect("only complete comments were masked"),
+        inside,
+    )
+}
+
 pub fn completions(path: &Path, lines: &LineIndex, offset: u32) -> Value {
-    let prefix = &lines.text()[..offset as usize];
+    let (masked, inside_comment) = mask_comments(lines.text(), Some(offset as usize));
+    if inside_comment {
+        return json!([]);
+    }
+    let prefix = &masked[..offset as usize];
     let member = prefix.rsplit([';', '{', '}']).next().unwrap_or_default();
     let member = member.trim_start();
-    if let Some(pin) = member.strip_prefix("library ") {
+    let after_keyword = |keyword| {
+        member
+            .strip_prefix(keyword)
+            .filter(|tail| tail.starts_with(char::is_whitespace))
+            .map(str::trim_start)
+    };
+    if let Some(pin) = after_keyword("library") {
         return json!(nitride_prepare::stdlib::libraries().iter().map(|library| {
-            if pin.contains(" version ") {
+            if pin.split_whitespace().any(|word| word == "version") {
                 json!({"label":library.version,"kind":12,"detail":library.name})
             } else {
                 json!({"label":library.name,"kind":9,"detail":format!("bundled {}",library.version)})
@@ -64,11 +114,8 @@ pub fn completions(path: &Path, lines: &LineIndex, offset: u32) -> Value {
         }).collect::<Vec<_>>());
     }
 
-    if let Some(header) = member
-        .strip_prefix("language")
-        .filter(|rest| rest.starts_with(char::is_whitespace))
-    {
-        let Some((_, tail)) = header.trim_start().split_once(char::is_whitespace) else {
+    if let Some(header) = after_keyword("language") {
+        let Some((_, tail)) = header.split_once(char::is_whitespace) else {
             return json!([]);
         };
         let clause = tail.trim_start();
@@ -83,14 +130,14 @@ pub fn completions(path: &Path, lines: &LineIndex, offset: u32) -> Value {
         }
         return json!([]);
     }
-    if let Some(rest) = member.strip_prefix("grammar ") {
+    if let Some(rest) = after_keyword("grammar") {
         let typed = rest.rsplit(',').next().unwrap_or_default().trim_start();
         return paths(path, lines, offset, typed, "ngr");
     }
     let Some((header, _)) = prefix.split_once('{') else {
         return json!([]);
     };
-    let keywords: &[&str] = if header.trim_start().starts_with("language ") {
+    let keywords: &[&str] = if header.split_whitespace().next() == Some("language") {
         &[
             "extensions",
             "grammar",
@@ -125,11 +172,7 @@ fn paths(path: &Path, lines: &LineIndex, offset: u32, typed: &str, extension: &s
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            if !name.starts_with(filter)
-                || !name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
-            {
+            if !name.starts_with(filter) || !name.bytes().all(path_part) {
                 return None;
             }
             if entry.path().is_dir() {
@@ -142,9 +185,26 @@ fn paths(path: &Path, lines: &LineIndex, offset: u32, typed: &str, extension: &s
         })
         .collect();
     names.sort();
-    json!(names.into_iter().map(|(name, kind)| json!({
-        "label": name,
-        "kind": kind,
-        "textEdit": { "range": range(lines, [offset - filter.len() as u32, offset]), "newText": name },
-    })).collect::<Vec<_>>())
+    let suffix = lines.text()[offset as usize..]
+        .bytes()
+        .take_while(|b| path_part(*b))
+        .count();
+    let edit_range = range(
+        lines,
+        [offset - filter.len() as u32, offset + suffix as u32],
+    );
+    json!(
+        names
+            .into_iter()
+            .map(|(name, kind)| json!({
+                "label": name,
+                "kind": kind,
+                "textEdit": { "range": edit_range, "newText": name },
+            }))
+            .collect::<Vec<_>>()
+    )
+}
+
+fn path_part(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
 }

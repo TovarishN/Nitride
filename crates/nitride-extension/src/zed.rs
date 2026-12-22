@@ -10,7 +10,7 @@ const LOCK: &str = include_str!("../../../editors/zed/Cargo.lock");
 pub(crate) fn files(description: &Description, base: &Path) -> Result<Files, String> {
     let mut files = Files::new();
     let mut add = |name: &str, text: String| files.insert(name.to_owned(), Content::Text(text));
-    add("extension.toml", manifest(description));
+    add("extension.toml", manifest(description)?);
     add("Cargo.toml", cargo(description));
     add("Cargo.lock", lock(description));
     add(
@@ -48,9 +48,8 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
     format!("[{}]", items.join(", "))
 }
 
-fn manifest(description: &Description) -> String {
+fn manifest(description: &Description) -> Result<String, String> {
     let id = &description.id;
-    let languages = &description.languages;
     let mut text = String::new();
     for (key, value) in [
         ("id", id),
@@ -63,35 +62,43 @@ fn manifest(description: &Description) -> String {
     }
     writeln!(text, "schema_version = 1").unwrap();
     writeln!(text, "authors = {}", list([&*description.publisher])).unwrap();
-    // The editor's own language for these files keeps them while its
-    // extension is on, so the server runs there too.
-    let existing = languages.iter().filter_map(|l| l.existing.zed.as_deref());
-    let attachments = description.server.attach_to.iter();
-    let names = languages
-        .iter()
-        .map(|l| l.name.as_str())
-        .chain(existing)
-        .chain(
-            attachments
-                .clone()
-                .filter_map(|language| language.zed.as_deref()),
-        );
+    let mut registrations: Vec<(&str, Option<&str>)> = Vec::new();
+    let mut register = |name, identifier: Option<_>| {
+        if let Some((_, previous)) = registrations.iter_mut().find(|(key, _)| *key == name) {
+            if let Some(identifier) = identifier {
+                if previous.is_some_and(|id| id != identifier) {
+                    return Err(format!(
+                        "Zed language {name:?} has conflicting language IDs"
+                    ));
+                }
+                *previous = Some(identifier);
+            }
+        } else {
+            registrations.push((name, identifier));
+        }
+        Ok(())
+    };
+    for language in &description.languages {
+        let identifier = language.existing.vscode.as_deref().unwrap_or(&language.id);
+        register(language.name.as_str(), Some(identifier))?;
+        if let Some(name) = &language.existing.zed {
+            register(name.as_str(), Some(identifier))?;
+        }
+    }
+    for language in &description.server.attach_to {
+        if let Some(name) = &language.zed {
+            register(name.as_str(), language.vscode.as_deref())?;
+        }
+    }
     write!(
         text,
         "\n[language_servers.{id}]\nname = {}\nlanguages = {}\n\n[language_servers.{id}.language_ids]\n",
         toml(&description.name),
-        list(names)
+        list(registrations.iter().map(|(name, _)| *name))
     )
     .unwrap();
-    for language in languages {
-        let identifier = toml(language.existing.vscode.as_ref().unwrap_or(&language.id));
-        let names = [Some(&language.name), language.existing.zed.as_ref()];
-        for name in names.into_iter().flatten() {
-            writeln!(text, "{} = {identifier}", toml(name)).unwrap();
-        }
-    }
-    for language in attachments {
-        if let (Some(name), Some(identifier)) = (&language.zed, &language.vscode) {
+    for (name, identifier) in registrations {
+        if let Some(identifier) = identifier {
             writeln!(text, "{} = {}", toml(name), toml(identifier)).unwrap();
         }
     }
@@ -105,7 +112,7 @@ fn manifest(description: &Description) -> String {
         )
         .unwrap();
     }
-    text
+    Ok(text)
 }
 
 fn cargo(description: &Description) -> String {

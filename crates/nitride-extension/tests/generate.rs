@@ -275,3 +275,24 @@ fn the_guide_shows_a_valid_description() {
     generate(&root, &serde_json::from_str(example).unwrap(), &[]).unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn zed_coalesces_identical_registrations_and_rejects_conflicts() {
+    let dir = folder("zed-language-registration");
+    let mut description = engine();
+    description["server"]["attachTo"] = json!([
+        {"vscode": "enginelike", "zed": "Engine Like"},
+        {"zed": "Engine"}
+    ]);
+    generate(&dir, &description, &[]).unwrap();
+    let client: Value =
+        serde_json::from_str(&read(dir.join("out/vscode/src/description.json"))).unwrap();
+    assert_eq!(client["languages"], json!(["enginelike"]));
+    let manifest = read(dir.join("out/zed/extension.toml"));
+    assert_eq!(manifest.matches("\"Engine Like\" = ").count(), 1);
+    assert!(manifest.contains("languages = [\"Engine\", \"Engine Like\"]"));
+    description["server"]["attachTo"][0]["vscode"] = json!("another-id");
+    let error = generate(&dir, &description, &["--editor", "zed"]).unwrap_err();
+    assert!(error.contains("conflicting language IDs"), "{error}");
+    assert_eq!(read(dir.join("out/zed/extension.toml")), manifest);
+}

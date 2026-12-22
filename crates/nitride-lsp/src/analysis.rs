@@ -647,12 +647,8 @@ fn project(
         None => {
             let exists = |p: &Path| open(p).is_some() || p.exists();
             let read = |p: &Path| open(p).or_else(|| std::fs::read_to_string(p).ok());
-            let errors = match nitride_prepare::read_language_with(
-                &source,
-                &read,
-                &exists,
-                registry.natives(),
-            ) {
+            let errors = match crate::manifest::resolve_language(&source, open, registry.natives())
+            {
                 Ok(_) => vec![],
                 Err(errors)
                     if errors

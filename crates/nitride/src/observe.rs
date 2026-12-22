@@ -54,8 +54,7 @@ pub fn recover_project_in(
     reader: &dyn ProjectReader,
     natives: &Natives,
 ) -> Result<Vec<Value>, String> {
-    // A recovered analysis borrows its language for the life of the process.
-    let loaded: &'static LoadedLanguage = Box::leak(Box::new(load(project, reader, natives)?));
+    let loaded = load(project, reader, natives)?;
     observe(sources, |text| recovery_observe(loaded.language(), text))
 }
 
@@ -162,7 +161,7 @@ pub fn syntax_observe(language: &Language<'_>, source: &str) -> Value {
 }
 /// The recovering parse of `source`: nodes, repairs, coverage, diagnostics
 /// and what analysis made of it. Nothing is executed.
-pub fn recovery_observe(language: &'static Language<'static>, source: &str) -> Value {
+pub fn recovery_observe(language: &Language<'_>, source: &str) -> Value {
     let start = std::time::Instant::now();
     let parsed = parse_recovering(
         language,

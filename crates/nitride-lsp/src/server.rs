@@ -991,12 +991,27 @@ impl<W: Write> Server<W> {
                 json!({"uri":uri_of(target),"range":{"start":start,"end":start}}),
             ));
         }
-        let grammars: Vec<PathBuf> = references
-            .iter()
-            .filter(|r| r.kind == "grammar")
-            .filter_map(|r| r.target.clone())
-            .collect();
-        let index = grammar_index::build(&grammars, &|p: &Path| buffers.get(p), &uri_of);
+        let open = |p: &Path| buffers.get(p);
+        let resolved =
+            crate::manifest::resolve_language(&source, &open, self.registry.natives()).ok();
+        // Direct inputs still support navigation when a manifest is invalid.
+        let grammars = resolved
+            .as_ref()
+            .map(|project| project.grammars.clone())
+            .unwrap_or_else(|| {
+                references
+                    .iter()
+                    .filter(|r| r.kind == "grammar")
+                    .filter_map(|r| r.target.clone())
+                    .collect()
+            });
+        let mut index = grammar_index::build(&grammars, &open, &uri_of);
+        if self.library_documents
+            && let Some(project) = resolved
+            && let Ok(libraries) = nitride_prepare::resolve_libraries(&source, &project.libraries)
+        {
+            index.add_libraries(&libraries);
+        }
         let rule = index.definition(&at.text, "")?;
         let file = &index.files[rule.file];
         let span = rule.item.name_span.map(|v| v as u32);

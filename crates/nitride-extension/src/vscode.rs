@@ -82,17 +82,18 @@ fn package(description: &Description, options: &Options) -> Value {
         .collect();
     // VS Code starts the extension by itself only for languages it configures.
     let existing = description.languages.iter();
-    let activation: Vec<_> = existing
-        .filter_map(|l| l.existing.vscode.as_ref())
-        .chain(
+    let activation = unique_languages(
+        existing.filter_map(|l| l.existing.vscode.as_ref()).chain(
             description
                 .server
                 .attach_to
                 .iter()
                 .filter_map(|l| l.vscode.as_ref()),
-        )
-        .map(|name| format!("onLanguage:{name}"))
-        .collect();
+        ),
+    )
+    .into_iter()
+    .map(|name| format!("onLanguage:{name}"))
+    .collect::<Vec<_>>();
     let mut properties = Map::new();
     properties.insert(
         format!("{id}.server.path"),
@@ -148,18 +149,19 @@ fn package(description: &Description, options: &Options) -> Value {
 
 /// What the client code reads.
 fn client(description: &Description) -> Value {
-    let languages: Vec<_> = description
-        .languages
-        .iter()
-        .map(|l| l.existing.vscode.as_ref().unwrap_or(&l.id))
-        .chain(
-            description
-                .server
-                .attach_to
-                .iter()
-                .filter_map(|l| l.vscode.as_ref()),
-        )
-        .collect();
+    let languages = unique_languages(
+        description
+            .languages
+            .iter()
+            .map(|l| l.existing.vscode.as_ref().unwrap_or(&l.id))
+            .chain(
+                description
+                    .server
+                    .attach_to
+                    .iter()
+                    .filter_map(|l| l.vscode.as_ref()),
+            ),
+    );
     json!({
         "id": description.id,
         "name": description.name,
@@ -167,6 +169,11 @@ fn client(description: &Description) -> Value {
         "arguments": description.server.arguments,
         "languages": languages,
     })
+}
+
+fn unique_languages<'a>(names: impl Iterator<Item = &'a String>) -> Vec<&'a String> {
+    let mut seen = std::collections::BTreeSet::new();
+    names.filter(|name| seen.insert(*name)).collect()
 }
 
 fn configuration(language: &crate::Language) -> Value {

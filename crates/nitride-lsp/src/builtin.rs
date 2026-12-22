@@ -201,6 +201,7 @@ impl Set {
                     extensions: vec![],
                     grammars: vec![],
                     libraries: vec![],
+                    base_projects: vec![],
                     start: String::new(),
                     catalogs: vec![],
                     bindings: vec![],
