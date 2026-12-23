@@ -1,0 +1,96 @@
+--- a/crates/nitride-core/src/parser/shared.rs
++++ b/crates/nitride-core/src/parser/shared.rs
+@@ -213,6 +213,7 @@
+     reusable: Index,
+     max_depth: u32,
+     checkpoint_next: bool,
++    choice_type_start: Option<usize>,
+     failure_checkpoint: Option<(u32, Key)>,
+     pending_failures: usize,
+     facts: facts::FactLog,
+@@ -325,6 +326,7 @@
+             index,
+             max_depth: 0,
+             checkpoint_next: true,
++            choice_type_start: None,
+             failure_checkpoint: None,
+             pending_failures: 0,
+             // An edit records facts only in the reparsed window, so its
+--- a/crates/nitride-core/src/parser/shared/prediction.rs
++++ b/crates/nitride-core/src/parser/shared/prediction.rs
+@@ -106,6 +106,34 @@
+     where
+         F: FnMut(&mut Self, &mut Children, usize) -> Result<bool, Diagnostic>,
+     {
++        let profiling = std::env::var_os("NITRIDE_PROFILE_CHOICE").is_some();
++        let memoize = std::env::var_os("NITRIDE_MEMBER_TYPE_MEMO").is_some();
++        let site = if !lexical && (profiling || memoize) {
++            match parts.first() {
++                Some(Expr::Ref(id)) => match (parts.len(), self.language.rules[*id as usize].name) {
++                    (78, "CSharp.Lexical.Identifier") => "AttributeTarget",
++                    (11, "CSharp.Declarations.ConversionDeclaration") => "MemberDeclaration",
++                    _ => "",
++                },
++                _ => "",
++            }
++        } else {
++            ""
++        };
++        let mut attempt = |parser: &mut Self, out: &mut Children, index: usize| {
++            let before = parser.work;
++            let saved = parser.choice_type_start;
++            if memoize && site == "MemberDeclaration" {
++                parser.choice_type_start = Some(parser.position);
++            }
++            let result = attempt(parser, out, index);
++            parser.choice_type_start = saved;
++            if profiling && !site.is_empty() {
++                eprintln!("choice,{site},{index},{},{},{}", parser.position,
++                    parser.work.saturating_sub(before), matches!(result, Ok(true)));
++            }
++            result
++        };
+         if let Some(plan) = self.choice_plan(expr, parts, lexical) {
+             return self.choice_with_plan(&plan, parts.len(), lexical, depth, out, &mut attempt);
+         }
+--- a/crates/nitride-core/src/parser/shared/recognize.rs
++++ b/crates/nitride-core/src/parser/shared/recognize.rs
+@@ -416,7 +416,11 @@
+         depth: u32,
+     ) -> Result<Option<Handle>, Diagnostic> {
+         let at = self.position as u32;
+-        let checkpoint = std::mem::replace(&mut self.checkpoint_next, false);
++        let checkpoint = std::mem::replace(&mut self.checkpoint_next, false)
++            || (self.choice_type_start == Some(self.position)
++                && self.language.rules.get(id as usize).is_some_and(|rule| {
++                    rule.name == "CSharp.NamesTypes.TypeReference"
++                }));
+         let key = Key {
+             rule: id,
+             minimum: self.key_minimum(id, minimum),
+--- a/scripts/compiler-audit/src/main.rs
++++ b/scripts/compiler-audit/src/main.rs
+@@ -18,8 +18,13 @@
+     };
+     let source = std::fs::read_to_string(&args[1]).unwrap();
+     let start = Instant::now();
+-    let snapshot = parse_snapshot_generated(&csharp4::PARSER, &source, Limits::default(), mode)
+-        .expect("parse snapshot");
++    let snapshot = match parse_snapshot_generated(&csharp4::PARSER, &source, Limits::default(), mode) {
++        Ok(snapshot) => snapshot,
++        Err(error) => {
++            println!("{}", serde_json::json!({"error": format!("{error:?}")}));
++            return;
++        }
++    };
+     let elapsed_ns = start.elapsed().as_nanos();
+     // Export and fingerprint outside the timed region. Include every node,
+     // labeled edge, diagnostic and recovery record, not just node counts.
+@@ -53,6 +58,7 @@
+             "native_lexical_calls": snapshot.stats().native_lexical_calls,
+             "native_syntax_calls": snapshot.stats().native_syntax_calls,
+             "fallbacks": snapshot.stats().full_parse_fallbacks,
++            "memo_hits": snapshot.stats().memo_hits,
+         })
+     );
+ }
