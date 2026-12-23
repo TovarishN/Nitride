@@ -72,7 +72,7 @@ impl<'g> Probe<'g> for StrictProbe<'g, '_> {
     }
 }
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Task<'g> {
@@ -400,10 +400,17 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
             state.skipped - state.mandatory_skipped,
             state.missing,
         );
-        if self.seen.get(&key).is_some_and(|old| *old <= rank) {
-            return;
+        match self.seen.entry(key) {
+            Entry::Occupied(mut entry) => {
+                if *entry.get() <= rank {
+                    return;
+                }
+                entry.insert(rank);
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(rank);
+            }
         }
-        self.seen.insert(key, rank);
         let priority = (
             std::cmp::Reverse(state.cost),
             std::cmp::Reverse(state.skipped - state.mandatory_skipped),
