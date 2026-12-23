@@ -5,6 +5,7 @@ use crate::parser::{ProbeHit, StrictProbe};
 /// The notice for a local search that ran out of states and resumed.
 pub(crate) const EXHAUSTED: &str =
     "local recovery search exhausted; resumed at a grammar continuation";
+mod queue;
 pub(super) mod shared;
 mod source;
 use source::Source;
@@ -71,7 +72,7 @@ impl<'g> Probe<'g> for StrictProbe<'g, '_> {
     }
 }
 
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Task<'g> {
@@ -217,7 +218,6 @@ type Rank = (
     std::cmp::Reverse<usize>,
     std::cmp::Reverse<u32>,
     usize,
-    std::cmp::Reverse<u64>,
 );
 type StateKey = (u32, usize, usize, Option<usize>, u64);
 type RepairRank = (u32, usize, u32);
@@ -232,12 +232,11 @@ struct Engine<'g, 'a, P> {
     history: Vec<(u32, Event<'g>)>,
     committed_history: u32,
     states: Vec<State>,
-    queue: BinaryHeap<(Rank, usize)>,
+    queue: queue::Queue<Rank, usize>,
     seen: FastMap<StateKey, RepairRank>,
     stats: RecoveryStats,
     cancellation: crate::cancellation::Poll,
     epoch_states: usize,
-    serial: u64,
     best: Option<State>,
     prefixes: Vec<Prefix<'g>>,
     reused_batches: u64,
@@ -342,12 +341,11 @@ fn engine<'g, 'a, P: Probe<'g>>(
         history: vec![(0, Event::Close { end: 0 })],
         committed_history: 0,
         states: vec![],
-        queue: BinaryHeap::new(),
+        queue: queue::Queue::new(),
         seen: FastMap::default(),
         stats: RecoveryStats::default(),
         cancellation: crate::cancellation::Poll::new(),
         epoch_states: 0,
-        serial: 0,
         best: None,
         prefixes: Vec::new(),
         reused_batches: 0,
@@ -411,9 +409,7 @@ impl<'g, P: Probe<'g>> Engine<'g, '_, P> {
             std::cmp::Reverse(state.skipped - state.mandatory_skipped),
             std::cmp::Reverse(state.missing),
             state.position,
-            std::cmp::Reverse(self.serial),
         );
-        self.serial += 1;
         let id = self.states.len();
         self.states.push(state);
         self.queue.push((priority, id));
