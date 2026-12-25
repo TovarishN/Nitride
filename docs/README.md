@@ -62,6 +62,7 @@ are separate claims; see [current status](project/status.md) for remaining limit
 - [C# parser assessment](benchmarks/compiler/compiler-assessment-2026-10-30.md) and [strict JSON comparison](benchmarks/json/json-comparison.md).
 - [Engine recovery baseline](benchmarks/recovery/engine-baseline-2026-12-22.md), with reproduction commands and raw samples.
 - [FIFO recovery frontier](benchmarks/recovery/engine-fifo-2026-12-23.md), with CPU samples and paired Engine measurements.
+- [Recovery task interning](benchmarks/recovery/engine-task-interning.md), with paired measurements against FIFO.
 - [Shared-parser per-rule cost](benchmarks/parser/kept-path-2026-11-12.md): boxed child buffers, cold-parse fast paths, first-token rejection and in-place pass-through rules.
 - [Recognition facts for the outer list levels](benchmarks/parser/fact-levels-2026-11-12.md): memory, edit latency and the Pratt memo depth fix.
 - [Fast strict path decision census](benchmarks/parser/decision-census-2026-11-12.md): how many decisions lookahead settles; milestone 0 go/no-go.
