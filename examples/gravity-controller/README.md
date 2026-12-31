@@ -85,3 +85,5 @@ The [semantic execution-plan guide](../../docs/guides/semantic-execution-plan.md
 The [execution schedule synthesis guide](../../docs/guides/execution-schedule-synthesis.md) demonstrates selecting a mixed sequential/incremental schedule and changing the selection using memory-payload and scan prices. Comparisons are model units rather than measured latency.
 
 The optional [native parallel mode](../../docs/guides/parallel-execution.md) profiles all three engines on a 128-row Gravity trace; the illustrative launch/barrier prices favor the prior sequential/incremental hybrid.
+
+The [batch/SIMD guide](../../docs/guides/batched-execution.md) describes the independent-instance partition test over 8,192 rows; these are not batched stateful transitions.

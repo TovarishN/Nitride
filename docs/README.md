@@ -13,6 +13,7 @@ suggestions, completed local commits and remaining priorities.
 - [Ordered editor program verification](testing/multi-file-editor.md)
 - [Joint-limit HIR emission example](../examples/joint-limits/README.md)
 - [Gravity runtime compiler plan](superpowers/plans/2026-12-31-gravity-runtime.md)
+- [Guarded batched and SIMD execution](guides/batched-execution.md)
 - [Bounded native parallel execution](guides/parallel-execution.md)
 - [Certified execution schedule synthesis](guides/execution-schedule-synthesis.md)
 - [Semantic execution plans and incremental evaluation](guides/semantic-execution-plan.md)

@@ -619,6 +619,9 @@ fn finish(
     })
 }
 
+mod batch_execution;
+pub use batch_execution::*;
+
 mod execution_schedule;
 pub use execution_schedule::*;
 
@@ -1008,6 +1011,38 @@ mod tests {
             let (expected, raw) = normal.evaluate(&input).unwrap();
             assert_eq!(v, expected);
             assert_eq!(out[0].to_bits(), raw[0].to_bits());
+        }
+        use crate::semantic_optimizer::{BatchMode, simd_available};
+        let inputs: &[&[f64]] = &[
+            &[2., 0., -0.],
+            &[1., 0., 1.],
+            &[2., 0., 2.],
+            &[f64::MAX, 0., 2.],
+            &[f64::NAN, 0., 0.],
+            &[],
+            &[2., 0., 0.],
+        ];
+        let mut batch = compiled
+            .batch_runner(
+                7,
+                if simd_available() {
+                    BatchMode::Simd
+                } else {
+                    BatchMode::Scalar
+                },
+            )
+            .unwrap();
+        let out = batch.evaluate(inputs).unwrap();
+        for (i, input) in inputs.iter().enumerate() {
+            match normal.evaluate(input) {
+                Ok((v, expected)) => {
+                    let (actual_v, actual) = out.row(i).unwrap().unwrap();
+                    assert_eq!(v, actual_v);
+                    assert_eq!(actual[0].to_bits(), expected[0].to_bits());
+                    assert_eq!(actual.len(), 1);
+                }
+                Err(e) => assert_eq!(out.row(i).unwrap().unwrap_err(), e),
+            }
         }
         let cs = compiled
             .emit_csharp_with_variant(Variant::DomainSpecialized)

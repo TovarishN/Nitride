@@ -288,6 +288,9 @@ mod tests {
     }
 }
 
+mod batch;
+pub use batch::*;
+
 mod parallel;
 pub use parallel::*;
 

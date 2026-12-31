@@ -15,7 +15,11 @@ pub struct PipelineRunner<'a> {
     compiled: &'a CompiledPolicy,
     dispatcher: Dispatcher<'a>,
 }
-fn map_error(compiled: &CompiledPolicy, actual: usize, error: ExecuteError) -> PolicyRunError {
+pub(super) fn map_error(
+    compiled: &CompiledPolicy,
+    actual: usize,
+    error: ExecuteError,
+) -> PolicyRunError {
     let plan = compiled.policy.plan();
     let error = match error {
         ExecuteError::Numeric(NumericError::InputCount) => RunError::InputCount {
@@ -48,7 +52,10 @@ impl PipelineRunner<'_> {
         Ok((variant, &staged[..compiled.policy.plan().outputs().len()]))
     }
 }
-fn validate_policy(compiled: &CompiledPolicy, staged: &[f64]) -> Result<(), PolicyRunError> {
+pub(super) fn validate_policy(
+    compiled: &CompiledPolicy,
+    staged: &[f64],
+) -> Result<(), PolicyRunError> {
     for (index, c) in compiled.policy.constraints().iter().enumerate() {
         if !c
             .predicate

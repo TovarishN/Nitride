@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Guarded independent-instance batch execution experiment (local branch)
+
+- Pack same-candidate computations into structure-of-arrays groups, compare ordered lowered structures by exact constants, and execute portable scalar or runtime-detected native two-lane SIMD kernels with one error/result per row. Policy and partition wrappers preserve original guard checks; Gravity verifies 8,192 independent rows. [Guide](docs/guides/batched-execution.md).
+
 ### Bounded native parallel execution experiment (local branch)
 
 - Execute true dependency layers with bounded scoped workers and disjoint result storage, preserving binary64 output bits and original numeric error identity. Opt in to a third per-region execution mode with span, launch and barrier costs and explicit mutable-buffer payload accounting. [Guide](docs/guides/parallel-execution.md).

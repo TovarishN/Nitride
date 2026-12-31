@@ -286,6 +286,61 @@ pub(super) fn run(export: Option<&Path>) {
         .collect();
     let trace_rows: Vec<_> = (0..8192).map(sample).collect();
     let trace: Vec<&[f64]> = trace_rows.iter().map(|r| r.as_slice()).collect();
+    // Independent instances, never a batch of stateful transition calls.
+    use nitride::semantic_optimizer::{BatchCosts, BatchMode, simd_available};
+    let mut batch = compiled
+        .partition()
+        .batch_runner(
+            127,
+            BatchMode::Auto(BatchCosts {
+                scalar: IntrinsicCosts::uniform(10),
+                simd_pair: IntrinsicCosts::uniform(10),
+                simd_setup: 1,
+            }),
+        )
+        .unwrap();
+    let mut baseline = compiled.partition().runner();
+    let mut scalar_evaluations = 0;
+    let mut simd_pairs = 0;
+    for chunk in trace.chunks(127) {
+        let out = batch.evaluate(chunk).unwrap();
+        scalar_evaluations += out.stats.scalar_evaluations;
+        simd_pairs += out.stats.simd_pairs;
+        for (i, input) in chunk.iter().enumerate() {
+            let (selected, expected) = baseline.evaluate(input).unwrap();
+            let (actual_selected, actual) = out.row(i).unwrap().unwrap();
+            assert_eq!(selected, actual_selected);
+            assert_eq!(actual[0].to_bits(), expected[0].to_bits());
+        }
+    }
+    assert_eq!(scalar_evaluations + 2 * simd_pairs, 28_480);
+    if simd_available() {
+        assert!(simd_pairs > 0);
+    }
+    let invalid_rows: &[&[f64]] = &[&row(0.5), &row(1.1), &[], &row(0.75)];
+    let invalid_batch = batch.evaluate(invalid_rows).unwrap();
+    for (i, input) in invalid_rows.iter().enumerate() {
+        match baseline.evaluate(input) {
+            Ok((selected, expected)) => {
+                let (s, v) = invalid_batch.row(i).unwrap().unwrap();
+                assert_eq!(s, selected);
+                assert_eq!(v[0].to_bits(), expected[0].to_bits());
+            }
+            Err(e) => assert_eq!(invalid_batch.row(i).unwrap().unwrap_err(), e),
+        }
+    }
+    println!(
+        "Gravity batch: 8192 independent bitwise rows, {simd_pairs} SIMD pairs, {scalar_evaluations} scalar evaluations"
+    );
+    if let Some(path) = &outdir {
+        std::fs::write(
+            path.join("batch.txt"),
+            format!(
+                "rows: 8192\nsimd_pairs: {simd_pairs}\nscalar_evaluations: {scalar_evaluations}"
+            ),
+        )
+        .unwrap();
+    }
     let schedule_options = ScheduleOptions {
         costs: ScheduleCosts {
             intrinsics: IntrinsicCosts::uniform(10),

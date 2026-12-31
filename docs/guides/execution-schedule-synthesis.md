@@ -177,7 +177,7 @@ cargo run --locked --release -p nitride-gravity-controller -- target/execution-s
 ```
 
 No actual speedup, WCET guarantee or total memory budget is claimed.
-The two-mode API described here remains unchanged. The optional [native parallel execution](parallel-execution.md) API admits a third architecture with explicit worker and barrier prices. Batched and re-allocated memory-constrained kernels are future candidate types. No mixed-mode C# emission is implemented.
+The two-mode API described here remains unchanged. The optional [native parallel execution](parallel-execution.md) API admits a third architecture with explicit worker and barrier prices. Re-allocated memory-constrained kernels are future candidate types. Independent-instance [batch and SIMD execution](batched-execution.md) has a distinct API, not a transition schedule mode. No mixed-mode C# emission is implemented.
 
 Final workspace verification: 1,074 tests passed, zero failed, three
 ignored; formatting and all-target/all-feature Clippy passed (with the

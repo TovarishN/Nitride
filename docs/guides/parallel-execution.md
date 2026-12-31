@@ -146,7 +146,7 @@ cargo test --locked -p nitride-gravity-controller joint_synthesis_finds_compatib
 cargo run --locked --release -p nitride-gravity-controller -- target/parallel-execution-verification
 ```
 
-Persistent worker pools, batched/SIMD/GPU execution, scheduling across
+Persistent worker pools, GPU execution, scheduling across
 independent controller instances, more optimized storage allocation
 and C# parallel/incremental emission remain future work.
 
@@ -156,3 +156,7 @@ collapsible_if allowance). The direct native probe recorded 128
 successful launches and zero serial fallback layers. The release-mode
 Gravity run produced its parallel-schedule.txt export with selected
 hybrid objective 4,145 model units on the 128-row trace.
+
+The separate [independent-instance batch backend](batched-execution.md)
+adds SoA and native two-lane SIMD without batching stateful transition
+sequences.
