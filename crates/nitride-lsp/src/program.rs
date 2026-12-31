@@ -83,8 +83,6 @@ pub(crate) struct ProgramData {
     config: PathBuf,
     config_text: String,
     hints: std::sync::OnceLock<Vec<crate::values::ValueHint>>,
-    snapshot: Option<nitride_codegen::RuntimeSnapshot>,
-    valid_members: bool,
 }
 
 pub(crate) fn analyze(
@@ -170,7 +168,7 @@ pub(crate) fn analyze(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    if let Some(data) = cached.as_ref().filter(|data| {
+    if let Some(data) = cached.filter(|data| {
         files.len() > 1
             && Arc::ptr_eq(&data.loaded, &loaded)
             && files.iter().all(|file| {
@@ -208,13 +206,12 @@ pub(crate) fn analyze(
             }
         }
         result.timings.group_reused = true;
-        return Some(project(result, data.clone(), member));
+        return Some(project(result, data, member));
     }
 
     let parse_start = std::time::Instant::now();
     let mut parts = Vec::new();
     let mut originals = Vec::new();
-    let mut valid_members = true;
     for (i, file) in files.iter().enumerate() {
         let Some(other) = registry
             .workspace_language(file)
@@ -258,7 +255,6 @@ pub(crate) fn analyze(
             },
         );
         if let Err(error) = valid {
-            valid_members = false;
             if i == member && result.problems.is_empty() {
                 result.problems.push(Problem {
                     span: error.span,
@@ -287,77 +283,23 @@ pub(crate) fn analyze(
             return Some(result);
         }
     };
-    // The existing owning snapshot API already verifies a source edit and
-    // tracks declaration/binding/overload dependencies. Reuse it for the
-    // joined source only when member order, configuration and language match.
-    // The original flat path remains the conservative fallback.
-    let previous = cached.as_ref().filter(|data| {
-        Arc::ptr_eq(&data.loaded, &loaded) && data.files == files && data.config_text == config_text
-    });
-    let candidate = previous.and_then(|data| data.snapshot.as_ref().map(|old| (data, old)));
-    let snapshot = (files.len() > 1).then(|| match candidate {
-        Some((data, old)) => match crate::document::difference(data.source.text(), map.text()) {
-            Some(edit) => old.edit(&edit, limits),
-            None => Ok(old.clone()),
-        },
-        None => nitride_codegen::RuntimeSnapshot::parse(
-            loaded.language.clone(),
-            map.text(),
-            limits,
-            SnapshotMode::Recovering(RecoveryOptions::default()),
-        ),
-    });
-    let mut retained_snapshot = None;
-    let mut joined = None;
-    if let Some(Ok(snapshot)) = snapshot {
-        let diagnostics = snapshot.diagnostics();
-        let parse_elapsed = parse_start.elapsed().as_nanos();
-        if let Ok((analysis, timings, editor_ns)) =
-            snapshot.with_editor_analysis_timed(limits, |tree, checked, timings| {
-                let editor_start = std::time::Instant::now();
-                let analysis = analysis::program_analysis(
-                    loaded.clone(),
-                    map.text(),
-                    tree,
-                    &diagnostics,
-                    checked,
-                    None,
-                    false,
-                );
-                (analysis, timings, editor_start.elapsed().as_nanos())
-            })
-        {
-            result.timings.parse_ns += parse_elapsed;
-            result.timings.materialize_ns += timings.materialize_ns;
-            result.timings.semantic_ns = timings.semantic_ns;
-            result.timings.editor_ns = editor_ns;
-            joined = Some(analysis);
-            retained_snapshot = Some(snapshot);
-        }
-    }
-    if cancellation_requested() {
-        return None;
-    }
-    let joined = joined.unwrap_or_else(|| {
-        let parsed = parse_recovering(language, map.text(), limits, RecoveryOptions::default());
-        result.timings.parse_ns += parse_start.elapsed().as_nanos();
-        let semantic_start = std::time::Instant::now();
-        let checked = compile_recovering(language, &parsed, limits);
-        result.timings.semantic_ns = semantic_start.elapsed().as_nanos();
-        let editor_start = std::time::Instant::now();
-        let joined = analysis::program_analysis(
-            loaded.clone(),
-            map.text(),
-            &parsed.tree,
-            &parsed.diagnostics,
-            checked,
-            None,
-            false,
-        );
-        result.timings.editor_ns = editor_start.elapsed().as_nanos();
-        joined
-    });
+    let parsed = parse_recovering(language, map.text(), limits, RecoveryOptions::default());
+    result.timings.parse_ns += parse_start.elapsed().as_nanos();
+    let semantic_start = std::time::Instant::now();
+    let checked = compile_recovering(language, &parsed, limits);
+    result.timings.semantic_ns = semantic_start.elapsed().as_nanos();
+    let editor_start = std::time::Instant::now();
+    let joined = analysis::program_analysis(
+        loaded.clone(),
+        map.text(),
+        &parsed.tree,
+        &parsed.diagnostics,
+        checked,
+        None,
+        false,
+    );
     result.timings.index_ns += joined.timings.index_ns;
+    result.timings.editor_ns = editor_start.elapsed().as_nanos();
     let data = Arc::new(ProgramData {
         source: map,
         files,
@@ -367,8 +309,6 @@ pub(crate) fn analyze(
         config,
         config_text,
         hints: std::sync::OnceLock::new(),
-        snapshot: retained_snapshot,
-        valid_members,
     });
     if cancellation_requested() {
         return None;
@@ -411,7 +351,12 @@ impl ProgramData {
     // A masked invalid member was excluded from the joined analysis. Never
     // use that partial program for edits or evaluation.
     fn complete(&self) -> bool {
-        self.valid_members && self.joined.problems.iter().all(|p| p.severity != 1)
+        self.joined.problems.iter().all(|p| p.severity != 1)
+            && self.originals.iter().enumerate().all(|(i, original)| {
+                self.source.range(i).is_some_and(|[start, end]| {
+                    self.source.text().get(start as usize..end as usize) == Some(original)
+                })
+            })
     }
 
     /// Compute only closed pure builtin expressions, on demand, once per
@@ -764,7 +709,6 @@ mod tests {
         registry.reload(std::slice::from_ref(&root), &|_| None);
         for source in [
             "let x : Scalar = 1;",
-            "let x : Scalar = 3;",
             "let y : Scalar = 1;",
             "let x : Time = duration(1);",
             "let x : Scalar = 1; let x : Time = duration(2);",
@@ -780,40 +724,6 @@ mod tests {
                 &left.group.as_ref().unwrap().data,
                 &right.group.as_ref().unwrap().data
             ));
-            if source == "let x : Scalar = 3;" {
-                let snapshot = right.group.as_ref().unwrap().snapshot.as_ref().unwrap();
-                let reuse = snapshot.with_semantic_facts(|facts| facts.unwrap().reuse());
-                assert!(reuse.reused_bindings > 0, "{reuse:?}");
-            }
-            // Compare against the established independent flat compiler too.
-            let data = &right.group.as_ref().unwrap().data;
-            let language = data.loaded.language.language();
-            let limits = Limits::default();
-            let parsed = parse_recovering(
-                language,
-                data.source.text(),
-                limits,
-                RecoveryOptions::default(),
-            );
-            let checked = compile_recovering(language, &parsed, limits);
-            let flat = analysis::program_analysis(
-                data.loaded.clone(),
-                data.source.text(),
-                &parsed.tree,
-                &parsed.diagnostics,
-                checked,
-                None,
-                false,
-            );
-            assert_eq!(data.joined.problems, flat.problems, "{source}");
-            assert_eq!(
-                data.joined.index.definitions, flat.index.definitions,
-                "{source}"
-            );
-            assert_eq!(
-                data.joined.index.references, flat.index.references,
-                "{source}"
-            );
             *registry.program_cache.lock().unwrap() = None;
             let fresh = analysis::analyze(&registry, &second, "x + 2;", &open).unwrap();
             assert!(!fresh.timings.group_reused);
