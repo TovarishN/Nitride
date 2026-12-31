@@ -1,0 +1,1260 @@
+{
+  "rows": [
+    {
+      "bytes_target": 65536,
+      "files": 1,
+      "scenario": "literal",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 16.522291,
+        "after": 16.156459
+      },
+      "latency_ratio": 0.9778582764339402,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          17432576,
+          17317888,
+          25772032,
+          17154048,
+          17416192
+        ],
+        "after": [
+          17186816,
+          17465344,
+          17416192,
+          17252352,
+          17465344
+        ]
+      },
+      "peak_median_ratio": 1.0,
+      "peak_max_ratio": 0.6776859504132231,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 1,
+      "scenario": "rename",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 23.04125,
+        "after": 21.018709
+      },
+      "latency_ratio": 0.9122208647534313,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          29392896,
+          29655040,
+          29786112,
+          29704192,
+          36012032
+        ],
+        "after": [
+          29966336,
+          29655040,
+          29982720,
+          29671424,
+          29573120
+        ]
+      },
+      "peak_median_ratio": 0.9988968560397132,
+      "peak_max_ratio": 0.8325750682438581,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 1,
+      "scenario": "type",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 20.015083,
+        "after": 18.869584
+      },
+      "latency_ratio": 0.9427682113534078,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          29655040,
+          29491200,
+          29474816,
+          29540352,
+          29605888
+        ],
+        "after": [
+          29786112,
+          29818880,
+          29655040,
+          29851648,
+          29442048
+        ]
+      },
+      "peak_median_ratio": 1.0083194675540765,
+      "peak_max_ratio": 1.0066298342541435,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 1,
+      "scenario": "shadow",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 20.867291,
+        "after": 19.025083
+      },
+      "latency_ratio": 0.9117179129768208,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          29343744,
+          33521664,
+          31539200,
+          30851072,
+          29507584
+        ],
+        "after": [
+          37863424,
+          29802496,
+          29802496,
+          29835264,
+          29868032
+        ]
+      },
+      "peak_median_ratio": 0.9670738183749337,
+      "peak_max_ratio": 1.129521016617791,
+      "peak_median_pass": true,
+      "peak_max_pass": false,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 8,
+      "scenario": "literal",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 80.789542,
+        "after": 22.73675
+      },
+      "latency_ratio": 0.2814318467110508,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          43974656,
+          29343744,
+          29278208,
+          44662784,
+          29376512
+        ],
+        "after": [
+          15122432,
+          15089664,
+          14925824,
+          14958592,
+          14778368
+        ]
+      },
+      "peak_median_ratio": 0.50920245398773,
+      "peak_max_ratio": 0.33859134262655904,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 8,
+      "scenario": "rename",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 84.204041,
+        "after": 25.651709
+      },
+      "latency_ratio": 0.30463750546128776,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          31866880,
+          31735808,
+          31686656,
+          31834112,
+          31801344
+        ],
+        "after": [
+          21561344,
+          16564224,
+          16695296,
+          21954560,
+          16580608
+        ]
+      },
+      "peak_median_ratio": 0.5249871200412158,
+      "peak_max_ratio": 0.6889460154241646,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 8,
+      "scenario": "type",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 85.030375,
+        "after": 25.82475
+      },
+      "latency_ratio": 0.30371205583886934,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          31883264,
+          31883264,
+          31899648,
+          49577984,
+          31784960
+        ],
+        "after": [
+          22413312,
+          17121280,
+          17170432,
+          17154048,
+          16891904
+        ]
+      },
+      "peak_median_ratio": 0.5380267214799589,
+      "peak_max_ratio": 0.4520819563780568,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 8,
+      "scenario": "shadow",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 84.539625,
+        "after": 25.784417
+      },
+      "latency_ratio": 0.30499800537321997,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          31801344,
+          31801344,
+          31834112,
+          49037312,
+          31932416
+        ],
+        "after": [
+          17383424,
+          21626880,
+          17252352,
+          17399808,
+          17104896
+        ]
+      },
+      "peak_median_ratio": 0.546062789500772,
+      "peak_max_ratio": 0.44102906782492485,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 1,
+      "scenario": "literal",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 106.33125,
+        "after": 87.379417
+      },
+      "latency_ratio": 0.82176610356786,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          41500672,
+          41484288,
+          70926336,
+          66928640,
+          41680896
+        ],
+        "after": [
+          66600960,
+          41598976,
+          41598976,
+          41484288,
+          41320448
+        ]
+      },
+      "peak_median_ratio": 0.9980345911949685,
+      "peak_max_ratio": 0.939015939015939,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 1,
+      "scenario": "rename",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 155.548167,
+        "after": 142.336167
+      },
+      "latency_ratio": 0.91506167989752,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          106332160,
+          88375296,
+          113688576,
+          88408064,
+          114589696
+        ],
+        "after": [
+          90963968,
+          114802688,
+          90783744,
+          116178944,
+          90652672
+        ]
+      },
+      "peak_median_ratio": 0.8554699537750385,
+      "peak_max_ratio": 1.0138690305976552,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 1,
+      "scenario": "type",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 131.194,
+        "after": 115.842375
+      },
+      "latency_ratio": 0.882985311828285,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          119881728,
+          122929152,
+          93175808,
+          93257728,
+          121913344
+        ],
+        "after": [
+          93470720,
+          93880320,
+          118472704,
+          93569024,
+          93536256
+        ]
+      },
+      "peak_median_ratio": 0.7805111384447178,
+      "peak_max_ratio": 0.9637478341996535,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 1,
+      "scenario": "shadow",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 130.422917,
+        "after": 117.198667
+      },
+      "latency_ratio": 0.898604859451196,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          117555200,
+          122814464,
+          92356608,
+          93634560,
+          122765312
+        ],
+        "after": [
+          93585408,
+          94109696,
+          106233856,
+          93503488,
+          101646336
+        ]
+      },
+      "peak_median_ratio": 0.8005574912891986,
+      "peak_max_ratio": 0.8649946638207043,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 8,
+      "scenario": "literal",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 414.787833,
+        "after": 80.318041
+      },
+      "latency_ratio": 0.19363644400823107,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          161103872,
+          161136640,
+          163987456,
+          164102144,
+          163971072
+        ],
+        "after": [
+          41959424,
+          38027264,
+          38010880,
+          59736064,
+          63356928
+        ]
+      },
+      "peak_median_ratio": 0.2558952837729816,
+      "peak_max_ratio": 0.38608226837060705,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 8,
+      "scenario": "rename",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 485.075292,
+        "after": 99.767958
+      },
+      "latency_ratio": 0.20567520062431874,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          172769280,
+          178339840,
+          172113920,
+          176308224,
+          176078848
+        ],
+        "after": [
+          69664768,
+          44924928,
+          46628864,
+          70369280,
+          44892160
+        ]
+      },
+      "peak_median_ratio": 0.2648180887689588,
+      "peak_max_ratio": 0.3945796968305007,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 8,
+      "scenario": "type",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 488.215875,
+        "after": 97.977708
+      },
+      "latency_ratio": 0.2006852153261096,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          172015616,
+          177848320,
+          177782784,
+          176111616,
+          177553408
+        ],
+        "after": [
+          44777472,
+          44793856,
+          44826624,
+          44957696,
+          69779456
+        ]
+      },
+      "peak_median_ratio": 0.2524683953123558,
+      "peak_max_ratio": 0.39235375403040074,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 8,
+      "scenario": "shadow",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 491.021125,
+        "after": 98.717541
+      },
+      "latency_ratio": 0.20104540512386304,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          180076544,
+          177750016,
+          173899776,
+          173572096,
+          176029696
+        ],
+        "after": [
+          55443456,
+          44810240,
+          44941312,
+          70287360,
+          44924928
+        ]
+      },
+      "peak_median_ratio": 0.25530528667163066,
+      "peak_max_ratio": 0.3903193521972523,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-matched.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 1,
+      "scenario": "literal",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 945.095916,
+        "after": 697.647417
+      },
+      "latency_ratio": 0.7381763111967569,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          337477632,
+          330924032,
+          338280448,
+          337412096,
+          332218368
+        ],
+        "after": [
+          345915392,
+          342245376,
+          341721088,
+          346161152,
+          346226688
+        ]
+      },
+      "peak_median_ratio": 1.0252015150043703,
+      "peak_max_ratio": 1.0234900954133772,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-1m.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 1,
+      "scenario": "rename",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 1489.4005,
+        "after": 1260.529958
+      },
+      "latency_ratio": 0.8463337819478375,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          522256384,
+          524419072,
+          529104896,
+          526221312,
+          526942208
+        ],
+        "after": [
+          530808832,
+          528777216,
+          534396928,
+          532348928,
+          534396928
+        ]
+      },
+      "peak_median_ratio": 1.0116445606824833,
+      "peak_max_ratio": 1.0100018579302656,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-1m.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 1,
+      "scenario": "type",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 1204.841458,
+        "after": 953.573375
+      },
+      "latency_ratio": 0.7914513305202019,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          534544384,
+          528613376,
+          529072128,
+          533200896,
+          532496384
+        ],
+        "after": [
+          534691840,
+          533921792,
+          537804800,
+          533676032,
+          533626880
+        ]
+      },
+      "peak_median_ratio": 1.0026768407125934,
+      "peak_max_ratio": 1.0060994299025317,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-1m.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 1,
+      "scenario": "shadow",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 1197.754875,
+        "after": 950.166458
+      },
+      "latency_ratio": 0.7932895768844188,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          532545536,
+          528613376,
+          536739840,
+          528613376,
+          532463616
+        ],
+        "after": [
+          533774336,
+          534577152,
+          532905984,
+          535281664,
+          533938176
+        ]
+      },
+      "peak_median_ratio": 1.0027693159789532,
+      "peak_max_ratio": 0.9972832722832723,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-1m.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 8,
+      "scenario": "literal",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 3337.631959,
+        "after": 359.079667
+      },
+      "latency_ratio": 0.1075851596014754,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          672907264,
+          672563200,
+          668876800,
+          667828224,
+          667713536
+        ],
+        "after": [
+          329105408,
+          329285632,
+          331448320,
+          329220096,
+          329318400
+        ]
+      },
+      "peak_median_ratio": 0.49229638701775874,
+      "peak_max_ratio": 0.4925616615129897,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-1m.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 8,
+      "scenario": "rename",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 4374.443792,
+        "after": 547.349875
+      },
+      "latency_ratio": 0.1251244503360623,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          754286592,
+          741834752,
+          747274240,
+          762068992,
+          752254976
+        ],
+        "after": [
+          359776256,
+          359759872,
+          361201664,
+          357367808,
+          359284736
+        ]
+      },
+      "peak_median_ratio": 0.47824193056584047,
+      "peak_max_ratio": 0.47397501773697676,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-1m.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 8,
+      "scenario": "type",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 4387.132834,
+        "after": 539.010875
+      },
+      "latency_ratio": 0.12286176311387248,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          718340096,
+          726417408,
+          725975040,
+          724320256,
+          727040000
+        ],
+        "after": [
+          351305728,
+          352321536,
+          356515840,
+          354205696,
+          356171776
+        ]
+      },
+      "peak_median_ratio": 0.48790340780862107,
+      "peak_max_ratio": 0.4903661971830986,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-1m.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 8,
+      "scenario": "shadow",
+      "grouped": true,
+      "target": true,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 4377.628125,
+        "after": 541.899125
+      },
+      "latency_ratio": 0.12378829574519878,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          726106112,
+          727449600,
+          719716352,
+          722583552,
+          720109568
+        ],
+        "after": [
+          354189312,
+          356433920,
+          351698944,
+          349536256,
+          349306880
+        ]
+      },
+      "peak_median_ratio": 0.4867242591206947,
+      "peak_max_ratio": 0.4899774774774775,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-1m.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 1,
+      "scenario": "literal",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 3.659791,
+        "after": 2.916708
+      },
+      "latency_ratio": 0.7969602635778928,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          21069824,
+          21151744,
+          21086208,
+          21086208,
+          20840448
+        ],
+        "after": [
+          21086208,
+          20725760,
+          21086208,
+          20742144,
+          20774912
+        ]
+      },
+      "peak_median_ratio": 0.9852369852369852,
+      "peak_max_ratio": 0.9969016266460109,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-independent.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 1,
+      "scenario": "rename",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 6.460667,
+        "after": 5.715708
+      },
+      "latency_ratio": 0.8846931748687868,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          30801920,
+          31080448,
+          31047680,
+          31080448,
+          30965760
+        ],
+        "after": [
+          31358976,
+          31571968,
+          30965760,
+          30949376,
+          31490048
+        ]
+      },
+      "peak_median_ratio": 1.0100263852242743,
+      "peak_max_ratio": 1.0158144438587242,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-independent.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 1,
+      "scenario": "type",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 6.631042,
+        "after": 5.872167
+      },
+      "latency_ratio": 0.8855572020204366,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          31064064,
+          30998528,
+          37486592,
+          31031296,
+          31080448
+        ],
+        "after": [
+          31375360,
+          31391744,
+          31358976,
+          31375360,
+          31424512
+        ]
+      },
+      "peak_median_ratio": 1.0100210970464134,
+      "peak_max_ratio": 0.8382867132867133,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-independent.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 1,
+      "scenario": "shadow",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 6.653458,
+        "after": 5.990625
+      },
+      "latency_ratio": 0.9003776682741516,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          31113216,
+          30932992,
+          31113216,
+          30932992,
+          31080448
+        ],
+        "after": [
+          31014912,
+          30998528,
+          31326208,
+          31375360,
+          31326208
+        ]
+      },
+      "peak_median_ratio": 1.007907221929362,
+      "peak_max_ratio": 1.0084254870984728,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-independent.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 1,
+      "scenario": "literal",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 26.956,
+        "after": 11.147167
+      },
+      "latency_ratio": 0.4135319409407924,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          59539456,
+          59686912,
+          59670528,
+          59539456,
+          59523072
+        ],
+        "after": [
+          59392000,
+          59523072,
+          80707584,
+          59195392,
+          59113472
+        ]
+      },
+      "peak_median_ratio": 0.9975233902036323,
+      "peak_max_ratio": 1.3521822673620643,
+      "peak_median_pass": true,
+      "peak_max_pass": false,
+      "source": "program-final-independent.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 1,
+      "scenario": "rename",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 45.148291,
+        "after": 30.158625
+      },
+      "latency_ratio": 0.6679904007883709,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          92110848,
+          91881472,
+          113033216,
+          92160000,
+          92241920
+        ],
+        "after": [
+          92340224,
+          92930048,
+          92585984,
+          93044736,
+          92667904
+        ]
+      },
+      "peak_median_ratio": 1.005511111111111,
+      "peak_max_ratio": 0.823162777214089,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-independent.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 1,
+      "scenario": "type",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 46.848709,
+        "after": 30.803709
+      },
+      "latency_ratio": 0.6575145752682321,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          92274688,
+          92291072,
+          92110848,
+          92012544,
+          117571584
+        ],
+        "after": [
+          117669888,
+          93011968,
+          92864512,
+          92356608,
+          92471296
+        ]
+      },
+      "peak_median_ratio": 1.0063920454545454,
+      "peak_max_ratio": 1.0008361204013378,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-independent.json"
+    },
+    {
+      "bytes_target": 262144,
+      "files": 1,
+      "scenario": "shadow",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 48.543417,
+        "after": 31.090791
+      },
+      "latency_ratio": 0.6404738875304142,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          92160000,
+          92176384,
+          91979776,
+          92225536,
+          91979776
+        ],
+        "after": [
+          92323840,
+          92667904,
+          117948416,
+          92602368,
+          92782592
+        ]
+      },
+      "peak_median_ratio": 1.005511111111111,
+      "peak_max_ratio": 1.278912773139101,
+      "peak_median_pass": true,
+      "peak_max_pass": false,
+      "source": "program-final-independent.json"
+    },
+    {
+      "bytes_target": 65536,
+      "files": 1,
+      "scenario": "shadow",
+      "grouped": true,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 19.804375,
+        "after": 18.947792
+      },
+      "latency_ratio": 0.9567477893142298,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          29556736,
+          29540352,
+          29491200,
+          29556736,
+          29589504
+        ],
+        "after": [
+          29835264,
+          29655040,
+          38043648,
+          29458432,
+          29523968
+        ]
+      },
+      "peak_median_ratio": 1.0033259423503327,
+      "peak_max_ratio": 1.2857142857142858,
+      "peak_median_pass": true,
+      "peak_max_pass": false,
+      "source": "program-final-shadow-repeat.json"
+    }
+  ],
+  "max_peak_gate_pass": false,
+  "median_peak_gate_pass": true
+}

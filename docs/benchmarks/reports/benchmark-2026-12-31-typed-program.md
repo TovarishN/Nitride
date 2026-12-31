@@ -95,7 +95,7 @@ eight-member maximum RSS fell. One maximum-RSS control (64 KiB, one-member
 shadow) exceeded the +10% threshold by three percentage points. Four of its
 five candidate process peaks were 28.4–28.5 MiB; one was 36.1 MiB. The baseline
 median was 29.4 MiB. Repeat that control and report both maximum and median
-per-process peaks before ruling on the gate. The 1 MiB full matrix is pending. Do not equate the smoke matrix with
+per-process peaks before ruling on the gate. The 1 MiB full matrix is reported below. Do not equate the smoke matrix with
 100 measured edits per scenario.
 
 
@@ -127,7 +127,7 @@ controls. The absolute maximum gate is therefore **not yet satisfied**.
 Do not infer a deterministic memory regression solely from an isolated
 process high-water mark, or ignore it without recording that it occurred.
 
-The final 1 MiB matched matrix is running. The retention decision must either
+The final 1 MiB matched matrix is reported below. The retention decision must either
 satisfy the original maximum-memory criterion, or state a justified revised
 criterion and retain the outliers in the report. No claim of completion is
 made here.
@@ -145,10 +145,36 @@ separate diagnostic, not to discard the individual measurements. An A/A
 experiment is pending to verify that this variability exists with identical
 binaries; the [plan amendment](../../superpowers/plans/2026-12-31-nitride-improvements.md)
 records the revised aggregate and the condition for using it. The original
-maximum criterion currently fails. The 1 MiB full matrix is still running.
+maximum criterion currently fails. The final 1 MiB matrix is reported below.
 
 `scripts/assess_program_benchmark.py` verifies sample counts and signature
 parity, checks unrelated publications, and reports both maximum and median
 peak gates. On the completed 64/256 KiB matched and independent controls and
 the shadow repeat, the median gate passes and the maximum gate fails. No
-final retention claim is made until the 1 MiB matrix and A/A evidence finish.
+final retention claim is made until the A/A evidence is reviewed.
+
+
+## Matched 1 MiB results
+
+[Raw 1 MiB samples](benchmark-2026-12-31-typed-program-1m.json) contain five
+alternating process pairs and 20 measured edits per scenario for eight more
+rows. All 800 paired signatures matched.
+
+| Members | Scenario | p95 before → after (ms) | Latency change | Max RSS change | Median per-process peak change |
+|---:|---|---:|---:|---:|---:|
+| 1 | literal | 945.1 → 697.6 | -26.2% | +2.3% | +2.5% |
+| 1 | rename | 1489.4 → 1260.5 | -15.4% | +1.0% | +1.2% |
+| 1 | type | 1204.8 → 953.6 | -20.9% | +0.6% | +0.3% |
+| 1 | shadow | 1197.8 → 950.2 | -20.7% | -0.3% | +0.3% |
+| 8 | literal | 3337.6 → 359.1 | -89.2% | -50.7% | -50.8% |
+| 8 | rename | 4374.4 → 547.3 | -87.5% | -52.6% | -52.2% |
+| 8 | type | 4387.1 → 539.0 | -87.7% | -51.0% | -51.2% |
+| 8 | shadow | 4377.6 → 541.9 | -87.6% | -51.0% | -51.3% |
+
+The full grouped matrix comprises 2,400 paired edits across 24 rows. The
+independent controls and shadow repeat add another 900 paired edits. The
+[combined gate assessment](benchmark-2026-12-31-typed-program-gate.json) verifies
+exact parity, zero unrelated diagnostic publications, and all latency gates.
+The median per-process peak criterion passes across every row. The original
+maximum criterion fails on the previously reported smaller control outliers,
+not on any of the 1 MiB rows. A/A evidence remains pending.
