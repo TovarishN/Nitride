@@ -7,12 +7,28 @@ their linked reports.
 
 ## Unreleased
 
-### December 31 local improvement branch (not merged or released)
+### Declarative semantics experiment (local branch)
+
+- Versioned .nsem semantic profiles bind exact catalog signatures to admitted numeric intrinsics, domain capability tags and derivative eligibility. Named guarded transformations preserve finite-f64 bits, trace, nominal types and failure order. Seven proof templates reduced the fixture from 12 to 5 computation slots; 4,096 Rust and 4,096 emitted C# differential cases passed. [Guide](docs/guides/declarative-semantics.md).
+
+### Semantic engineering experiment (local branch)
+
+- Checked numeric semantic graph retains original operations, nominal types, dependencies and provenance. Typed constraint composition, bounded grid optimization and forward-mode differentiation operate over it. Explicit sparse scheduling preserves trace/failure semantics; local synthetic graph benchmark shows a 25.68x sparse-update speedup, not a simulator speedup. [Guide](docs/guides/semantic-graph.md).
+- Opt-in generated controller adapter compiles against Gravity MotorIntent and passes a standalone physics fixture; full simulator integration is not yet verified.
+
+### Gravity controller experiment (local branch)
+
+- Explicit `host input` catalog values require an embedding provider. Pure numeric min/max handlers have defined tie behavior.
+- Experimental typed numeric plans support finite inputs, dependency-aware caching, constant folding, common-subexpression reuse, trace origins and checked C# emission. [Gravity controller](examples/gravity-controller/README.md).
+- Grouped rename verifies all proposed edits against a fresh program check. Grouped value hints compute on demand for closed pure builtin expressions; missing runtime inputs never produce guessed hints.
+- A joined incremental snapshot experiment matched fresh results but missed the latency target; the default flat check remains. [Evidence](docs/benchmarks/reports/benchmark-2026-12-31-joined-snapshots.md).
+
+### December 31 improvements (merged in PR #105, not released)
 
 - Ordered typed programs use optional `nitride.program.json` in editor
   workspaces, with shared CLI source mapping, dependency-aware diagnostics,
   cross-file definition/references, hover and completion. Grouped rename and
-  runtime hints remain withheld. [Editor verification](docs/testing/multi-file-editor.md).
+  runtime hints were initially withheld. [Editor verification](docs/testing/multi-file-editor.md).
 - Typed program members share a checked joined revision, with indexed symbol
   lookup and fresh local syntax. The matched eight-member workloads improve
   edit p95 by 69.5–89.2%; memory aggregation limits and outliers are recorded

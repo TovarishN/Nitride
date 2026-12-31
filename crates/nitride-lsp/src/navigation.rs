@@ -473,7 +473,7 @@ pub fn prepare_rename(
     }
 }
 
-fn identifier(name: &str) -> bool {
+pub(crate) fn identifier(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()

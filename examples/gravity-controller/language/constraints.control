@@ -1,0 +1,8 @@
+// Terms for a one-dimensional pose/effort search.
+let difference : Angle = error(target, position);
+let desired : Torque = subtract(spring(stiffness, difference), damper(damping, velocity));
+position;
+angle(0.5);
+angle(0.75);
+lower(negate(desired), desired);
+limit;

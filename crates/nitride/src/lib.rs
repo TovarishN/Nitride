@@ -20,3 +20,17 @@ pub use engine::{Engine, Error, Phase};
 pub mod build;
 #[cfg(feature = "observe")]
 pub mod observe;
+
+/// Experimental numeric execution and emission backend.
+pub mod numeric;
+
+/// Experimental owned graph of admitted numeric semantics.
+pub mod semantic_graph;
+
+/// Experimental bounded constraint algebra over semantic graph terms.
+pub mod constraints;
+
+pub mod autodiff;
+
+/// Declarative numeric semantic contracts.
+pub mod semantic_profile;

@@ -1,0 +1,56 @@
+# Gravity-style runtime controller
+
+This standalone experiment consumes checked Nitride HIR across two ordered
+source files. It implements a proportional-derivative joint controller with
+six explicitly supplied runtime slots in order: target angle, position angle,
+angular velocity, stiffness, damping and torque limit. The host chooses a
+consistent unit system (for example radians, radians/s, N·m/rad and N·m·s/rad).
+The nominal types prevent mixing angle, duration, torque and gains. They do
+not perform general dimensional algebra or unit conversions. The embedding
+must validate physical ranges such as nonnegative gains and limit.
+
+The catalog declares each runtime value using `= host input;` and the
+embedding supplies its value. Default fixture execution cannot invent inputs.
+The example declares supported operations by exact catalog signature and
+handler in [Gravity.nsem](language/Gravity.nsem), explicitly certifying the
+corresponding pure arithmetic intrinsic. The profile also supports author
+capability tags, derivative eligibility and named guarded transformations.
+See [declarative semantics](../../docs/guides/declarative-semantics.md) for
+the separate rewrite parity fixture and its emitted C# verification.
+
+## Run and verify
+
+```sh
+cargo test --locked -p nitride-gravity-controller
+cargo run --locked -p nitride-cli --no-default-features --bin nitride -- test examples/gravity-controller/language/tests.ntest
+python3 scripts/benchmark_gravity_controller.py --sdk-version 8.0.410
+```
+
+Choose an installed .NET SDK that supports net8.0. The Python driver builds
+offline against local SDK references with no package sources. It generates
+`target/gravity-controller-benchmark/NitrideNumericPlan.cs`, `provenance.tsv`,
+benchmark logs and a JSON report. C# has a cached/traceable instance method
+and a stateless checked `EvaluateDirect` method. Both use caller-owned input
+spans; the latter also takes a caller-owned output span. Do not retain borrowed
+trace or output spans across mutation. The cached Rust and C# runners are
+single-owner scratch objects; make one per concurrent execution.
+
+Each backend rejects nonfinite inputs and arithmetic results. Errors name HIR
+node indices; the provenance TSV maps each node to original file-local byte
+spans (and rewrite-template spans if present). The direct backend publishes
+outputs only after every operation succeeds. Cached failure invalidates the
+entire cache; subsequent successful execution recomputes all slots.
+
+The reusable numeric plan is experimental. It supports at most 64 numbered
+finite f64 inputs, constant folding and common-subexpression reuse for a
+closed set of pure arithmetic operations, and exact bitwise change detection.
+The embedding decides when to supply configuration, frame and substep updates.
+No host effects, contract dispatch, arbitrary records or lists, automatic
+parallelization or scheduling of simulation steps are admitted.
+
+## Evidence
+
+[Benchmark report](../../docs/benchmarks/reports/benchmark-2026-12-31-gravity-controller.md)
+records the local Rust and .NET observations and limitations. The experiment
+is independent of the actual Gravity checkout and has not been integrated into
+its simulation loop.

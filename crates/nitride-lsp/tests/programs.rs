@@ -218,3 +218,123 @@ fn references_project_local_utf16_ranges_and_respect_shadowing() {
         ])
     );
 }
+
+#[test]
+fn grouped_rename_checks_all_members_and_binding_identity() {
+    let (dir, first, second) = setup("group-rename");
+    let at = |id, method, name: &str| {
+        request(
+            id,
+            method,
+            json!({
+                "textDocument":{"uri":uri(&second)},
+                "position":{"line":0,"character":7},
+                "newName":name,
+            }),
+        )
+    };
+    let messages = Session::run(
+        &dir,
+        vec![
+            open(&first, "let x : Scalar = 6;\r\nlet other : Scalar = 1;"),
+            open(&second, "/*😀*/ x * 7;\r\nx + other;"),
+            at(10, "textDocument/prepareRename", ""),
+            at(11, "textDocument/rename", "total"),
+            at(12, "textDocument/rename", "other"),
+            at(13, "textDocument/rename", "let"),
+            change(&first, 2, "let x : Scalar = 6; /*"),
+            at(14, "textDocument/rename", "total"),
+        ],
+    );
+    assert_eq!(response(&messages, 10)["result"]["placeholder"], "x");
+    let changes = &response(&messages, 11)["result"]["changes"];
+    assert_eq!(changes[uri(&first)].as_array().unwrap().len(), 1);
+    let uses = changes[uri(&second)].as_array().unwrap();
+    assert_eq!(uses.len(), 2);
+    assert!(
+        uses.iter()
+            .any(|e| e["range"]["start"] == json!({"line":0,"character":7}))
+    );
+    for id in [12, 13, 14] {
+        assert_eq!(
+            response(&messages, id)["result"],
+            serde_json::Value::Null,
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn grouped_value_hints_follow_revision_and_stay_file_local() {
+    let (dir, first, second) = setup("group-hints");
+    let hints = |id| {
+        request(
+            id,
+            "textDocument/inlayHint",
+            json!({
+                "textDocument":{"uri":uri(&second)},
+                "range":{"start":{"line":0,"character":0},"end":{"line":0,"character":99}}
+            }),
+        )
+    };
+    let messages = Session::run(
+        &dir,
+        vec![
+            open(&first, "let x : Scalar = 6;"),
+            open(&second, "/*😀*/ x * 7;"),
+            hints(10),
+            change(&first, 2, "let x : Scalar = 2;"),
+            hints(11),
+            change(&first, 3, "let y : Scalar = 2;"),
+            hints(12),
+        ],
+    );
+    let first_hints = &response(&messages, 10)["result"];
+    assert_eq!(first_hints[0]["label"], "= 42");
+    assert_eq!(first_hints[0]["position"], json!({"line":0,"character":12}));
+    assert_eq!(response(&messages, 11)["result"][0]["label"], "= 14");
+    assert_eq!(response(&messages, 12)["result"], json!([]));
+}
+
+#[test]
+fn grouped_runtime_input_hints_are_never_fabricated() {
+    let dir = scratch("runtime-input-hints");
+    let controller = repo().join("examples/gravity-controller/language");
+    manifest(
+        &dir,
+        "nitride.nproj",
+        "GravityController",
+        ".control",
+        &[controller.join("Gravity.ngr")],
+        "GravityController.Program",
+        Some(&controller.join("Gravity.ncatalog")),
+    );
+    let first = dir.join("config.control");
+    let second = dir.join("control.control");
+    let config = "let negativeLimit : Torque = negate(limit);";
+    let main = "lower(negativeLimit, upper(limit, spring(stiffness, error(target, position))));";
+    std::fs::write(&first, config).unwrap();
+    std::fs::write(&second, main).unwrap();
+    std::fs::write(
+        dir.join("nitride.program.json"),
+        r#"{"files":["config.control","control.control"]}"#,
+    )
+    .unwrap();
+    let messages = Session::run(
+        &dir,
+        vec![
+            open(&first, config),
+            open(&second, main),
+            request(
+                10,
+                "textDocument/inlayHint",
+                json!({
+                    "textDocument":{"uri":uri(&second)},
+                    "range":{"start":{"line":0,"character":0},"end":{"line":0,"character":100}}
+                }),
+            ),
+        ],
+    );
+    assert_eq!(diagnostics(&messages, &second), json!([]));
+    assert_eq!(response(&messages, 10)["result"], json!([]));
+}

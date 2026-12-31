@@ -304,3 +304,14 @@ The LSP finds the opened catalog's project as it does for a grammar, and loads
 every listed catalog. `using Dates;` and a `Dates.` qualifier go to `catalog
 module Dates`. A bare name that `using` resolves goes to the member in the other
 file. Hover and diagnostics name the module a member came from.
+
+### Named runtime inputs
+
+A typed builtin can declare an explicit embedding-supplied value, for example
+`builtin value target : Angle = host input;`. The corresponding grammar lists
+`target` among its builtin values. The host must provide a matching kind, name
+and nominal type via `HostValue`; fixture hosts omit this provider, so execution
+preflight fails if an input is missing. This does not grant effects or supply a
+default value. The numeric `min` and `max` handlers take two scalars, select the
+smaller/larger value and choose their second argument on ties (including signed
+zero). See the [Gravity controller](../../examples/gravity-controller/README.md).

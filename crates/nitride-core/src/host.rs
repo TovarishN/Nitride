@@ -88,6 +88,8 @@ pub enum Read {
     Constant(f64),
     /// The run's day number for today, supplied by the host.
     Today,
+    /// A named runtime input. Only an embedding may provide its value.
+    Input,
 }
 
 #[derive(Debug)]
@@ -180,6 +182,22 @@ pub const OPERATIONS: &[OperationHandler] = &[
         description: "the first input raised to the power of the second",
     },
     OperationHandler {
+        name: "min",
+        run: Run::Numbers {
+            arity: 2,
+            eval: |a| if a[0] < a[1] { a[0] } else { a[1] },
+        },
+        description: "the smaller input (second on ties)",
+    },
+    OperationHandler {
+        name: "max",
+        run: Run::Numbers {
+            arity: 2,
+            eval: |a| if a[0] > a[1] { a[0] } else { a[1] },
+        },
+        description: "the larger input (second on ties)",
+    },
+    OperationHandler {
         name: "iso-date",
         run: Run::Text(iso_date),
         description: ISO_DATE,
@@ -207,6 +225,11 @@ pub const VALUES: &[ValueHandler] = &[
         name: "today",
         read: Read::Today,
         description: "today's date as a day number, in UTC",
+    },
+    ValueHandler {
+        name: "input",
+        read: Read::Input,
+        description: "a named runtime input supplied explicitly by the embedding",
     },
 ];
 
@@ -333,6 +356,7 @@ pub fn host_values(language: &Language<'_>, today: f64) -> Vec<HostValue> {
         let number = match handler.read {
             Read::Constant(number) => number,
             Read::Today => today,
+            Read::Input => continue,
         };
         values.push(HostValue::new(
             declared.kind.to_owned(),

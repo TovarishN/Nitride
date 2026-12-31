@@ -41,7 +41,13 @@ and [interactive recovery](../benchmarks/reports/benchmark-2026-12-31-recovery-e
 retain the raw observations. The final Rust workspace at `354386f` recorded
 992 passing tests, zero failures, and three ignored. See the [December plan](../superpowers/plans/2026-12-31-nitride-improvements.md)
 and [editor acceptance record](../testing/multi-file-editor.md) for precise
-verification and open items. This branch is not merged or released.
+verification and open items. PR #105 was merged at `d9a5795` with all five hosted checks passing; publication and installed-editor acceptance remain unverified.
+
+The local `codex/gravity-runtime-plans` branch adds explicit runtime input providers, a bounded numeric execution plan, dependency-aware cached Rust/C# execution and a direct checked C# emitter. See the [Gravity controller](../../examples/gravity-controller/README.md) and its [benchmark](../benchmarks/reports/benchmark-2026-12-31-gravity-controller.md).
+
+The local `codex/semantic-graph` branch adds a checked numeric semantic graph, typed constraints and bounded grid search, automatic differentiation, and guarded sparse execution scheduling. See the [milestone plan](../superpowers/plans/2026-12-31-semantic-graph.md), [guide](../guides/semantic-graph.md), and [schedule benchmark](../benchmarks/reports/benchmark-2026-12-31-semantic-scheduling.md). The Gravity MotorIntent fixture passes; full simulator integration remains unverified.
+
+The local `codex/declarative-semantics` branch adds author-certified .nsem profiles, direct capability tags, derivative eligibility and named guarded finite numeric rewrites. All seven templates have differential Rust and emitted C# evidence. See [the guide](../guides/declarative-semantics.md) and [milestones](../superpowers/plans/2026-12-31-declarative-semantics.md). The syntax is currently embedding-only, with no arbitrary equation prover or IDE support.
 
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.

@@ -74,8 +74,13 @@ is significant. Open buffers override disk contents; unlisted files retain
 independent analysis. Cross-file definition, hover, references and completion
 use the ordered declaration environment. A syntactically damaged member
 reports its local repairs and is excluded from the joined semantic check
-until its syntax is restored. Grouped value hints and rename are disabled
-while the shared execution and rename contracts are developed.
+until its syntax is restored. Whole-program rename is conservative: all
+members must parse and check, and a fresh check of the proposed edits must
+preserve declaration identities, types and all reference targets. Name
+collisions and incomplete programs are refused. Value hints are evaluated on
+request for complete programs using known pure built-in operations and
+constant built-in values only. External bindings and runtime inputs are not
+evaluated for grouped hints.
 
 `debug` writes one JSON event per line and pauses before the first statement.
 Enter `step` to execute one statement, `continue` to run to a breakpoint,

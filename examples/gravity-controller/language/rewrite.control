@@ -1,0 +1,11 @@
+keep(target);
+negate(negate(limit));
+upper(limit, limit);
+lower(limit, limit);
+divide(target, 1);
+scale(target, 1);
+error(target, angle(0));
+divide(target, 2);
+add(target, angle(0));
+spring(stiffness, target);
+damper(damping, velocity);

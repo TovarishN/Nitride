@@ -54,6 +54,18 @@ the linked plans and reports.
   destinations and byte-preserved raw reports (180 stage reports plus 19 topic
   reports). No Rust suite or historical benchmark was rerun for those moves.
 
+## Gravity controller follow-up
+
+Local branch `codex/gravity-runtime-plans` from merged PR #105 includes an
+[experimental runtime compiler](../../examples/gravity-controller/README.md):
+exact typed runtime input bindings, closed numeric intrinsics, dependency
+masks, constant folding, common-subexpression reuse, source tracing, cached
+execution and checked direct C# emission. The standalone controller is not
+integrated into Gravity production code. Cross-file rename and pure grouped
+hints are now supported by protocol tests. The joined semantic-snapshot
+prototype matched fresh analysis but did not meet the latency target; see
+[measured evidence](../benchmarks/reports/benchmark-2026-12-31-joined-snapshots.md).
+
 ## Next priorities
 
 Incremental semantics is the next substantial investigation: identify reusable

@@ -1,0 +1,3 @@
+let difference : Angle = error(target, position);
+let desired : Torque = subtract(spring(stiffness, difference), damper(damping, velocity));
+lower(negativeLimit, upper(limit, desired));
