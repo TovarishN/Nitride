@@ -7,6 +7,7 @@ use crate::{
 };
 
 pub(crate) mod correlation;
+use correlation::Fact;
 
 const MAX_TERMS: usize = 4096;
 
@@ -60,6 +61,7 @@ pub struct Unknown {
 pub struct RangeProof {
     domain: Vec<Interval>,
     bounds: Vec<Option<Interval>>,
+    facts: Vec<Option<Fact>>,
     outputs: Vec<TermId>,
     unknown: Vec<Unknown>,
 }
@@ -78,6 +80,18 @@ impl RangeProof {
     }
     pub fn output_bound(&self, output: usize) -> Option<Interval> {
         self.outputs.get(output).and_then(|&id| self.bounds[id])
+    }
+    /// Enclosure of the rounded difference of two finite terms, retaining
+    /// shared dependencies. None means proof unavailable, not inequality.
+    pub fn difference_bound(&self, left: TermId, right: TermId) -> Option<Interval> {
+        self.facts
+            .get(left)
+            .copied()
+            .flatten()?
+            .difference(self.facts.get(right).copied().flatten()?)
+    }
+    pub fn output_difference_bound(&self, left: usize, right: usize) -> Option<Interval> {
+        self.difference_bound(*self.outputs.get(left)?, *self.outputs.get(right)?)
     }
     /// Certifies successful finite execution AND enclosure of one output over
     /// the entire domain, not merely a bound on successful executions.
@@ -141,35 +155,37 @@ pub(crate) fn prove_numeric_ranges(
     if nodes.len() > MAX_TERMS || outputs.len() > MAX_TERMS {
         return Err(ProofError::TermLimit);
     }
-    let mut bounds: Vec<Option<Interval>> = Vec::with_capacity(nodes.len());
+    let mut facts: Vec<Option<Fact>> = Vec::with_capacity(nodes.len());
     let mut unknown = Vec::new();
     for (term, node) in nodes.iter().enumerate() {
-        let bound = match node.instruction {
-            Instruction::Constant(v) => {
-                Interval::singleton(v).ok_or(UnknownReason::NonfiniteConstant)
-            }
-            Instruction::Input(slot) => Ok(domain[slot]),
-            Instruction::Alias(source) => bounds[source].ok_or(UnknownReason::UnknownOperand),
-            Instruction::Compute(op, a, b) => match (bounds[a], bounds[b]) {
-                (Some(a), Some(b)) => transfer(op, a, b),
+        let fact = match node.instruction {
+            Instruction::Constant(v) => Interval::singleton(v)
+                .map(|bound| Fact::atom(term, bound))
+                .ok_or(UnknownReason::NonfiniteConstant),
+            Instruction::Input(slot) => Ok(Fact::atom(MAX_TERMS + slot, domain[slot])),
+            Instruction::Alias(source) => facts[source].ok_or(UnknownReason::UnknownOperand),
+            Instruction::Compute(op, a, b) => match (facts[a], facts[b]) {
+                (Some(a), Some(b)) => Fact::compute(term, op, a, b),
                 _ => Err(UnknownReason::UnknownOperand),
             },
         };
-        match bound {
-            Ok(b) => bounds.push(Some(b)),
+        match fact {
+            Ok(f) => facts.push(Some(f)),
             Err(reason) => {
                 unknown.push(Unknown {
                     term,
                     span: node.span,
                     reason,
                 });
-                bounds.push(None);
+                facts.push(None);
             }
         }
     }
+    let bounds = facts.iter().map(|f| f.map(|f| f.bound)).collect();
     Ok(RangeProof {
         domain: domain.to_vec(),
         bounds,
+        facts,
         outputs: outputs.to_vec(),
         unknown,
     })

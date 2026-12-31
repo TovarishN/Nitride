@@ -208,14 +208,15 @@ fn certificate(plan: &PolicyPlan, lowered: &Lowered, optimizer: &Optimizer) -> D
             bound,
         })
         .collect();
-    let bound =
-        |role: SlotId| proof.output_bound(lowered.stage_index[role.0].expect("constraint root"));
+    let stage = |role: SlotId| lowered.stage_index[role.0].expect("constraint root");
+    let bound = |role| proof.output_bound(stage(role));
+    let difference = |left, right| proof.output_difference_bound(stage(left), stage(right));
     let predicates = plan
         .constraints()
         .iter()
         .enumerate()
         .map(|(index, c)| {
-            let (bound, required) = c.predicate.interval_bounds(bound);
+            let (bound, required) = c.predicate.interval_bounds(bound, difference);
             let status = if proof.all_finite() && bound.is_some_and(|b| required.encloses(b)) {
                 PredicateStatus::Proven
             } else {
@@ -547,6 +548,87 @@ mod tests {
         Interval::new(min, max).unwrap()
     }
 
+    #[test]
+    fn correlated_tolerance_is_shared_by_search_joint_and_certificate() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let s = Synthesis::parse(&format!("{SLOTS}{RULES}"), &algebra, &[&profile]).unwrap();
+        let id = |n| s.slot_id(n).unwrap();
+        let policy_source = POLICY.split("range spring").next().unwrap();
+        let policy = Policy::parse(
+            &format!("{policy_source}within target difference 0.250000000001"),
+            &s,
+        )
+        .unwrap();
+        let request = PolicyRequest {
+            search: Request {
+                available: &[id("target"), id("position"), id("gain")],
+                goals: &[id("difference")],
+                context: &[algebra.id("Ready").unwrap()],
+                budget: 10000,
+                max_states: 100,
+            },
+            samples: &[],
+        };
+        let domain = [
+            interval(-100.0, 100.0),
+            interval(0.25, 0.25),
+            interval(2.0, 2.0),
+        ];
+        let weights = Weights {
+            operations: 10,
+            checks: 1,
+            scratch_slots: 1,
+        };
+        assert_eq!(
+            policy.plan_certified(request, &domain).unwrap().status,
+            CertifiedStatus::Found
+        );
+        let result = compile(
+            &policy,
+            request,
+            CompileOptions {
+                domain: &domain,
+                weights,
+                proof_mode: ProofMode::SearchProven,
+            },
+        )
+        .unwrap();
+        let compiled = result.compiled.unwrap();
+        let bound = compiled.certificate().predicates()[0].bound.unwrap();
+        assert!(interval(0.249999999999, 0.250000000001).encloses(bound));
+        let joint = compile_joint(
+            &policy,
+            request,
+            JointOptions {
+                domain: &domain,
+                weights,
+                limits: CoreLimits::default(),
+            },
+        )
+        .unwrap()
+        .compiled
+        .unwrap();
+        assert_eq!(joint.certificate().predicates()[0].bound, Some(bound));
+        let mut run = joint.runner();
+        assert_eq!(run.evaluate(&[100.0, 0.25, 2.0]).unwrap().1, [99.75]);
+        assert!(run.evaluate(&[100.0, 0.5, 2.0]).is_err());
+        let tight = Policy::parse(
+            &format!("{policy_source}within target difference 0.249"),
+            &s,
+        )
+        .unwrap();
+        assert_eq!(
+            tight.plan_certified(request, &domain).unwrap().status,
+            CertifiedStatus::NoCertifiedPlan
+        );
+        // Equal ranges of distinct input roles are not a relationship.
+        let wide = [domain[0], domain[0], domain[2]];
+        assert_eq!(
+            policy.plan_certified(request, &wide).unwrap().status,
+            CertifiedStatus::NoCertifiedPlan
+        );
+    }
     #[test]
     fn direct_lowering_keeps_abi_hidden_policy_roots_and_provenance() {
         let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();

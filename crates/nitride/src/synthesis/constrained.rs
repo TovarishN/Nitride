@@ -1,7 +1,7 @@
 //! Explicit resource budgets and sample-checked numeric predicates.
 //! Resource units are author estimates, not measured execution properties.
 use super::*;
-use crate::semantic_optimizer::{Interval, UnknownReason, transfer};
+use crate::semantic_optimizer::{Interval, UnknownReason, correlation::Fact};
 
 const MAX_CONSTRAINTS: usize = 256;
 const MAX_SAMPLES: usize = 16;
@@ -63,10 +63,11 @@ impl Predicate {
         }
     }
     /// Common conservative proof calculus used by incremental search and
-    /// the unified compiler certificate. No correlation except exact self.
+    /// the unified compiler certificate, including correlated difference bounds.
     pub(crate) fn interval_bounds(
         self,
         bound: impl Fn(SlotId) -> Option<Interval>,
+        difference: impl Fn(SlotId, SlotId) -> Option<Interval>,
     ) -> (Option<Interval>, Interval) {
         match self {
             Self::Range { slot, min, max } => (
@@ -77,17 +78,10 @@ impl Predicate {
                 slot,
                 reference,
                 tolerance,
-            } => {
-                let difference = match (bound(slot), bound(reference)) {
-                    (Some(_), Some(_)) if slot == reference => Interval::new(0.0, 0.0),
-                    (Some(a), Some(b)) => transfer(Intrinsic::Sub, a, b).ok(),
-                    _ => None,
-                };
-                (
-                    difference,
-                    Interval::new(-tolerance, tolerance).expect("validated policy"),
-                )
-            }
+            } => (
+                difference(slot, reference),
+                Interval::new(-tolerance, tolerance).expect("validated policy"),
+            ),
         }
     }
     /// Shared exact-bit guard emission, using caller-provided trusted slot expressions.
@@ -422,7 +416,7 @@ struct Candidate {
     mask: u64,
     selected: RuleSet,
     values: Vec<[f64; MAX_SLOTS]>,
-    bounds: Option<Box<[Option<Interval>; MAX_SLOTS]>>,
+    bounds: Option<Box<[Option<Fact>; MAX_SLOTS]>>,
     cost: u64,
     resources: Resources,
     steps: usize,
@@ -504,7 +498,7 @@ impl Policy<'_, '_> {
             bounds: domain.map(|domain| {
                 let mut bounds = Box::new([None; MAX_SLOTS]);
                 for (&slot, &bound) in r.available.iter().zip(domain) {
-                    bounds[slot.0] = Some(bound);
+                    bounds[slot.0] = Some(Fact::atom(slot.0, bound));
                 }
                 bounds
             }),
@@ -669,7 +663,7 @@ impl Policy<'_, '_> {
                         let a = bounds[rule.inputs[0].0].expect("available role proof");
                         let b =
                             bounds[rule.inputs.last().unwrap().0].expect("available role proof");
-                        match transfer(rule.intrinsic, a, b) {
+                        match Fact::compute(rule.output.0, rule.intrinsic, a, b) {
                             Ok(bound) => bounds[rule.output.0] = Some(bound),
                             Err(reason) => {
                                 proof_rejections.record(ProofRejection::Numeric {
@@ -790,7 +784,10 @@ impl Policy<'_, '_> {
             if candidate.mask & mask != mask || prior.is_some_and(|(_, p)| p & mask == mask) {
                 continue;
             }
-            let (bound, required) = c.predicate.interval_bounds(|slot| bounds[slot.0]);
+            let (bound, required) = c.predicate.interval_bounds(
+                |slot| bounds[slot.0].map(|f| f.bound),
+                |left, right| bounds[left.0]?.difference(bounds[right.0]?),
+            );
             if !bound.is_some_and(|b| required.encloses(b)) {
                 return Ok(Some(ProofRejection::Predicate {
                     rule: prior.map(|(r, _)| r),

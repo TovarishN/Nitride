@@ -53,6 +53,13 @@ pub enum Elimination {
         left: Interval,
         right: Interval,
     },
+    /// Selected exact operand using the correlated rounded left-right bound.
+    CorrelatedBranch {
+        term: TermId,
+        span: [u32; 2],
+        replacement: TermId,
+        difference: Interval,
+    },
 }
 #[derive(Clone, Debug)]
 pub struct Candidate {
@@ -150,7 +157,7 @@ impl Optimizer {
     }
 }
 
-fn selected_operand(op: Intrinsic, a: Interval, b: Interval) -> Option<usize> {
+pub(super) fn selected_operand(op: Intrinsic, a: Interval, b: Interval) -> Option<usize> {
     match op {
         Intrinsic::Min if a.max < b.min => Some(0),
         Intrinsic::Min if a.min >= b.max => Some(1),
@@ -177,16 +184,30 @@ fn lower(
             {
                 let left = proof.bounds[a].expect("whole-plan proof");
                 let right = proof.bounds[b].expect("whole-plan proof");
-                if let Some(selected) = selected_operand(op, left, right) {
+                let branch = selected_operand(op, left, right)
+                    .map(|selected| (selected, None))
+                    .or_else(|| {
+                        let d = proof.difference_bound(a, b)?;
+                        correlation::select_by_difference(op, d).map(|selected| (selected, Some(d)))
+                    });
+                if let Some((selected, difference)) = branch {
                     let replacement = [a, b][selected];
                     if nodes[replacement].ty == nodes[i].ty {
                         *instruction = Instruction::Alias(replacement);
-                        evidence.push(Elimination::RangeBranch {
-                            term: i,
-                            span: nodes[i].span,
-                            replacement,
-                            left,
-                            right,
+                        evidence.push(match difference {
+                            Some(difference) => Elimination::CorrelatedBranch {
+                                term: i,
+                                span: nodes[i].span,
+                                replacement,
+                                difference,
+                            },
+                            None => Elimination::RangeBranch {
+                                term: i,
+                                span: nodes[i].span,
+                                replacement,
+                                left,
+                                right,
+                            },
                         });
                     }
                 }
@@ -353,19 +374,13 @@ mod tests {
             node(Instruction::Compute(Intrinsic::Sub, 2, 1)),
             node(Instruction::Alias(4)),
         ];
-        let proof = RangeProof {
-            domain: vec![interval(0.0, 1.0), interval(2.0, 3.0)],
-            bounds: vec![
-                Some(interval(0.0, 1.0)),
-                Some(interval(2.0, 3.0)),
-                Some(interval(0.0, 1.0)),
-                Some(interval(2.0, 4.0)),
-                Some(interval(-3.0, -1.0)),
-                Some(interval(-3.0, -1.0)),
-            ],
-            outputs: vec![2, 5],
-            unknown: vec![],
-        };
+        let proof = prove_numeric_ranges(
+            &nodes,
+            &[2, 5],
+            2,
+            &[interval(0.0, 1.0), interval(2.0, 3.0)],
+        )
+        .unwrap();
         let candidates: Vec<_> = [
             Variant::General,
             Variant::DomainPruned,
@@ -399,6 +414,62 @@ mod tests {
         assert_eq!(o.pareto(), [Variant::General, Variant::DomainSpecialized]);
     }
     #[test]
+    fn correlated_branches_keep_signed_zero_ties_and_guard_fallback() {
+        let nodes = [
+            node(Instruction::Input(0)),
+            node(Instruction::Input(1)),
+            node(Instruction::Compute(Intrinsic::Add, 0, 1)),
+            node(Instruction::Compute(Intrinsic::Min, 0, 2)),
+            node(Instruction::Compute(Intrinsic::Max, 0, 2)),
+        ];
+        let domain = [interval(-100.0, 100.0), interval(0.0, 0.0)];
+        let o = Optimizer::derive_numeric(&nodes, &[3, 4], 2, &domain).unwrap();
+        let proof = o.proof();
+        assert_eq!(proof.difference_bound(0, 2), Some(interval(0.0, 0.0)));
+        assert_eq!(
+            proof.output_difference_bound(0, 1),
+            Some(interval(0.0, 0.0))
+        );
+        assert!(proof.difference_bound(0, 100).is_none());
+        let optimized = o.candidate(Variant::DomainSpecialized).unwrap();
+        assert_eq!(optimized.operations.len(), 1);
+        assert!(
+            optimized
+                .evidence()
+                .iter()
+                .filter(|e| matches!(e, Elimination::CorrelatedBranch { replacement: 2, .. }))
+                .count()
+                == 2
+        );
+        let mut dispatch = o.dispatcher(Variant::DomainSpecialized).unwrap();
+        for row in [[-0.0, 0.0], [0.0, -0.0], [50.0, 0.0], [-100.0, 0.0]] {
+            let (variant, out) = dispatch.evaluate(&row).unwrap();
+            assert_eq!(variant, Variant::DomainSpecialized);
+            let add = row[0] + row[1];
+            assert_eq!(out[0].to_bits(), add.to_bits());
+            assert_eq!(out[1].to_bits(), add.to_bits());
+        }
+        let (variant, out) = dispatch.evaluate(&[2.0, -1.0]).unwrap();
+        assert_eq!(variant, Variant::General);
+        assert_eq!(out, &[1.0, 2.0]);
+        // A nonzero real offset can round away; do not select the left
+        // operand based on real algebra at the binary64 precision boundary.
+        let o = Optimizer::derive_numeric(
+            &nodes,
+            &[3],
+            2,
+            &[interval(2f64.powi(53), 2f64.powi(54)), interval(1.0, 1.0)],
+        )
+        .unwrap();
+        assert!(
+            o.candidate(Variant::DomainSpecialized)
+                .unwrap()
+                .operations
+                .iter()
+                .any(|op| op.intrinsic == Intrinsic::Min)
+        );
+    }
+    #[test]
     fn guarded_execution_preserves_zero_ties_and_fallback_errors() {
         let nodes = [
             node(Instruction::Input(0)),
@@ -406,12 +477,9 @@ mod tests {
             node(Instruction::Compute(Intrinsic::Min, 0, 1)),
             node(Instruction::Compute(Intrinsic::Mul, 0, 1)),
         ];
-        let proof = RangeProof {
-            domain: vec![interval(0.0, 0.0), interval(-0.0, 0.0)],
-            bounds: vec![Some(interval(0.0, 0.0)); 4],
-            outputs: vec![2],
-            unknown: vec![],
-        };
+        let proof =
+            prove_numeric_ranges(&nodes, &[2], 2, &[interval(0.0, 0.0), interval(-0.0, 0.0)])
+                .unwrap();
         let candidates = [
             Variant::General,
             Variant::DomainPruned,
@@ -515,12 +583,11 @@ mod tests {
                 next() % nodes.len(),
                 34,
             ];
-            let proof = RangeProof {
-                domain: domain.clone(),
-                bounds,
-                outputs: outputs.clone(),
-                unknown: vec![],
-            };
+            let proof = prove_numeric_ranges(&nodes, &outputs, 3, &domain).unwrap();
+            assert!(proof.all_finite());
+            for (rect, correlated) in bounds.iter().zip(proof.bounds()) {
+                assert!(rect.unwrap().encloses(correlated.unwrap()));
+            }
             let candidates: Vec<_> = [
                 Variant::General,
                 Variant::DomainPruned,
@@ -540,6 +607,7 @@ mod tests {
                         Instruction::Compute(op, a, b) => op.apply(reference[a], reference[b]),
                         Instruction::Constant(x) => x,
                     };
+                    assert!(proof.bounds()[reference.len()].unwrap().contains(x));
                     reference.push(x);
                 }
                 for runner in &mut runners {

@@ -160,58 +160,75 @@ impl Fact {
         if op == Intrinsic::Sub && a.same_value(b) {
             return Ok(Self::atom(id, point(0.0)));
         }
-        // Keep the existing rounded corner transfer as the finite-execution
-        // gate. Only exact same-value subtraction above can bypass it.
-        let bound = transfer(op, a.bound, b.bound)?;
+        let rectangular = transfer(op, a.bound, b.bound);
         if matches!(op, Intrinsic::Min | Intrinsic::Max) {
-            if let Some(difference) = a.difference(b)
-                && let Some(selected) = select_by_difference(op, difference)
-            {
-                return Ok([a, b][selected]);
+            let bound = rectangular?;
+            let selected = super::lowering::selected_operand(op, a.bound, b.bound)
+                .or_else(|| select_by_difference(op, a.difference(b)?));
+            if let Some(selected) = selected {
+                let mut chosen = [a, b][selected];
+                let Some(intersection) = Interval::new(
+                    chosen.bound.min.max(bound.min),
+                    chosen.bound.max.min(bound.max),
+                ) else {
+                    return Ok(Self::atom(id, bound));
+                };
+                chosen.bound = intersection;
+                return Ok(chosen);
             }
-        }
-        if bound.min == bound.max {
             return Ok(Self::atom(id, bound));
         }
-        let affine = match op {
-            Intrinsic::Neg => a.affine.scale(-1),
+        // Construct an enclosure of the exact REAL result first. A finite
+        // enclosure with representable endpoints also encloses its rounded
+        // result by monotonicity of rounding, even if corners overflow.
+        let (affine, exact) = match op {
+            Intrinsic::Neg => (a.affine.scale(-1), true),
             Intrinsic::Add | Intrinsic::Sub => {
                 let sign = if op == Intrinsic::Add { 1 } else { -1 };
-                a.affine.combine(b.affine, sign).and_then(|f| {
-                    if zero(b.bound) || zero(a.bound) {
-                        Some(f)
-                    } else {
-                        f.rounded(bound)
-                    }
-                })
+                (
+                    a.affine.combine(b.affine, sign),
+                    zero(b.bound) || zero(a.bound),
+                )
             }
             Intrinsic::Mul => {
                 let integer = |x: Interval| {
                     let n = x.min as i32;
                     (x.min == x.max && x.min == f64::from(n)).then_some(n)
                 };
-                integer(a.bound)
+                match integer(a.bound)
                     .map(|n| (b, n))
                     .or_else(|| integer(b.bound).map(|n| (a, n)))
-                    .and_then(|(x, n)| {
-                        x.affine.scale(n).and_then(|f| {
-                            if (-1..=1).contains(&n) {
-                                Some(f)
-                            } else {
-                                f.rounded(bound)
-                            }
-                        })
-                    })
+                {
+                    Some((x, n)) => (x.affine.scale(n), (-1..=1).contains(&n)),
+                    None => (None, false),
+                }
             }
-            _ => None,
+            _ => (None, false),
         };
         if let Some(affine) = affine
-            && let Some(enclosure) = affine.bound()
-            && let Some(bound) =
-                Interval::new(bound.min.max(enclosure.min), bound.max.min(enclosure.max))
+            && let Some(real) = affine.bound()
         {
-            return Ok(Self { id, bound, affine });
+            let bound = match rectangular {
+                Ok(rect) => match Interval::new(rect.min.max(real.min), rect.max.min(real.max)) {
+                    Some(intersection) => intersection,
+                    None => return Ok(Self::atom(id, rect)),
+                },
+                Err(_) => real,
+            };
+            // A singleton numerical enclosure can be re-anchored exactly.
+            if bound.min == bound.max {
+                return Ok(Self::atom(id, bound));
+            }
+            if let Some(affine) = if exact {
+                Some(affine)
+            } else {
+                affine.rounded(bound)
+            } {
+                return Ok(Self { id, bound, affine });
+            }
+            return Ok(Self::atom(id, bound));
         }
+        let bound = rectangular?;
         Ok(Self::atom(id, bound))
     }
 }
@@ -250,6 +267,11 @@ mod tests {
         assert_eq!(x.difference(y), Some(interval(-200.0, 200.0)));
         let wide = Fact::atom(4, interval(-f64::MAX, f64::MAX));
         assert_eq!(wide.difference(wide), Some(point(0.0)));
+        let neg = Fact::compute(6, Intrinsic::Neg, wide, wide).unwrap();
+        assert_eq!(
+            Fact::compute(7, Intrinsic::Add, wide, neg).unwrap().bound,
+            point(0.0)
+        );
         assert!(wide.difference(Fact::atom(5, wide.bound)).is_none());
         assert_eq!(select_by_difference(Intrinsic::Min, d), Some(1));
     }
