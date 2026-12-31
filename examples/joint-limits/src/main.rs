@@ -4,27 +4,6 @@ mod language {
     include!(concat!(env!("OUT_DIR"), "/limits.rs"));
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn typed_emission_matches_interpreter_and_source_errors() {
-        let limits = include_str!("../language/limits.joint");
-        let pose = include_str!("../language/pose.joint");
-        let outcome = run(&[limits, pose]).unwrap();
-        assert_eq!(outcome.interpreted, vec![90.0]);
-        assert_eq!(outcome.emitted, outcome.interpreted);
-        assert_eq!(outcome.trace, outcome.emitted_trace);
-        let outcome = run(&["let hip : Angle = angle(80);", pose]).unwrap();
-        assert_eq!(outcome.emitted, vec![80.0]);
-        for invalid in ["clamp(duration(120), hip);", "clamp(angle(120), missing);"] {
-            let failure = run(&[limits, invalid]).unwrap_err();
-            assert_eq!(failure.file, 1);
-            assert_eq!(failure.calls, 0);
-        }
-    }
-}
-
 use nitride::{Datum, Diagnostic, Engine, HirKind, HostBinding, Inputs, Limits, Program};
 use nitride_codegen::ProgramSource;
 use std::collections::BTreeMap;
@@ -255,6 +234,27 @@ fn main() {
                 error.file, error.span, error.message, error.calls
             );
             std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn typed_emission_matches_interpreter_and_source_errors() {
+        let limits = include_str!("../language/limits.joint");
+        let pose = include_str!("../language/pose.joint");
+        let outcome = run(&[limits, pose]).unwrap();
+        assert_eq!(outcome.interpreted, vec![90.0]);
+        assert_eq!(outcome.emitted, outcome.interpreted);
+        assert_eq!(outcome.trace, outcome.emitted_trace);
+        let outcome = run(&["let hip : Angle = angle(80);", pose]).unwrap();
+        assert_eq!(outcome.emitted, vec![80.0]);
+        for invalid in ["clamp(duration(120), hip);", "clamp(angle(120), missing);"] {
+            let failure = run(&[limits, invalid]).unwrap_err();
+            assert_eq!(failure.file, 1);
+            assert_eq!(failure.calls, 0);
         }
     }
 }
