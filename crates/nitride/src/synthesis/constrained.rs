@@ -547,6 +547,79 @@ impl Policy<'_, '_> {
     }
 }
 
+/// Numeric failures retain their original synthesis-rule evidence.
+/// Constraint failures identify the policy declaration, not a sampled row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolicyRunError {
+    Numeric(RunError),
+    Constraint { index: usize, span: [u32; 2] },
+}
+pub struct PolicyRunner<'a> {
+    runner: Runner<'a>,
+    constraints: &'a [Constraint],
+}
+impl PolicyPlan {
+    /// Checked evaluation for arbitrary subsequent inputs, not just samples.
+    pub fn runner(&self) -> PolicyRunner<'_> {
+        PolicyRunner {
+            runner: self.plan.runner(),
+            constraints: &self.constraints,
+        }
+    }
+    /// Exact bit literals preserve all finite bounds, including subnormal and
+    /// signed-zero values. Guards precede every output write.
+    pub fn emit_csharp(&self) -> String {
+        use std::fmt::Write as _;
+        let literal = |value: f64| {
+            format!(
+                "BitConverter.Int64BitsToDouble(unchecked((long)0x{:016X}UL))",
+                value.to_bits()
+            )
+        };
+        let mut guards = String::new();
+        for (index, c) in self.constraints.iter().enumerate() {
+            let expression = match c.predicate {
+                Predicate::Range { slot, min, max } => format!(
+                    "v{} >= {} && v{} <= {}",
+                    slot.0,
+                    literal(min),
+                    slot.0,
+                    literal(max)
+                ),
+                Predicate::Within {
+                    slot,
+                    reference,
+                    tolerance,
+                } => format!(
+                    "Math.Abs(v{} - v{}) <= {}",
+                    slot.0,
+                    reference.0,
+                    literal(tolerance)
+                ),
+            };
+            writeln!(guards, "        if (!({expression})) throw new ArithmeticException(\"policy constraint {index} at {}..{}\");", c.span[0], c.span[1]).unwrap();
+        }
+        self.plan
+            .emit_csharp_with_guards("NitrideConstrainedPlan", &guards)
+    }
+}
+impl PolicyRunner<'_> {
+    pub fn evaluate(&mut self, input: &[f64]) -> Result<&[f64], PolicyRunError> {
+        self.runner
+            .compute(input)
+            .map_err(PolicyRunError::Numeric)?;
+        for (index, c) in self.constraints.iter().enumerate() {
+            if !c.predicate.holds(&self.runner.values) {
+                return Err(PolicyRunError::Constraint {
+                    index,
+                    span: c.span,
+                });
+            }
+        }
+        Ok(self.runner.publish())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{CATALOG, PROFILE, RELATIONS, SLOTS};
@@ -696,5 +769,83 @@ mod tests {
                 slot: input[0]
             }
         );
+    }
+    #[test]
+    fn guarded_plan_checks_unseen_values_and_hidden_roles() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let s = Synthesis::parse(&format!("{SLOTS}{RULES}"), &algebra, &[&profile]).unwrap();
+        let id = |n| s.slot_id(n).unwrap();
+        let p = Policy::parse(
+            &format!("{POLICY}range spring -4 4\nwithin target position 2"),
+            &s,
+        )
+        .unwrap();
+        let input = [id("target"), id("position"), id("gain")];
+        let goals = [id("target")]; // constraint forces hidden spring intermediate
+        let ctx = [algebra.id("Ready").unwrap()];
+        let request = PolicyRequest {
+            search: Request {
+                available: &input,
+                goals: &goals,
+                context: &ctx,
+                budget: 10000,
+                max_states: 100,
+            },
+            samples: &[&[1.0, 0.0, 2.0]],
+        };
+        let plan = p.plan(request).unwrap().plan.unwrap();
+        assert_eq!(plan.plan().steps().len(), 2);
+        let mut runner = plan.runner();
+        assert_eq!(runner.evaluate(&[1.0, 0.0, 2.0]).unwrap(), &[1.0]);
+        assert_eq!(
+            runner.evaluate(&[1.0, 0.0, 5.0]).unwrap_err(),
+            PolicyRunError::Constraint {
+                index: 0,
+                span: p.constraints()[0].span
+            }
+        );
+        assert_eq!(
+            runner.evaluate(&[3.0, 0.0, 0.0]).unwrap_err(),
+            PolicyRunError::Constraint {
+                index: 1,
+                span: p.constraints()[1].span
+            }
+        );
+        assert!(matches!(
+            runner.evaluate(&[2.0, 0.0, f64::MAX]),
+            Err(PolicyRunError::Numeric(RunError::NonfiniteRule { .. }))
+        ));
+        assert_eq!(runner.evaluate(&[-1.0, 0.0, 2.0]).unwrap(), &[-1.0]);
+        let emitted = plan.emit_csharp();
+        assert!(emitted.contains("class NitrideConstrainedPlan"));
+        assert!(emitted.contains("Math.Abs(v0 - v1)"));
+        assert!(emitted.contains("0xC010000000000000UL"));
+        assert!(emitted.rfind("policy constraint").unwrap() < emitted.find("output[0]").unwrap());
+        // Already available invalid role is rejected before planning.
+        let result = p
+            .plan(PolicyRequest {
+                samples: &[&[3.0, 0.0, 0.0]],
+                ..request
+            })
+            .unwrap();
+        assert_eq!(result.status, SearchStatus::NoPlan);
+        assert!(matches!(
+            result.rejections.first_constraint,
+            Some(Rejection::Constraint {
+                rule: None,
+                constraint: 1,
+                ..
+            })
+        ));
+        // A sample that overflows must not yield a selected plan.
+        let result = p
+            .plan(PolicyRequest {
+                samples: &[&[2.0, 0.0, f64::MAX]],
+                ..request
+            })
+            .unwrap();
+        assert_eq!(result.status, SearchStatus::NoPlan);
+        assert_eq!(result.rejections.nonfinite, 1);
     }
 }
