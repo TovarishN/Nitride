@@ -36,3 +36,10 @@ Gravity edits). Treat any external access failure as an explicit limitation.
   controller cases; tests also verified constant-folded operation identity,
   source files, unsupported operation rejection and deterministic export.
   Five controller tests passed. [Guide](../../guides/semantic-graph.md).
+- **M3 — passed.** Nominally checked comparisons, Boolean predicates,
+  diagnostic source evidence and bounded deterministic grid optimization
+  operate over the checked graph. Joint position/torque example finds
+  0.75 rad at zero torque; tests cover incompatible units, Boolean
+  composition, invalid tolerance, no feasible sample and overflow at
+  every sample. All six controller tests passed. Relations are composed
+  by the embedding host, not yet native constraint syntax.

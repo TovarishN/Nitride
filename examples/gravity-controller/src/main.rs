@@ -244,6 +244,39 @@ fn benchmark(plan: &Plan, program: &Program<'static>) {
     );
 }
 
+fn constraint_example() -> nitride::constraints::SearchResult {
+    use nitride::constraints::{Constraints, GridSearch, Relation};
+    use nitride::semantic_graph::Graph;
+    let (program, _) = compile(&[include_str!("../language/constraints.control")]);
+    let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+    let [position, min, max, torque, limit] = graph.outputs() else {
+        panic!("unexpected constraint expression count");
+    };
+    let mut constraints = Constraints::new(&graph);
+    let lower = constraints
+        .compare(*position, Relation::AtLeast, *min)
+        .unwrap();
+    let upper = constraints
+        .compare(*position, Relation::AtMost, *max)
+        .unwrap();
+    let effort = constraints
+        .compare(*torque, Relation::AtMost, *limit)
+        .unwrap();
+    let root = constraints.all(&[lower, upper, effort]).unwrap();
+    constraints
+        .solve_grid(GridSearch {
+            root,
+            objective: *torque,
+            inputs: &[0.75, 0.0, 0.0, 16.0, 2.0, 8.0],
+            slot: 1,
+            ty: TYPES[1],
+            min: -1.0,
+            max: 1.0,
+            samples: 81,
+        })
+        .unwrap()
+}
+
 fn main() {
     let (program, source) = compile(SOURCES);
     let plan = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
@@ -278,12 +311,86 @@ fn main() {
         std::fs::write(path.join("provenance.tsv"), map).unwrap();
     }
     benchmark(&plan, &program);
+    let result = constraint_example();
+    println!(
+        "constraints status={:?} best={:?} feasible={}/{}",
+        result.status, result.best, result.feasible_samples, result.samples
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use nitride::numeric::RunError;
+
+    #[test]
+    fn constraints_grid_and_diagnostics() {
+        use nitride::constraints::{Constraints, Error, GridSearch, Relation, SearchStatus};
+        use nitride::semantic_graph::Graph;
+        let result = constraint_example();
+        assert_eq!(result.status, SearchStatus::SampledOptimum);
+        let best = result.best.unwrap();
+        assert!((best.input - 0.75).abs() < 1e-12);
+        assert!(best.objective < 1e-12);
+        assert_eq!(result.invalid_samples, 0);
+        assert!(result.evidence.unwrap().holds);
+        let (program, _) = compile(&[include_str!("../language/constraints.control")]);
+        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let [position, min, max, torque, limit] = graph.outputs() else {
+            panic!()
+        };
+        let mut c = Constraints::new(&graph);
+        assert!(matches!(
+            c.compare(*position, Relation::AtMost, *torque),
+            Err(Error::TypeMismatch { .. })
+        ));
+        assert_eq!(
+            c.compare(*position, Relation::Within(f64::NAN), *min),
+            Err(Error::InvalidTolerance)
+        );
+        assert_eq!(c.not(999), Err(Error::UnknownPredicate(999)));
+        assert_eq!(c.all(&[]), Err(Error::EmptyGroup));
+        let lower = c.compare(*position, Relation::AtLeast, *min).unwrap();
+        let upper = c.compare(*position, Relation::AtMost, *max).unwrap();
+        let effort = c.compare(*torque, Relation::AtMost, *limit).unwrap();
+        let within = c.compare(*position, Relation::Within(0.25), *max).unwrap();
+        let root = c.all(&[lower, upper, effort, within]).unwrap();
+        let not_lower = c.not(lower).unwrap();
+        let tautology = c.any(&[lower, not_lower]).unwrap();
+        let fixed = [0.75, 0.0, 0.0, 16.0, 2.0, 8.0];
+        assert!(c.evaluate(tautology, &fixed).unwrap().holds);
+        let failed = c.evaluate(root, &fixed).unwrap();
+        assert!(!failed.holds);
+        assert!(
+            failed
+                .comparisons
+                .iter()
+                .any(|a| !a.holds && a.lhs_span == graph.nodes()[a.lhs].span)
+        );
+        let search = |inputs, ty| GridSearch {
+            root,
+            objective: *torque,
+            inputs,
+            slot: 1,
+            ty,
+            min: -1.0,
+            max: -0.5,
+            samples: 5,
+        };
+        let absent = c.solve_grid(search(&fixed, TYPES[1])).unwrap();
+        assert_eq!(absent.status, SearchStatus::NoFeasibleSample);
+        assert!(absent.best.is_none());
+        assert_eq!(absent.invalid_samples, 0);
+        assert!(matches!(
+            c.solve_grid(search(&fixed, TYPES[5])),
+            Err(Error::InputTypeMismatch { .. })
+        ));
+        let overflow = [0.75, 0.0, 0.0, f64::MAX, 2.0, 8.0];
+        let invalid = c.solve_grid(search(&overflow, TYPES[1])).unwrap();
+        assert_eq!(invalid.invalid_samples, 5);
+        assert!(invalid.first_failed.is_some());
+        assert!(invalid.evidence.is_none());
+    }
 
     #[test]
     fn typed_units_and_cross_file_source() {

@@ -26,3 +26,6 @@ pub mod numeric;
 
 /// Experimental owned graph of admitted numeric semantics.
 pub mod semantic_graph;
+
+/// Experimental bounded constraint algebra over semantic graph terms.
+pub mod constraints;

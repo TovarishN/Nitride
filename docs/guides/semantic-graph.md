@@ -24,3 +24,22 @@ Run the controller example with an output directory to write
 `semantic-graph.dot` (Graphviz) alongside the C# and provenance files.
 Queries use `nodes()`, `users(term)`, `affected(input_slot)`,
 `inputs()` and `outputs()`. The plan is available via `plan()`.
+
+## Typed constraints
+
+`nitride::constraints::Constraints` builds comparisons of graph term IDs
+with matching nominal types. It provides at-most, at-least, absolute
+tolerance, conjunction, disjunction and negation. Evaluation returns
+the root truth and reachable atomic comparisons with values and source
+spans (a false atom under OR/NOT is not always a violated constraint).
+The controller's `constraints.control` demonstrates a bounded joint
+angle with torque magnitude minimization under a torque limit. The
+host assembles predicates from checked DSL expressions; constraint
+declarations are not yet a DSL syntax feature.
+
+`solve_grid` searches one named input slot with typed bounds and a
+budget of 2–100,000 samples. It returns the first sampled minimum,
+sample counts, first numerical failure and source evidence. A
+`NoFeasibleSample` result is not proof of infeasibility, and a sampled
+optimum is not a global optimum. Numerical errors remain distinct from
+false predicates.
