@@ -1,0 +1,30 @@
+# Nitride semantic graph milestone plan
+
+Branch: `codex/semantic-graph`, based on local runtime milestone `5ac588d`.
+Open Brain is unavailable; current repository code and documentation are the
+source of truth. Preserve the user's primary checkout and the preceding branch.
+
+| Milestone | Work and acceptance |
+|---|---|
+| M1 | Gravity integration contract: compile an opt-in generated controller adapter against the real Gravity MotorIntent type without modifying Gravity. Verify channel ownership, finite/physical input checks, torque bound, 60 Hz publication and eight substeps, repeated execution and zero allocations. Document the remaining real-simulation gate. |
+| M2 | Checked reusable semantic graph from the numeric plan, with node type, operation, edges, input dependencies, source origins, named input slots and explicit capability classification. Stable deterministic graph inspection, reverse dependency query, graph validation and typed failure tests. |
+| M3 | Bounded constraint algebra for checked numeric terms, nominal type checking for relations and targets, deterministic bounded one-variable interval/grid optimization with feasibility, objective, budget and unsatisfied source diagnostics. Use an actual typed DSL example and avoid false infeasibility claims from finite sampling. |
+| M4 | Automatic differentiation on admitted scalar arithmetic with explicit derivative behavior at ties/nonsmooth nodes, finite guards and source-specific error. Verify analytical and central-difference slopes, chain rules and saturation cases against the controller. |
+| M5 | Guarded transformations and backend selection using explicit capability and work estimates. Preserve finite failure order/output bits, avoid algebraic reassociation or effectful operations. Demonstrate and measure a sparse-update workload and compare against a dense workload; report measured limitations. |
+
+Each milestone must have focused tests and a commit or ledger entry before
+starting the next one. Final acceptance includes relevant crate tests,
+formatting and all-feature Clippy, reproducible examples and benchmark evidence.
+The scope is a vertical slice for finite numeric checked HIR (no general
+effectful graph, universal solver, arbitrary code synthesis, or production
+Gravity edits). Treat any external access failure as an explicit limitation.
+
+## Milestone reports
+
+- **M1 — passed (fixture).** Generated C# adapter compiled with the real
+  Gravity `MotorIntent.cs` source. 600 frames, 4,800 substeps, bounded torque,
+  trajectory endpoint identical to the handwritten fixture, zero allocated
+  bytes and zero build warnings. Final target -0.5 rad; observed -0.4999985.
+  [Integration notes](../../../examples/gravity-controller/integration/README.md).
+  The full Gravity simulator cannot be modified in the current writable
+  workspace; the actual articulated-solver gate remains open.
