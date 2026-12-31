@@ -3,10 +3,16 @@
 use crate::{
     Diagnostic,
     numeric::Intrinsic,
-    relations::{Algebra, EntityId, EntityKind, Proof, QueryKind, QueryResult},
+    relations::{
+        Algebra, EntityId, EntityKind, Gate, Proof, QueryKind, QueryResult, RelationId,
+        RequirementWitness, Work,
+    },
     semantic_profile::SemanticProfile,
 };
-use std::collections::HashMap;
+use std::{
+    cmp::Reverse,
+    collections::{BinaryHeap, HashMap},
+};
 
 const MAX_SOURCE: usize = 1024 * 1024;
 const MAX_SLOTS: usize = 64;
@@ -274,6 +280,243 @@ impl<'a> Synthesis<'a> {
     }
 }
 
+/// Search uses immutable role availability, not numeric values.
+#[derive(Clone, Copy, Debug)]
+pub struct Request<'a> {
+    pub available: &'a [SlotId],
+    pub goals: &'a [SlotId],
+    pub context: &'a [EntityId],
+    pub budget: usize,
+    pub max_states: usize,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestError {
+    UnknownSlot(SlotId),
+    DuplicateSlot(SlotId),
+    EmptyGoals,
+    InvalidContext(EntityId),
+    ContextTooLarge,
+    InvalidBudget,
+    InvalidStateLimit,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchStatus {
+    Found,
+    NoPlan,
+    BudgetExceeded,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchLimit {
+    Work,
+    States,
+}
+#[derive(Clone, Debug)]
+pub struct BlockedRule {
+    pub rule: RuleId,
+    pub missing: EntityId,
+    pub dependency: RelationId,
+}
+#[derive(Clone, Debug)]
+pub struct Step {
+    pub rule_id: RuleId,
+    pub rule: Rule,
+    pub requirements: Vec<RequirementWitness>,
+}
+#[derive(Clone, Debug)]
+pub struct SynthesizedPlan {
+    slots: Vec<Slot>,
+    inputs: Vec<SlotId>,
+    outputs: Vec<SlotId>,
+    steps: Vec<Step>,
+    cost: u64,
+}
+impl SynthesizedPlan {
+    pub fn slots(&self) -> &[Slot] {
+        &self.slots
+    }
+    pub fn inputs(&self) -> &[SlotId] {
+        &self.inputs
+    }
+    pub fn outputs(&self) -> &[SlotId] {
+        &self.outputs
+    }
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
+    }
+    pub fn cost(&self) -> u64 {
+        self.cost
+    }
+}
+#[derive(Clone, Debug)]
+pub struct SearchResult {
+    pub status: SearchStatus,
+    pub plan: Option<SynthesizedPlan>,
+    pub blocked: Vec<BlockedRule>,
+    pub examined: usize,
+    pub states: usize,
+    pub exhaustion: Option<SearchLimit>,
+}
+
+fn bit(id: SlotId) -> u64 {
+    1u64 << id.0
+}
+type Predecessor = Option<(u64, RuleId)>;
+
+impl Synthesis<'_> {
+    /// Dijkstra over role sets. A positive-cost rule adds exactly one role;
+    /// each intermediate is computed at most once and can feed many consumers.
+    /// Equal costs retain the first predecessor (mask/declaration order).
+    pub fn plan(&self, request: Request<'_>) -> Result<SearchResult, RequestError> {
+        let mask = |slots: &[SlotId]| {
+            let mut mask = 0;
+            for &id in slots {
+                if id.0 >= self.slots.len() {
+                    return Err(RequestError::UnknownSlot(id));
+                }
+                if mask & bit(id) != 0 {
+                    return Err(RequestError::DuplicateSlot(id));
+                }
+                mask |= bit(id);
+            }
+            Ok(mask)
+        };
+        let start = mask(request.available)?;
+        let goals = mask(request.goals)?;
+        if goals == 0 {
+            return Err(RequestError::EmptyGoals);
+        }
+        if !(1..=1_000_000).contains(&request.budget) {
+            return Err(RequestError::InvalidBudget);
+        }
+        if !(1..=100_000).contains(&request.max_states) {
+            return Err(RequestError::InvalidStateLimit);
+        }
+        if request.context.len() > 4096 {
+            return Err(RequestError::ContextTooLarge);
+        }
+        for &id in request.context {
+            if !self
+                .algebra
+                .entity(id)
+                .is_some_and(|e| e.kind == EntityKind::Capability)
+            {
+                return Err(RequestError::InvalidContext(id));
+            }
+        }
+        let mut work = Work {
+            budget: request.budget,
+            examined: 0,
+        };
+        let mut blocked = Vec::new();
+        let mut visited = HashMap::<u64, (u64, Predecessor)>::from([(start, (0, None))]);
+        let mut gates = HashMap::<EntityId, Gate>::new();
+        let mut blocked_seen = vec![false; self.rules.len()];
+        let input_masks: Vec<_> = self
+            .rules
+            .iter()
+            .map(|r| r.inputs.iter().fold(0, |m, &id| m | bit(id)))
+            .collect();
+        let search = (|| {
+            if start & goals == goals {
+                return Ok(Some(start));
+            }
+            let origins = self
+                .algebra
+                .available_origins(request.context, &mut work)
+                .map_err(|()| SearchLimit::Work)?;
+            let mut queue = BinaryHeap::from([Reverse((0u64, start))]);
+            while let Some(Reverse((cost, state))) = queue.pop() {
+                if visited[&state].0 != cost {
+                    continue;
+                }
+                if state & goals == goals {
+                    return Ok(Some(state));
+                }
+                for (i, rule) in self.rules.iter().enumerate() {
+                    work.spend().map_err(|()| SearchLimit::Work)?;
+                    if state & input_masks[i] != input_masks[i] || state & bit(rule.output) != 0 {
+                        continue;
+                    }
+                    let gate = match gates.entry(rule.operation) {
+                        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(e) => e.insert(
+                            self.algebra
+                                .gate(rule.operation, &origins, &mut work)
+                                .map_err(|()| SearchLimit::Work)?,
+                        ),
+                    };
+                    if let Gate::Blocked {
+                        missing,
+                        dependency,
+                    } = gate
+                    {
+                        if !blocked_seen[i] {
+                            blocked_seen[i] = true;
+                            blocked.push(BlockedRule {
+                                rule: RuleId(i),
+                                missing: *missing,
+                                dependency: *dependency,
+                            });
+                        }
+                        continue;
+                    }
+                    let next = state | bit(rule.output);
+                    let next_cost = cost + u64::from(rule.cost);
+                    if visited.get(&next).is_some_and(|v| v.0 <= next_cost) {
+                        continue;
+                    }
+                    if !visited.contains_key(&next) && visited.len() == request.max_states {
+                        return Err(SearchLimit::States);
+                    }
+                    visited.insert(next, (next_cost, Some((state, RuleId(i)))));
+                    queue.push(Reverse((next_cost, next)));
+                }
+            }
+            Ok(None)
+        })();
+        let (status, plan, exhaustion) = match search {
+            Ok(Some(mut state)) => {
+                let cost = visited[&state].0;
+                let mut steps = Vec::new();
+                while let Some((prior, rule_id)) = visited[&state].1 {
+                    let rule = self.rules[rule_id.0].clone();
+                    let Gate::Ready(requirements) = &gates[&rule.operation] else {
+                        unreachable!()
+                    };
+                    steps.push(Step {
+                        rule_id,
+                        rule,
+                        requirements: requirements.clone(),
+                    });
+                    state = prior;
+                }
+                steps.reverse();
+                (
+                    SearchStatus::Found,
+                    Some(SynthesizedPlan {
+                        slots: self.slots.clone(),
+                        inputs: request.available.to_vec(),
+                        outputs: request.goals.to_vec(),
+                        steps,
+                        cost,
+                    }),
+                    None,
+                )
+            }
+            Ok(None) => (SearchStatus::NoPlan, None, None),
+            Err(limit) => (SearchStatus::BudgetExceeded, None, Some(limit)),
+        };
+        Ok(SearchResult {
+            status,
+            plan,
+            blocked,
+            examined: work.examined,
+            states: visited.len(),
+            exhaustion,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,5 +597,91 @@ mod tests {
             assert_eq!(d[0].category, "synthesis");
             assert!(d[0].span[0] >= SLOTS.len() as u32, "{bad}");
         }
+    }
+    #[test]
+    fn least_cost_shared_plan_context_and_limits() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let s = Synthesis::parse(&format!("{SLOTS}slot negative2 Torque\nslot alt Angle\nrule expensive Error target alt -> difference cost 10\nrule error Error target position -> difference cost 1\nrule spring-force Spring gain difference -> spring cost 2\nrule negate Negate spring -> negative cost 1\nrule negate2 Negate spring -> negative2 cost 1\nrule cycle Negate negative -> negative2 cost 8"), &algebra, &[&profile]).unwrap();
+        let id = |n| s.slot_id(n).unwrap();
+        let available = [id("target"), id("position"), id("gain"), id("alt")];
+        let goals = [id("negative2"), id("negative")];
+        let context = [algebra.id("Ready").unwrap()];
+        let request = Request {
+            available: &available,
+            goals: &goals,
+            context: &context,
+            budget: 1000,
+            max_states: 100,
+        };
+        let result = s.plan(request).unwrap();
+        assert_eq!(result.status, SearchStatus::Found);
+        let plan = result.plan.unwrap();
+        assert_eq!(plan.cost(), 5);
+        assert_eq!(plan.steps().len(), 4);
+        assert_eq!(plan.steps()[0].rule.name, "error");
+        assert_eq!(plan.steps()[1].requirements[0].supplied, context[0]);
+        assert_eq!(plan.outputs(), goals);
+        let again = s.plan(request).unwrap().plan.unwrap();
+        assert_eq!(
+            again.steps().iter().map(|s| s.rule_id).collect::<Vec<_>>(),
+            plan.steps().iter().map(|s| s.rule_id).collect::<Vec<_>>()
+        );
+        let blocked = s
+            .plan(Request {
+                context: &[],
+                ..request
+            })
+            .unwrap();
+        assert_eq!(blocked.status, SearchStatus::NoPlan);
+        assert_eq!(blocked.blocked[0].missing, context[0]);
+        assert_eq!(
+            s.plan(Request {
+                available: &available[..1],
+                ..request
+            })
+            .unwrap()
+            .status,
+            SearchStatus::NoPlan
+        );
+        let zero = s
+            .plan(Request {
+                available: &goals,
+                ..request
+            })
+            .unwrap()
+            .plan
+            .unwrap();
+        assert_eq!(zero.cost(), 0);
+        assert!(zero.steps().is_empty());
+        for (r, limit) in [
+            (
+                Request {
+                    budget: 1,
+                    ..request
+                },
+                SearchLimit::Work,
+            ),
+            (
+                Request {
+                    max_states: 1,
+                    ..request
+                },
+                SearchLimit::States,
+            ),
+        ] {
+            let result = s.plan(r).unwrap();
+            assert_eq!(result.status, SearchStatus::BudgetExceeded);
+            assert_eq!(result.exhaustion, Some(limit));
+            assert!(result.plan.is_none());
+        }
+        assert_eq!(
+            s.plan(Request {
+                goals: &[goals[0], goals[0]],
+                ..request
+            })
+            .unwrap_err(),
+            RequestError::DuplicateSlot(goals[0])
+        );
     }
 }
