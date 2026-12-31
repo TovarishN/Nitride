@@ -1,0 +1,1369 @@
+{
+  "binary_sha256": "d05c6250fed83b8641ec59f31009ad806faa55509686f1a553a85fd3b589dee3",
+  "fresh_observations": {
+    "restored": {
+      "diagnostics": [],
+      "completion": [
+        {
+          "detail": "Core.Scalar",
+          "kind": 6,
+          "label": "later",
+          "textEdit": {
+            "newText": "later",
+            "range": {
+              "end": {
+                "character": 5,
+                "line": 3
+              },
+              "start": {
+                "character": 0,
+                "line": 3
+              }
+            }
+          }
+        }
+      ],
+      "definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      },
+      "repairs": []
+    },
+    "missing-delimiter": {
+      "diagnostics": [
+        {
+          "message": "missing Literal(\";\")",
+          "range": {
+            "end": {
+              "character": 0,
+              "line": 2
+            },
+            "start": {
+              "character": 0,
+              "line": 2
+            }
+          },
+          "severity": 1,
+          "source": "nitride"
+        }
+      ],
+      "completion": [
+        {
+          "detail": "Core.Scalar",
+          "kind": 6,
+          "label": "later",
+          "textEdit": {
+            "newText": "later",
+            "range": {
+              "end": {
+                "character": 5,
+                "line": 3
+              },
+              "start": {
+                "character": 0,
+                "line": 3
+              }
+            }
+          }
+        }
+      ],
+      "definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      },
+      "repairs": [
+        {
+          "edit": {
+            "changes": {
+              "fixture": [
+                {
+                  "newText": ";",
+                  "range": {
+                    "end": {
+                      "character": 9,
+                      "line": 1
+                    },
+                    "start": {
+                      "character": 9,
+                      "line": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "isPreferred": true,
+          "kind": "quickfix",
+          "title": "Insert `;`"
+        }
+      ]
+    },
+    "truncated-call": {
+      "diagnostics": [
+        {
+          "message": "unexpected source",
+          "range": {
+            "end": {
+              "character": 9,
+              "line": 1
+            },
+            "start": {
+              "character": 0,
+              "line": 1
+            }
+          },
+          "severity": 1,
+          "source": "nitride"
+        }
+      ],
+      "completion": [
+        {
+          "detail": "Core.Scalar",
+          "kind": 6,
+          "label": "later",
+          "textEdit": {
+            "newText": "later",
+            "range": {
+              "end": {
+                "character": 5,
+                "line": 3
+              },
+              "start": {
+                "character": 0,
+                "line": 3
+              }
+            }
+          }
+        }
+      ],
+      "definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      },
+      "repairs": []
+    },
+    "malformed-paste": {
+      "diagnostics": [
+        {
+          "message": "unexpected source",
+          "range": {
+            "end": {
+              "character": 5,
+              "line": 2
+            },
+            "start": {
+              "character": 0,
+              "line": 2
+            }
+          },
+          "severity": 1,
+          "source": "nitride"
+        }
+      ],
+      "completion": [
+        {
+          "detail": "Core.Scalar",
+          "kind": 6,
+          "label": "later",
+          "textEdit": {
+            "newText": "later",
+            "range": {
+              "end": {
+                "character": 5,
+                "line": 4
+              },
+              "start": {
+                "character": 0,
+                "line": 4
+              }
+            }
+          }
+        }
+      ],
+      "definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      },
+      "repairs": []
+    }
+  },
+  "samples": [
+    {
+      "case": "missing-delimiter",
+      "completion_ms": 0.258458,
+      "diagnostics": 1,
+      "repairs": 1,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.209584,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "truncated-call",
+      "completion_ms": 0.40775,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.1675,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "malformed-paste",
+      "completion_ms": 0.189875,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.162208,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "missing-delimiter",
+      "completion_ms": 0.192959,
+      "diagnostics": 1,
+      "repairs": 1,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.154458,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "truncated-call",
+      "completion_ms": 0.364458,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.156791,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "malformed-paste",
+      "completion_ms": 0.193541,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.148208,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "missing-delimiter",
+      "completion_ms": 0.234083,
+      "diagnostics": 1,
+      "repairs": 1,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.152375,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "truncated-call",
+      "completion_ms": 0.333,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.153875,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "malformed-paste",
+      "completion_ms": 0.176583,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.148,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "missing-delimiter",
+      "completion_ms": 0.198792,
+      "diagnostics": 1,
+      "repairs": 1,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.150625,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "truncated-call",
+      "completion_ms": 0.324458,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.153125,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "malformed-paste",
+      "completion_ms": 0.176833,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.157708,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "missing-delimiter",
+      "completion_ms": 0.182334,
+      "diagnostics": 1,
+      "repairs": 1,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.149875,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "truncated-call",
+      "completion_ms": 0.341125,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.148459,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "malformed-paste",
+      "completion_ms": 0.169041,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.145667,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "missing-delimiter",
+      "completion_ms": 0.178625,
+      "diagnostics": 1,
+      "repairs": 1,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.145125,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "truncated-call",
+      "completion_ms": 0.332,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.150292,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "malformed-paste",
+      "completion_ms": 0.171875,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.145167,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "missing-delimiter",
+      "completion_ms": 0.181834,
+      "diagnostics": 1,
+      "repairs": 1,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.146417,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "truncated-call",
+      "completion_ms": 0.337042,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.14775,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "malformed-paste",
+      "completion_ms": 0.169583,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.147,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "missing-delimiter",
+      "completion_ms": 0.188458,
+      "diagnostics": 1,
+      "repairs": 1,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.152459,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "truncated-call",
+      "completion_ms": 0.319375,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.156458,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "malformed-paste",
+      "completion_ms": 0.173875,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.146208,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "missing-delimiter",
+      "completion_ms": 0.185709,
+      "diagnostics": 1,
+      "repairs": 1,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.1445,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "truncated-call",
+      "completion_ms": 0.3355,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.150583,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "malformed-paste",
+      "completion_ms": 0.169375,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.144917,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "missing-delimiter",
+      "completion_ms": 0.181375,
+      "diagnostics": 1,
+      "repairs": 1,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.141541,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "truncated-call",
+      "completion_ms": 0.318666,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.150291,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "malformed-paste",
+      "completion_ms": 0.163917,
+      "diagnostics": 1,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 3
+          },
+          "start": {
+            "character": 4,
+            "line": 3
+          }
+        },
+        "uri": "fixture"
+      }
+    },
+    {
+      "case": "restored",
+      "completion_ms": 0.145375,
+      "diagnostics": 0,
+      "repairs": 0,
+      "later_definition": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 4,
+            "line": 2
+          }
+        },
+        "uri": "fixture"
+      }
+    }
+  ],
+  "complete": true
+}

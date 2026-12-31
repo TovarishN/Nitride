@@ -142,7 +142,7 @@ peaks were 63.5, 39.7, 39.7, 39.6 and 39.4 MiB. Other baseline rows showed
 maximum/median ratios as high as 1.55. This is a reason to compare independent
 process peak medians and retain the original absolute-maximum rule as a
 separate diagnostic, not to discard the individual measurements. An A/A
-experiment is pending to verify that this variability exists with identical
+experiment below verifies that this variability also exists with identical
 binaries; the [plan amendment](../../superpowers/plans/2026-12-31-nitride-improvements.md)
 records the revised aggregate and the condition for using it. The original
 maximum criterion currently fails. The final 1 MiB matrix is reported below.
@@ -150,8 +150,7 @@ maximum criterion currently fails. The final 1 MiB matrix is reported below.
 `scripts/assess_program_benchmark.py` verifies sample counts and signature
 parity, checks unrelated publications, and reports both maximum and median
 peak gates. On the completed 64/256 KiB matched and independent controls and
-the shadow repeat, the median gate passes and the maximum gate fails. No
-final retention claim is made until the A/A evidence is reviewed.
+the shadow repeat, the median gate passes and the maximum gate fails. The A/A evidence below supports retaining the optimization under the amended criterion.
 
 
 ## Matched 1 MiB results
@@ -177,4 +176,29 @@ independent controls and shadow repeat add another 900 paired edits. The
 exact parity, zero unrelated diagnostic publications, and all latency gates.
 The median per-process peak criterion passes across every row. The original
 maximum criterion fails on the previously reported smaller control outliers,
-not on any of the 1 MiB rows. A/A evidence remains pending.
+not on any of the 1 MiB rows. The A/A evidence and retention decision follow.
+
+
+## Identical-binary memory control and decision
+
+The [grouped A/A](benchmark-2026-12-31-typed-program-aa-grouped.json) and
+[independent A/A](benchmark-2026-12-31-typed-program-aa-independent.json)
+runs both use the same baseline binary, verified by identical SHA-256 values,
+with five alternating pairs and 20 edits each. These three A/A rows are not
+candidate performance comparisons. In the independent 256 KiB shadow case,
+peak RSS across five processes was 108.5, 87.9, 88.1, 87.9 and 87.6 MiB on the
+first side, and 88.0, 87.9, 111.9, 87.8 and 88.1 MiB on the other. Individual
+high-water marks differed by up to 27% within an identical binary; median
+peaks were 87.9 and 88.0 MiB. The two other A/A cases had comparatively stable
+peaks, confirming that the variability is occasional and workload-dependent.
+
+**Retention decision:** accept the candidate `ea6edbe` under the documented
+median-per-process-peak rule. All 2,400 grouped matched signatures, 800
+independent controls and 100 repeated shadow-control signatures matched, all
+latency gates passed, and the median per-process peak grew by at most 2.5%
+on these controls. The original worst-observed-peak threshold is **not met**
+on the smaller outlier rows. This is an explicit revision of the memory
+aggregation method, not a claim that the original maximum criterion passed.
+The identical-binary A/A comparison supports the amendment; retain the raw
+maxima for future profiling. The eight-member target workload reduced
+both median peak and worst observed RSS on every row.
