@@ -526,6 +526,9 @@ fn finish(
     })
 }
 
+mod partition;
+pub use partition::*;
+
 mod execution;
 pub use execution::*;
 
