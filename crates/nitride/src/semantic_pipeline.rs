@@ -2,16 +2,14 @@
 //! The selected strategy is a validated typed DAG; no DSL spelling, parsing,
 //! generated host callable or untrusted executable source is involved.
 use crate::{
-    numeric::{Instruction, Intrinsic, Node as NumericNode},
+    numeric::{Instruction, Node as NumericNode},
     semantic_graph::TermId,
     semantic_optimizer::{
-        Elimination, Interval, Metrics, Optimizer, ProofError, Unknown, Variant, Weights, transfer,
+        Elimination, Interval, Metrics, Optimizer, ProofError, Unknown, Variant, Weights,
     },
     synthesis::{
         RuleId, SearchStatus, SlotId,
-        constrained::{
-            Policy, PolicyPlan, PolicyRequest, PolicyRequestError, PolicyResult, Predicate,
-        },
+        constrained::{Policy, PolicyPlan, PolicyRequest, PolicyRequestError, PolicyResult},
     },
 };
 
@@ -210,27 +208,7 @@ fn certificate(plan: &PolicyPlan, lowered: &Lowered, optimizer: &Optimizer) -> D
         .iter()
         .enumerate()
         .map(|(index, c)| {
-            let (bound, required) = match c.predicate {
-                Predicate::Range { slot, min, max } => (
-                    bound(slot),
-                    Interval::new(min, max).expect("validated policy"),
-                ),
-                Predicate::Within {
-                    slot,
-                    reference,
-                    tolerance,
-                } => {
-                    let difference = match (bound(slot), bound(reference)) {
-                        (Some(_), Some(_)) if slot == reference => Interval::new(0.0, 0.0),
-                        (Some(a), Some(b)) => transfer(Intrinsic::Sub, a, b).ok(),
-                        _ => None,
-                    };
-                    (
-                        difference,
-                        Interval::new(-tolerance, tolerance).expect("validated policy"),
-                    )
-                }
-            };
+            let (bound, required) = c.predicate.interval_bounds(bound);
             let status = if proof.all_finite() && bound.is_some_and(|b| required.encloses(b)) {
                 PredicateStatus::Proven
             } else {

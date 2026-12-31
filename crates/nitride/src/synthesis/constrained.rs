@@ -1,6 +1,7 @@
 //! Explicit resource budgets and sample-checked numeric predicates.
 //! Resource units are author estimates, not measured execution properties.
 use super::*;
+use crate::semantic_optimizer::{Interval, UnknownReason, transfer};
 
 const MAX_CONSTRAINTS: usize = 256;
 const MAX_SAMPLES: usize = 16;
@@ -59,6 +60,34 @@ impl Predicate {
                 reference,
                 tolerance,
             } => (value(slot) - value(reference)).abs() <= tolerance,
+        }
+    }
+    /// Common conservative proof calculus used by incremental search and
+    /// the unified compiler certificate. No correlation except exact self.
+    pub(crate) fn interval_bounds(
+        self,
+        bound: impl Fn(SlotId) -> Option<Interval>,
+    ) -> (Option<Interval>, Interval) {
+        match self {
+            Self::Range { slot, min, max } => (
+                bound(slot),
+                Interval::new(min, max).expect("validated policy"),
+            ),
+            Self::Within {
+                slot,
+                reference,
+                tolerance,
+            } => {
+                let difference = match (bound(slot), bound(reference)) {
+                    (Some(_), Some(_)) if slot == reference => Interval::new(0.0, 0.0),
+                    (Some(a), Some(b)) => transfer(Intrinsic::Sub, a, b).ok(),
+                    _ => None,
+                };
+                (
+                    difference,
+                    Interval::new(-tolerance, tolerance).expect("validated policy"),
+                )
+            }
         }
     }
     /// Shared exact-bit guard emission, using caller-provided trusted slot expressions.
@@ -250,6 +279,7 @@ pub enum PolicyRequestError {
     Search(RequestError),
     StateLimit,
     SampleCount,
+    DomainCount { expected: usize, actual: usize },
     SampleLength { sample: usize },
     NonfiniteInput { sample: usize, slot: SlotId },
 }
@@ -326,6 +356,54 @@ pub struct PolicyResult {
     pub exhaustion: Option<SearchLimit>,
 }
 
+/// Failure of the conservative proof, not a counterexample to the program.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ProofRejection {
+    Numeric {
+        rule: RuleId,
+        span: [u32; 2],
+        reason: UnknownReason,
+    },
+    Predicate {
+        rule: Option<RuleId>,
+        constraint: usize,
+        span: [u32; 2],
+        bound: Option<Interval>,
+        required: Interval,
+    },
+}
+#[derive(Clone, Debug, Default)]
+pub struct ProofRejections {
+    pub numeric: usize,
+    pub predicate: usize,
+    pub first_numeric: Option<ProofRejection>,
+    pub first_predicate: Option<ProofRejection>,
+}
+impl ProofRejections {
+    fn record(&mut self, rejection: ProofRejection) {
+        let (count, first) = match rejection {
+            ProofRejection::Numeric { .. } => (&mut self.numeric, &mut self.first_numeric),
+            ProofRejection::Predicate { .. } => (&mut self.predicate, &mut self.first_predicate),
+        };
+        *count += 1;
+        if first.is_none() {
+            *first = Some(rejection);
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CertifiedStatus {
+    Found,
+    NoCertifiedPlan,
+    BudgetExceeded,
+}
+#[derive(Clone, Debug)]
+pub struct CertifiedResult {
+    pub status: CertifiedStatus,
+    pub search: PolicyResult,
+    pub proof_rejections: ProofRejections,
+}
+
 // A set of exact selected rule IDs identifies a pure immutable DAG. Unlike a
 // role-mask key, it cannot collapse distinct producers with different values
 // or costs. Only topological permutations of the same DAG are deduplicated.
@@ -334,6 +412,7 @@ struct Candidate {
     mask: u64,
     selected: RuleSet,
     values: Vec<[f64; MAX_SLOTS]>,
+    bounds: Option<Box<[Option<Interval>; MAX_SLOTS]>>,
     cost: u64,
     resources: Resources,
     steps: usize,
@@ -344,14 +423,39 @@ impl Policy<'_, '_> {
     /// Constraints require their referenced roles even if not requested outputs.
     /// A finite sample promises no correctness beyond those specific rows.
     pub fn plan(&self, request: PolicyRequest<'_>) -> Result<PolicyResult, PolicyRequestError> {
+        self.search(request, None).map(|result| result.search)
+    }
+    /// Search for the least declared-cost strategy admitted by conservative
+    /// whole-domain proofs. Samples are optional here; if supplied, they must
+    /// also satisfy the original policy. NoCertifiedPlan is not infeasibility.
+    pub fn plan_certified(
+        &self,
+        request: PolicyRequest<'_>,
+        domain: &[Interval],
+    ) -> Result<CertifiedResult, PolicyRequestError> {
+        self.search(request, Some(domain))
+    }
+    fn search(
+        &self,
+        request: PolicyRequest<'_>,
+        domain: Option<&[Interval]>,
+    ) -> Result<CertifiedResult, PolicyRequestError> {
         let s = self.synthesis;
         let r = request.search;
         let (start, mut goals) = s.validate_request(r).map_err(PolicyRequestError::Search)?;
         if r.max_states > MAX_POLICY_STATES {
             return Err(PolicyRequestError::StateLimit);
         }
+        if let Some(domain) = domain
+            && domain.len() != r.available.len()
+        {
+            return Err(PolicyRequestError::DomainCount {
+                expected: r.available.len(),
+                actual: domain.len(),
+            });
+        }
         if request.samples.len() > MAX_SAMPLES
-            || (!self.constraints.is_empty() && request.samples.is_empty())
+            || (domain.is_none() && !self.constraints.is_empty() && request.samples.is_empty())
         {
             return Err(PolicyRequestError::SampleCount);
         }
@@ -376,6 +480,13 @@ impl Policy<'_, '_> {
             mask: start,
             selected: [0; MAX_RULES / 64],
             values,
+            bounds: domain.map(|domain| {
+                let mut bounds = Box::new([None; MAX_SLOTS]);
+                for (&slot, &bound) in r.available.iter().zip(domain) {
+                    bounds[slot.0] = Some(bound);
+                }
+                bounds
+            }),
             cost: 0,
             resources: Resources::default(),
             steps: 0,
@@ -388,6 +499,7 @@ impl Policy<'_, '_> {
             examined: 0,
         };
         let mut rejections = Rejections::default();
+        let mut proof_rejections = ProofRejections::default();
         let mut blocked = Vec::new();
         let mut blocked_seen = vec![false; s.rules.len()];
         let mut gates = HashMap::<EntityId, Gate>::new();
@@ -400,6 +512,10 @@ impl Policy<'_, '_> {
         let search = (|| {
             if let Some(rejection) = self.check_new_constraints(&candidates[0], None, &mut work)? {
                 rejections.record(rejection);
+                return Ok(None);
+            }
+            if let Some(rejection) = self.check_new_proofs(&candidates[0], None, &mut work)? {
+                proof_rejections.record(rejection);
                 return Ok(None);
             }
             if start & goals == goals {
@@ -468,6 +584,7 @@ impl Policy<'_, '_> {
                         mask: prior.mask | bit(rule.output),
                         selected,
                         values: prior.values.clone(),
+                        bounds: prior.bounds.clone(),
                         cost: prior.cost + u64::from(rule.cost),
                         resources: used,
                         steps,
@@ -496,6 +613,29 @@ impl Policy<'_, '_> {
                         self.check_new_constraints(&next, Some((RuleId(i), prior.mask)), &mut work)?
                     {
                         rejections.record(rejection);
+                        continue;
+                    }
+                    if let Some(bounds) = &mut next.bounds {
+                        work.spend().map_err(|()| SearchLimit::Work)?;
+                        let a = bounds[rule.inputs[0].0].expect("available role proof");
+                        let b =
+                            bounds[rule.inputs.last().unwrap().0].expect("available role proof");
+                        match transfer(rule.intrinsic, a, b) {
+                            Ok(bound) => bounds[rule.output.0] = Some(bound),
+                            Err(reason) => {
+                                proof_rejections.record(ProofRejection::Numeric {
+                                    rule: RuleId(i),
+                                    span: rule.span,
+                                    reason,
+                                });
+                                continue;
+                            }
+                        }
+                    }
+                    if let Some(rejection) =
+                        self.check_new_proofs(&next, Some((RuleId(i), prior.mask)), &mut work)?
+                    {
+                        proof_rejections.record(rejection);
                         continue;
                     }
                     if candidates.len() == r.max_states {
@@ -547,15 +687,53 @@ impl Policy<'_, '_> {
             Ok(None) => (SearchStatus::NoPlan, None, None),
             Err(limit) => (SearchStatus::BudgetExceeded, None, Some(limit)),
         };
-        Ok(PolicyResult {
-            status,
-            plan,
-            blocked,
-            rejections,
-            examined: work.examined,
-            states: candidates.len(),
-            exhaustion,
+        let certified_status = match status {
+            SearchStatus::Found => CertifiedStatus::Found,
+            SearchStatus::NoPlan => CertifiedStatus::NoCertifiedPlan,
+            SearchStatus::BudgetExceeded => CertifiedStatus::BudgetExceeded,
+        };
+        Ok(CertifiedResult {
+            status: certified_status,
+            search: PolicyResult {
+                status,
+                plan,
+                blocked,
+                rejections,
+                examined: work.examined,
+                states: candidates.len(),
+                exhaustion,
+            },
+            proof_rejections,
         })
+    }
+
+    fn check_new_proofs(
+        &self,
+        candidate: &Candidate,
+        prior: Option<(RuleId, u64)>,
+        work: &mut Work,
+    ) -> Result<Option<ProofRejection>, SearchLimit> {
+        let Some(bounds) = &candidate.bounds else {
+            return Ok(None);
+        };
+        for (constraint, c) in self.constraints.iter().enumerate() {
+            work.spend().map_err(|()| SearchLimit::Work)?;
+            let mask = c.predicate.mask();
+            if candidate.mask & mask != mask || prior.is_some_and(|(_, p)| p & mask == mask) {
+                continue;
+            }
+            let (bound, required) = c.predicate.interval_bounds(|slot| bounds[slot.0]);
+            if !bound.is_some_and(|b| required.encloses(b)) {
+                return Ok(Some(ProofRejection::Predicate {
+                    rule: prior.map(|(r, _)| r),
+                    constraint,
+                    span: c.span,
+                    bound,
+                    required,
+                }));
+            }
+        }
+        Ok(None)
     }
 
     fn check_new_constraints(
@@ -862,5 +1040,96 @@ mod tests {
             .unwrap();
         assert_eq!(result.status, SearchStatus::NoPlan);
         assert_eq!(result.rejections.nonfinite, 1);
+    }
+    #[test]
+    fn certified_search_discards_sample_feasible_unproven_producer() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let rules = RULES.replace("difference cost 1", "difference cost 3");
+        let s = Synthesis::parse(&format!("{SLOTS}slot approx Angle\n{rules}rule cheap Error target approx -> difference cost 1\n"), &algebra, &[&profile]).unwrap();
+        let id = |n| s.slot_id(n).unwrap();
+        let p = Policy::parse(
+            &format!("{POLICY}resource cheap work 0 scratch 2\nrange spring 0 2"),
+            &s,
+        )
+        .unwrap();
+        let inputs = [id("target"), id("position"), id("gain"), id("approx")];
+        let goals = [id("negative")];
+        let context = [algebra.id("Ready").unwrap()];
+        let search = Request {
+            available: &inputs,
+            goals: &goals,
+            context: &context,
+            budget: 10000,
+            max_states: 100,
+        };
+        let request = PolicyRequest {
+            search,
+            samples: &[&[1.0, 0.5, 2.0, 0.5]],
+        };
+        let domain = [
+            Interval::new(1.0, 1.0).unwrap(),
+            Interval::new(0.5, 1.0).unwrap(),
+            Interval::new(2.0, 2.0).unwrap(),
+            Interval::new(-1.0, 1.0).unwrap(),
+        ];
+        assert_eq!(
+            p.plan(request).unwrap().plan.unwrap().plan().steps()[0]
+                .rule
+                .name,
+            "cheap"
+        );
+        let certified = p.plan_certified(request, &domain).unwrap();
+        assert_eq!(certified.status, CertifiedStatus::Found);
+        assert!(certified.proof_rejections.predicate > 0);
+        assert_eq!(certified.search.plan.unwrap().plan().cost(), 6);
+        assert_eq!(
+            p.plan_certified(
+                PolicyRequest {
+                    samples: &[],
+                    ..request
+                },
+                &domain
+            )
+            .unwrap()
+            .status,
+            CertifiedStatus::Found
+        );
+        let mut wide = domain;
+        wide[2] = Interval::new(2.0, f64::MAX).unwrap();
+        let result = p.plan_certified(request, &wide).unwrap();
+        assert_eq!(result.status, CertifiedStatus::NoCertifiedPlan);
+        assert!(result.search.plan.is_none());
+        assert!(result.proof_rejections.numeric > 0 || result.proof_rejections.predicate > 0);
+        for (search, limit) in [
+            (
+                Request {
+                    budget: 1,
+                    ..search
+                },
+                SearchLimit::Work,
+            ),
+            (
+                Request {
+                    max_states: 1,
+                    ..search
+                },
+                SearchLimit::States,
+            ),
+        ] {
+            let result = p
+                .plan_certified(PolicyRequest { search, ..request }, &domain)
+                .unwrap();
+            assert_eq!(result.status, CertifiedStatus::BudgetExceeded);
+            assert_eq!(result.search.exhaustion, Some(limit));
+            assert!(result.search.plan.is_none());
+        }
+        assert_eq!(
+            p.plan_certified(request, &domain[..3]).unwrap_err(),
+            PolicyRequestError::DomainCount {
+                expected: 4,
+                actual: 3
+            }
+        );
     }
 }
