@@ -22,3 +22,9 @@ production Gravity/CAD edits, or new IDE support. Each milestone reported after 
   exact signature/handler checks across supplied catalogs, explicit unary
   conversion cardinality and positive costs, duplicate and endpoint validation,
   bounded source/declaration size and byte provenance. Two focused tests pass.
+- M2 passed: incident-edge indexed BFS with deterministic shortest proof
+  chains, explicit direction and relation IDs (source spans via relation),
+  bounded edge examinations, reflexive equivalence/refinement/implication,
+  compatibility only through one asserted edge plus equivalence,
+  no conversion/compatibility inference from unrelated facts. Three focused
+  tests passed, including bad endpoint and budget exhaustion.

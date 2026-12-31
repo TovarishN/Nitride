@@ -1,7 +1,7 @@
 //! Experimental typed relation algebra over catalog types, operations and
 //! author-defined capabilities. Facts describe contracts, not host execution.
 use crate::{Diagnostic, Language};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 const MAX_SOURCE: usize = 1024 * 1024;
 const MAX_DECLARATIONS: usize = 4096;
@@ -60,6 +60,7 @@ pub struct Algebra {
     by_name: HashMap<String, EntityId>,
     relations: Vec<Relation>,
     by_relation: HashMap<String, RelationId>,
+    incident: Vec<Vec<RelationId>>,
 }
 
 fn valid_name(name: &str) -> bool {
@@ -122,6 +123,7 @@ impl Algebra {
             by_name: HashMap::new(),
             relations: vec![],
             by_relation: HashMap::new(),
+            incident: vec![],
         };
         let mut header = false;
         let mut offset = 0;
@@ -254,6 +256,7 @@ impl Algebra {
         }
         let id = EntityId(self.entities.len());
         self.by_name.insert(name.to_owned(), id);
+        self.incident.push(vec![]);
         self.entities.push(Entity {
             name: name.to_owned(),
             kind,
@@ -298,6 +301,10 @@ impl Algebra {
         }
         let id = RelationId(self.relations.len());
         self.by_relation.insert(name.to_owned(), id);
+        self.incident[from.0].push(id);
+        if from != to {
+            self.incident[to.0].push(id);
+        }
         self.relations.push(Relation {
             name: name.to_owned(),
             kind,
@@ -325,6 +332,183 @@ impl Algebra {
     }
     pub fn relation(&self, id: RelationId) -> Option<&Relation> {
         self.relations.get(id.0)
+    }
+}
+
+/// Relation queries are intentionally limited to explicit, documented
+/// inference rules. Failure to find a proof is not proof of negation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueryKind {
+    Equivalent,
+    Refines,
+    Satisfies,
+    Depends,
+    Compatible,
+    Incompatible,
+    Implements,
+}
+
+impl QueryKind {
+    fn relation(self) -> RelationKind {
+        match self {
+            Self::Equivalent => RelationKind::Equivalent,
+            Self::Refines => RelationKind::Refines,
+            Self::Satisfies => RelationKind::Satisfies,
+            Self::Depends => RelationKind::Depends,
+            Self::Compatible => RelationKind::Compatible,
+            Self::Incompatible => RelationKind::Incompatible,
+            Self::Implements => RelationKind::Implements,
+        }
+    }
+
+    fn reflexive(self) -> bool {
+        matches!(self, Self::Equivalent | Self::Refines | Self::Satisfies)
+    }
+
+    // True when a path must traverse at least one primary fact.
+    fn marked(self) -> bool {
+        matches!(self, Self::Compatible | Self::Incompatible | Self::Depends)
+    }
+
+    fn permits(self, kind: RelationKind, marked: bool) -> bool {
+        match self {
+            Self::Equivalent => kind == RelationKind::Equivalent,
+            Self::Refines => matches!(kind, RelationKind::Equivalent | RelationKind::Refines),
+            Self::Satisfies | Self::Implements => {
+                matches!(
+                    kind,
+                    RelationKind::Equivalent | RelationKind::Refines | RelationKind::Satisfies
+                ) || (self == Self::Implements && kind == RelationKind::Implements)
+            }
+            Self::Depends => kind == RelationKind::Depends,
+            Self::Compatible | Self::Incompatible => {
+                kind == RelationKind::Equivalent || (!marked && kind == self.relation())
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueryError {
+    UnknownEntity(EntityId),
+    WrongEndpointKind,
+    InvalidBudget,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProofStep {
+    pub relation: RelationId,
+    /// Traversal direction (may reverse a symmetric declared fact).
+    pub from: EntityId,
+    pub to: EntityId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proof {
+    pub kind: QueryKind,
+    pub from: EntityId,
+    pub to: EntityId,
+    pub steps: Vec<ProofStep>,
+    pub examined: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum QueryResult {
+    Proven(Proof),
+    NoProof { examined: usize },
+    BudgetExceeded { examined: usize },
+}
+
+const MAX_QUERY_BUDGET: usize = 1_000_000;
+
+impl Algebra {
+    /// Deterministic breadth-first proof search. Budget counts incident edge
+    /// examinations (including rejected edges), not elapsed time. IDs are local
+    /// to this algebra. Equivalence is never executable conversion evidence.
+    pub fn query(
+        &self,
+        kind: QueryKind,
+        from: EntityId,
+        to: EntityId,
+        budget: usize,
+    ) -> Result<QueryResult, QueryError> {
+        let a = self.entity(from).ok_or(QueryError::UnknownEntity(from))?;
+        let b = self.entity(to).ok_or(QueryError::UnknownEntity(to))?;
+        if !kind.relation().accepts(&a.kind, &b.kind) {
+            return Err(QueryError::WrongEndpointKind);
+        }
+        if !(1..=MAX_QUERY_BUDGET).contains(&budget) {
+            return Err(QueryError::InvalidBudget);
+        }
+        if from == to && kind.reflexive() {
+            return Ok(QueryResult::Proven(Proof {
+                kind,
+                from,
+                to,
+                steps: vec![],
+                examined: 0,
+            }));
+        }
+        let start = from.0 * 2;
+        let goal = to.0 * 2 + usize::from(kind.marked());
+        let mut previous: Vec<Option<(usize, ProofStep)>> = vec![None; self.entities.len() * 2];
+        let mut visited = vec![false; previous.len()];
+        visited[start] = true;
+        let mut queue = VecDeque::from([start]);
+        let mut examined = 0;
+        while let Some(state) = queue.pop_front() {
+            let at = EntityId(state / 2);
+            let marked = state % 2 != 0;
+            for &id in &self.incident[at.0] {
+                if examined == budget {
+                    return Ok(QueryResult::BudgetExceeded { examined });
+                }
+                examined += 1;
+                let r = &self.relations[id.0];
+                if !kind.permits(r.kind, marked) {
+                    continue;
+                }
+                let next = if r.from == at {
+                    r.to
+                } else if r.kind.symmetric() {
+                    r.from
+                } else {
+                    continue;
+                };
+                let next_marked = marked || (kind.marked() && r.kind == kind.relation());
+                let index = next.0 * 2 + usize::from(next_marked);
+                if visited[index] {
+                    continue;
+                }
+                visited[index] = true;
+                previous[index] = Some((
+                    state,
+                    ProofStep {
+                        relation: id,
+                        from: at,
+                        to: next,
+                    },
+                ));
+                if index == goal {
+                    let mut steps = vec![];
+                    let mut cursor = goal;
+                    while let Some((prior, step)) = previous[cursor] {
+                        steps.push(step);
+                        cursor = prior;
+                    }
+                    steps.reverse();
+                    return Ok(QueryResult::Proven(Proof {
+                        kind,
+                        from,
+                        to,
+                        steps,
+                        examined,
+                    }));
+                }
+                queue.push_back(index);
+            }
+        }
+        Ok(QueryResult::NoProof { examined })
     }
 }
 
@@ -367,6 +551,76 @@ mod tests {
     fn parse(extra: &str) -> Result<Algebra, Vec<Diagnostic>> {
         Algebra::parse(&format!("{DECLARATIONS}{extra}"), &[&CATALOG])
     }
+    #[test]
+    fn bounded_queries_preserve_direction_and_evidence() {
+        let a = parse(
+            "capability Base\ncapability Alias\nrelation eq equivalent A B\nrelation ref refines B C\nrelation eqcap equivalent Base Alias\nrelation sat satisfies Fast Base\nrelation impl implements Convert Fast\nrelation req depends Convert Ready\nrelation req2 depends Ready Base\nrelation comp compatible A C\n",
+        ).unwrap();
+        let id = |name| a.id(name).unwrap();
+        let q = |kind, from, to| a.query(kind, id(from), id(to), 100).unwrap();
+        let QueryResult::Proven(p) = q(QueryKind::Refines, "A", "C") else {
+            panic!()
+        };
+        assert_eq!(
+            p.steps
+                .iter()
+                .map(|s| a.relation(s.relation).unwrap().name.as_str())
+                .collect::<Vec<_>>(),
+            ["eq", "ref"]
+        );
+        let QueryResult::Proven(p) = q(QueryKind::Equivalent, "B", "A") else {
+            panic!()
+        };
+        assert_eq!((p.steps[0].from, p.steps[0].to), (id("B"), id("A")));
+        assert!(matches!(
+            q(QueryKind::Refines, "C", "A"),
+            QueryResult::NoProof { .. }
+        ));
+        let QueryResult::Proven(p) = q(QueryKind::Implements, "Convert", "Alias") else {
+            panic!()
+        };
+        assert_eq!(p.steps.len(), 3);
+        assert!(matches!(
+            q(QueryKind::Depends, "Convert", "Base"),
+            QueryResult::Proven(_)
+        ));
+        assert_eq!(
+            a.query(QueryKind::Depends, id("Base"), id("Convert"), 100),
+            Err(QueryError::WrongEndpointKind)
+        );
+        assert!(matches!(
+            q(QueryKind::Compatible, "B", "C"),
+            QueryResult::Proven(_)
+        ));
+        // A compatibility fact cannot be chained through another.
+        let b = parse("relation ab compatible A B\nrelation bc compatible B C").unwrap();
+        assert!(matches!(
+            b.query(
+                QueryKind::Compatible,
+                b.id("A").unwrap(),
+                b.id("C").unwrap(),
+                100
+            )
+            .unwrap(),
+            QueryResult::NoProof { .. }
+        ));
+        assert!(matches!(
+            a.query(QueryKind::Refines, id("A"), id("C"), 1).unwrap(),
+            QueryResult::BudgetExceeded { examined: 1 }
+        ));
+        assert_eq!(
+            a.query(QueryKind::Equivalent, EntityId(999), id("C"), 1),
+            Err(QueryError::UnknownEntity(EntityId(999)))
+        );
+        assert_eq!(
+            a.query(QueryKind::Equivalent, id("A"), id("B"), 0),
+            Err(QueryError::InvalidBudget)
+        );
+        assert!(
+            matches!(q(QueryKind::Equivalent, "C", "C"), QueryResult::Proven(Proof { steps, .. }) if steps.is_empty())
+        );
+    }
+
     #[test]
     fn declarations_are_typed_and_provenanced() {
         let a = parse("relation impl implements Convert Fast\nrelation req depends Convert Ready\nconvert ab Convert 5\n").unwrap();
