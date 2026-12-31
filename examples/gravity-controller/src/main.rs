@@ -8,6 +8,7 @@ mod language {
 use nitride::numeric::Intrinsic;
 use nitride::numeric::{InputSpec, OperationSpec, Plan};
 mod constraint_demo;
+mod correlation_demo;
 mod optimizer_demo;
 mod pipeline_demo;
 mod proof_search_demo;
@@ -431,6 +432,7 @@ fn main() {
         optimizer_demo::run(Some(&path));
         pipeline_demo::run(Some(&path));
         proof_search_demo::run(Some(&path));
+        correlation_demo::run(Some(&path));
     }
     benchmark(plan, &program);
     if std::env::var_os("NITRIDE_SCHEDULE_BENCH").is_some() {
@@ -443,6 +445,7 @@ fn main() {
         optimizer_demo::run(None);
         pipeline_demo::run(None);
         proof_search_demo::run(None);
+        correlation_demo::run(None);
     }
     relation_demo::run();
     let result = constraint_example();
