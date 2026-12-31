@@ -449,6 +449,19 @@ impl Policy<'_, '_> {
     ) -> Result<CertifiedResult, PolicyRequestError> {
         self.search(request, Some(domain), Some(rank))
     }
+    pub(crate) fn validate_search_request(
+        &self,
+        request: Request<'_>,
+    ) -> Result<(u64, u64), PolicyRequestError> {
+        let masks = self
+            .synthesis
+            .validate_request(request)
+            .map_err(PolicyRequestError::Search)?;
+        if request.max_states > MAX_POLICY_STATES {
+            return Err(PolicyRequestError::StateLimit);
+        }
+        Ok(masks)
+    }
     fn search(
         &self,
         request: PolicyRequest<'_>,
@@ -457,10 +470,7 @@ impl Policy<'_, '_> {
     ) -> Result<CertifiedResult, PolicyRequestError> {
         let s = self.synthesis;
         let r = request.search;
-        let (start, mut goals) = s.validate_request(r).map_err(PolicyRequestError::Search)?;
-        if r.max_states > MAX_POLICY_STATES {
-            return Err(PolicyRequestError::StateLimit);
-        }
+        let (start, mut goals) = self.validate_search_request(r)?;
         if let Some(domain) = domain
             && domain.len() != r.available.len()
         {
