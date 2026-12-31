@@ -30,6 +30,16 @@ that original manual/installed-client criterion remains unverified. The
 failures and exact reproduction instructions. No installed-client pass or
 release is claimed.
 
+### Integration follow-up
+
+Current GitHub main `7bcbcb8` includes the task-interning work and guarded-token
+completion. It was merged into the isolated branch without conflicts. The
+historical performance matrix still measures the original matched binaries.
+A focused cross-file references regression now checks CRLF, UTF-16 columns,
+declaration inclusion and shadowing. Reference requests build each member's
+location index and URI at most once per request (`ecf8769`). CI runs the new
+benchmark-harness and gate-assessment tests as part of release tooling.
+
 ## What to build first
 
 | Priority | Deliverable | Decision to move on |

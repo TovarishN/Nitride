@@ -28,7 +28,7 @@ above are historical. The following are already present in the recorded main:
 - Ordered CLI execution/debugging, workbench support and FIFO recovery
   (`f258441`, `706c7cc`); macOS native hosted CI was removed in `c4489ef`.
 
-The local `codex/nitride-improvements` branch starts from this checkpoint.
+The local `codex/nitride-improvements` branch starts from this checkpoint and was reconciled with `7bcbcb8`, which includes recovery task interning (PR #103) and guarded-token completion (PR #104).
 It adds the shared program source map (`e42ecd1`), optional ordered editor
 program configuration (`4e568a4`), fresh closed-configuration lifecycle checks
 (`354386f`), and a [joint-limit HIR emission experiment](../../examples/joint-limits/README.md)

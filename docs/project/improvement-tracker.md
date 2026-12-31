@@ -17,7 +17,7 @@ tracks the next local branch `codex/nitride-improvements`:
 |---|---|
 | Ordered typed editor programs | Shared source map and fresh cross-file diagnostics/navigation; installed editor acceptance unavailable in isolated launch attempts; manual check remains open. [Verification](../testing/multi-file-editor.md). |
 | Typed edit performance | Matched release-binary benchmark and full-analysis oracle; retain under the explicit median peak-memory amendment. [Evidence](../benchmarks/reports/benchmark-2026-12-31-typed-program.md). |
-| Recovery | Interactive edit/repair/undo oracle tests and 60 matched completion observations; task interning deferred, as prior dense gains were small and mixed. [Evidence](../benchmarks/reports/benchmark-2026-12-31-recovery-edits.md). |
+| Recovery | Interactive edit/repair/undo oracle tests and 60 matched completion observations; no additional recovery-search change; the already measured task interning subsequently merged into main in PR #103. [Evidence](../benchmarks/reports/benchmark-2026-12-31-recovery-edits.md). |
 | HIR emission | [Joint-limit example](../../examples/joint-limits/README.md) with independent execution, nominal types and checked source origins. |
 
 ## Original suggestions
