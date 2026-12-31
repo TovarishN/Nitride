@@ -13,6 +13,8 @@ suggestions, completed local commits and remaining priorities.
 - [Ordered editor program verification](testing/multi-file-editor.md)
 - [Joint-limit HIR emission example](../examples/joint-limits/README.md)
 - [Gravity runtime compiler plan](superpowers/plans/2026-12-31-gravity-runtime.md)
+- [Certified region transitions guide](guides/certified-region-transitions.md)
+- [Certified region transitions plan](superpowers/plans/2026-12-31-certified-region-transitions.md)
 - [Adaptive certified domains guide](guides/adaptive-certified-domains.md)
 - [Adaptive certified domains milestone plan](superpowers/plans/2026-12-31-adaptive-certified-domains.md)
 - [Correlation-aware proofs guide](guides/correlation-aware-proofs.md)

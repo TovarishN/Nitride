@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Certified region transitions experiment (local branch)
+
+- Prove adjacent-face rounded output differences across selected regional DAGs with shared symbolic facts. Opt-in stateful Rust/C# wrappers enforce adjacency, minimum accepted-call dwell, and per-output step bounds, with no state or output publication on rejection. Gravity rejects a discontinuous partition and verifies a compatible torque-magnitude fixture through 128 switches. [Guide](docs/guides/certified-region-transitions.md).
+
 ### Adaptive certified domains experiment (local branch)
 
 - Bounded proof-only regional joint compilation subdivides a failed domain into disjoint binary64 boxes, retains per-cell proof/ranking evidence, and emits guarded Rust and C# dispatch only when the complete root is certified. Outside-root inputs are explicitly rejected. Gravity verifies two distinct region strategies where no single strategy is certifiable. [Guide](docs/guides/adaptive-certified-domains.md).

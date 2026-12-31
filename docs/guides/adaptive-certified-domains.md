@@ -171,3 +171,5 @@ Use a locally installed net8.0 SDK/reference pack (verified on 8.0.410).
 Exports include generated guarded C#, per-region checked DSL and provenance
 TSVs, certificate reports and partition tree/attempt evidence. Verification
 is local; no hosted CI or real simulator measurements are claimed.
+
+The opt-in [certified region transitions](certified-region-transitions.md) API checks adjacent-face compatibility, and can impose runtime step bounds, adjacency and accepted-call dwell on the selected partition. Its standalone Gravity fixture rejects the discontinuity demonstrated here.

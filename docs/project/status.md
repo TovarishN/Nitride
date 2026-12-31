@@ -65,6 +65,8 @@ The local codex/correlation-aware-proofs branch augments interval proofs with bo
 
 The local codex/adaptive-certified-domains branch adds bounded deterministic domain partitioning, proof-only regional joint compilation and complete-coverage Rust/C# dispatch. The standalone Gravity fixture certifies two different strategies over disjoint target ranges where no single strategy covers the root. See the [guide](../guides/adaptive-certified-domains.md); strategy continuity, real controller validation and hosted CI are not claimed.
 
+The local codex/certified-region-transitions branch adds paired adjacent-face proofs and opt-in stateful accepted-sequence guards for certified partitions. The standalone Gravity fixture rejects the earlier discontinuous switch and certifies a deliberately constructed torque-magnitude alternative; Rust and emitted C# verify switched sequences and rejection atomicity. See the [guide](../guides/certified-region-transitions.md). Real controller stability, hysteresis and hosted CI are not claimed.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 
