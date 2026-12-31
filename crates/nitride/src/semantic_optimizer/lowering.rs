@@ -1,0 +1,387 @@
+//! Output-only lowering; checked graph/trace API remains unchanged.
+use super::*;
+use crate::numeric::Node as NumericNode;
+use std::{cmp::Reverse, collections::BinaryHeap};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Variant {
+    General,
+    DomainPruned,
+    DomainSpecialized,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Metrics {
+    /// Actual emitted intrinsic evaluations.
+    pub operations: usize,
+    /// Input finite checks, operation finite checks, and domain comparisons.
+    pub checks: usize,
+    /// Peak allocated scratch registers (excludes input/output buffers).
+    pub scratch_slots: usize,
+}
+impl Metrics {
+    fn dominates(self, other: Self) -> bool {
+        self.operations <= other.operations
+            && self.checks <= other.checks
+            && self.scratch_slots <= other.scratch_slots
+            && self != other
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Value {
+    Input(usize),
+    Constant(f64),
+    Register(usize),
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Operation {
+    pub term: TermId,
+    pub span: [u32; 2],
+    pub intrinsic: Intrinsic,
+    pub operands: [Value; 2],
+    pub destination: usize,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Elimination {
+    /// Original checked instruction is finite throughout the domain and
+    /// contributes to no output of this variant.
+    DeadFinite { term: TermId, span: [u32; 2] },
+    /// Selected exact operand; strict comparison for first operand, ties
+    /// select the second, just as the admitted min/max intrinsic does.
+    RangeBranch {
+        term: TermId,
+        span: [u32; 2],
+        replacement: TermId,
+        left: Interval,
+        right: Interval,
+    },
+}
+#[derive(Clone, Debug)]
+pub struct Candidate {
+    pub(super) variant: Variant,
+    pub(super) domain: Option<Vec<Interval>>,
+    pub(super) input_count: usize,
+    pub(super) operations: Vec<Operation>,
+    pub(super) outputs: Vec<Value>,
+    pub(super) metrics: Metrics,
+    evidence: Vec<Elimination>,
+}
+impl Candidate {
+    pub fn variant(&self) -> Variant {
+        self.variant
+    }
+    pub fn domain(&self) -> Option<&[Interval]> {
+        self.domain.as_deref()
+    }
+    pub fn operations(&self) -> &[Operation] {
+        &self.operations
+    }
+    pub fn outputs(&self) -> &[Value] {
+        &self.outputs
+    }
+    pub fn metrics(&self) -> Metrics {
+        self.metrics
+    }
+    pub fn evidence(&self) -> &[Elimination] {
+        &self.evidence
+    }
+}
+#[derive(Debug)]
+pub struct Optimizer {
+    pub(super) proof: RangeProof,
+    pub(super) candidates: Vec<Candidate>,
+}
+impl Optimizer {
+    /// All alternatives use the existing checked plan as the common base.
+    /// Without a whole-plan finite proof only the global General variant is
+    /// admitted. No trace/derivative API is implied by output-only lowering.
+    pub fn derive(graph: &Graph, domain: &[Interval]) -> Result<Self, ProofError> {
+        let proof = prove_ranges(graph, domain)?;
+        let kinds = if proof.all_finite() {
+            &[
+                Variant::General,
+                Variant::DomainPruned,
+                Variant::DomainSpecialized,
+            ][..]
+        } else {
+            &[Variant::General][..]
+        };
+        let candidates = kinds
+            .iter()
+            .map(|&kind| lower(graph.plan().nodes(), graph.outputs(), &proof, kind))
+            .collect();
+        Ok(Self { proof, candidates })
+    }
+    pub fn proof(&self) -> &RangeProof {
+        &self.proof
+    }
+    pub fn candidates(&self) -> &[Candidate] {
+        &self.candidates
+    }
+    pub fn candidate(&self, variant: Variant) -> Option<&Candidate> {
+        self.candidates.iter().find(|c| c.variant == variant)
+    }
+    /// Non-dominated alternatives; equal metric vectors keep the earlier
+    /// variant (General before domain-dependent alternatives).
+    pub fn pareto(&self) -> Vec<Variant> {
+        self.candidates
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| {
+                !self.candidates.iter().enumerate().any(|(j, other)| {
+                    other.metrics.dominates(c.metrics) || (j < *i && other.metrics == c.metrics)
+                })
+            })
+            .map(|(_, c)| c.variant)
+            .collect()
+    }
+}
+
+fn selected_operand(op: Intrinsic, a: Interval, b: Interval) -> Option<usize> {
+    match op {
+        Intrinsic::Min if a.max < b.min => Some(0),
+        Intrinsic::Min if a.min >= b.max => Some(1),
+        Intrinsic::Max if a.min > b.max => Some(0),
+        Intrinsic::Max if a.max <= b.min => Some(1),
+        _ => None,
+    }
+}
+
+/// Internal immutable graph of the checked instructions. All input and literal
+/// aliases are folded into references; only computations need registers.
+fn lower(
+    nodes: &[NumericNode],
+    outputs: &[TermId],
+    proof: &RangeProof,
+    variant: Variant,
+) -> Candidate {
+    let n = nodes.len();
+    let mut instructions: Vec<_> = nodes.iter().map(|node| node.instruction).collect();
+    let mut evidence = Vec::new();
+    if variant == Variant::DomainSpecialized {
+        for (i, instruction) in instructions.iter_mut().enumerate() {
+            if let Instruction::Compute(op @ (Intrinsic::Min | Intrinsic::Max), a, b) = *instruction
+            {
+                let left = proof.bounds[a].expect("whole-plan proof");
+                let right = proof.bounds[b].expect("whole-plan proof");
+                if let Some(selected) = selected_operand(op, left, right) {
+                    let replacement = [a, b][selected];
+                    if nodes[replacement].ty == nodes[i].ty {
+                        *instruction = Instruction::Alias(replacement);
+                        evidence.push(Elimination::RangeBranch {
+                            term: i,
+                            span: nodes[i].span,
+                            replacement,
+                            left,
+                            right,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    let mut canonical = Vec::with_capacity(n);
+    for (i, instruction) in instructions.iter().enumerate() {
+        canonical.push(match *instruction {
+            Instruction::Alias(source) => canonical[source],
+            _ => i,
+        });
+    }
+    let mut live = vec![variant == Variant::General; n];
+    for &output in outputs {
+        live[canonical[output]] = true;
+    }
+    for i in (0..n).rev() {
+        if let Instruction::Compute(_, a, b) = instructions[i] {
+            if live[i] {
+                live[canonical[a]] = true;
+                live[canonical[b]] = true;
+            } else {
+                evidence.push(Elimination::DeadFinite {
+                    term: i,
+                    span: nodes[i].span,
+                });
+            }
+        }
+    }
+    let mut last_use: Vec<_> = (0..n).collect();
+    for (i, instruction) in instructions.iter().enumerate() {
+        if live[i]
+            && let Instruction::Compute(_, a, b) = *instruction
+        {
+            last_use[canonical[a]] = i;
+            last_use[canonical[b]] = i;
+        }
+    }
+    for &output in outputs {
+        last_use[canonical[output]] = n;
+    }
+
+    let mut registers = vec![None; n];
+    let mut free = BinaryHeap::<Reverse<usize>>::new();
+    let mut allocated = 0;
+    let mut operations = Vec::new();
+    let value = |id: usize, registers: &[Option<usize>]| match instructions[id] {
+        Instruction::Input(i) => Value::Input(i),
+        Instruction::Constant(v) => Value::Constant(v),
+        Instruction::Compute(..) => Value::Register(registers[id].expect("live prior computation")),
+        Instruction::Alias(_) => unreachable!("canonical ID"),
+    };
+    for (i, instruction) in instructions.iter().enumerate() {
+        if !live[i] {
+            continue;
+        }
+        let Instruction::Compute(intrinsic, raw_a, raw_b) = *instruction else {
+            continue;
+        };
+        let a = canonical[raw_a];
+        let b = canonical[raw_b];
+        let operands = [value(a, &registers), value(b, &registers)];
+        // Both operands are read before destination write, so registers
+        // whose final use is this computation can be recycled immediately.
+        for term in [Some(a), (a != b).then_some(b)].into_iter().flatten() {
+            if last_use[term] == i
+                && let Some(register) = registers[term]
+            {
+                free.push(Reverse(register));
+            }
+        }
+        let destination = free.pop().map_or_else(
+            || {
+                let r = allocated;
+                allocated += 1;
+                r
+            },
+            |Reverse(r)| r,
+        );
+        registers[i] = Some(destination);
+        operations.push(Operation {
+            term: i,
+            span: nodes[i].span,
+            intrinsic,
+            operands,
+            destination,
+        });
+        if last_use[i] == i {
+            free.push(Reverse(destination));
+        }
+    }
+    let outputs = outputs
+        .iter()
+        .map(|&id| value(canonical[id], &registers))
+        .collect();
+    let domain = (variant != Variant::General).then(|| proof.domain.clone());
+    let metrics = Metrics {
+        operations: operations.len(),
+        checks: proof.domain.len() + operations.len() + domain.as_ref().map_or(0, |d| d.len() * 2),
+        scratch_slots: allocated,
+    };
+    Candidate {
+        variant,
+        domain,
+        input_count: proof.domain.len(),
+        operations,
+        outputs,
+        metrics,
+        evidence,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn interval(min: f64, max: f64) -> Interval {
+        Interval::new(min, max).unwrap()
+    }
+    fn node(instruction: Instruction) -> NumericNode {
+        NumericNode {
+            instruction,
+            dependencies: 0,
+            ty: "T".into(),
+            span: [0, 0],
+            origins: vec![],
+        }
+    }
+    #[test]
+    fn branching_requires_strict_first_operand_and_safe_ties() {
+        assert_eq!(
+            selected_operand(Intrinsic::Min, interval(0.0, 1.0), interval(1.0, 2.0)),
+            None
+        );
+        assert_eq!(
+            selected_operand(Intrinsic::Min, interval(1.0, 2.0), interval(0.0, 1.0)),
+            Some(1)
+        );
+        assert_eq!(
+            selected_operand(Intrinsic::Max, interval(1.0, 2.0), interval(0.0, 1.0)),
+            None
+        );
+        assert_eq!(
+            selected_operand(Intrinsic::Max, interval(0.0, 1.0), interval(1.0, 2.0)),
+            Some(1)
+        );
+        assert_eq!(
+            selected_operand(Intrinsic::Min, interval(-0.0, 0.0), interval(0.0, 0.0)),
+            Some(1)
+        );
+        assert_eq!(
+            selected_operand(Intrinsic::Max, interval(-0.0, 0.0), interval(0.0, 0.0)),
+            Some(1)
+        );
+    }
+    #[test]
+    fn derives_variants_and_reuses_registers_without_discarding_outputs() {
+        let nodes = [
+            node(Instruction::Input(0)),
+            node(Instruction::Input(1)),
+            node(Instruction::Compute(Intrinsic::Min, 0, 1)),
+            node(Instruction::Compute(Intrinsic::Add, 0, 1)), // dead
+            node(Instruction::Compute(Intrinsic::Sub, 2, 1)),
+            node(Instruction::Alias(4)),
+        ];
+        let proof = RangeProof {
+            domain: vec![interval(0.0, 1.0), interval(2.0, 3.0)],
+            bounds: vec![
+                Some(interval(0.0, 1.0)),
+                Some(interval(2.0, 3.0)),
+                Some(interval(0.0, 1.0)),
+                Some(interval(2.0, 4.0)),
+                Some(interval(-3.0, -1.0)),
+                Some(interval(-3.0, -1.0)),
+            ],
+            outputs: vec![2, 5],
+            unknown: vec![],
+        };
+        let candidates: Vec<_> = [
+            Variant::General,
+            Variant::DomainPruned,
+            Variant::DomainSpecialized,
+        ]
+        .into_iter()
+        .map(|k| lower(&nodes, &[2, 5], &proof, k))
+        .collect();
+        assert_eq!(candidates[0].operations.len(), 3);
+        assert_eq!(candidates[0].metrics.scratch_slots, 2);
+        assert_eq!(candidates[1].operations.len(), 2);
+        assert_eq!(candidates[1].metrics.scratch_slots, 2);
+        assert_eq!(candidates[2].operations.len(), 1);
+        assert_eq!(candidates[2].metrics.scratch_slots, 1);
+        assert_eq!(candidates[2].outputs[0], Value::Input(0));
+        assert!(matches!(
+            candidates[2].evidence[0],
+            Elimination::RangeBranch {
+                term: 2,
+                replacement: 0,
+                ..
+            }
+        ));
+        assert!(
+            candidates[2]
+                .evidence
+                .iter()
+                .any(|e| matches!(e, Elimination::DeadFinite { term: 3, .. }))
+        );
+        let o = Optimizer { proof, candidates };
+        assert_eq!(o.pareto(), [Variant::General, Variant::DomainSpecialized]);
+    }
+}
