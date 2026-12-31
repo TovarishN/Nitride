@@ -6,6 +6,8 @@ use crate::{
     semantic_graph::{Graph, TermId},
 };
 
+pub(crate) mod correlation;
+
 const MAX_TERMS: usize = 4096;
 
 /// Closed interval of finite IEEE binary64 values, including either signed
