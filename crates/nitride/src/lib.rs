@@ -31,3 +31,6 @@ pub mod semantic_graph;
 pub mod constraints;
 
 pub mod autodiff;
+
+/// Declarative numeric semantic contracts.
+pub mod semantic_profile;

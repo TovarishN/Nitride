@@ -81,63 +81,19 @@ const INPUTS: &[InputSpec<'static>] = &[
     },
 ];
 
+fn profile() -> nitride::semantic_profile::SemanticProfile<'static> {
+    nitride::semantic_profile::SemanticProfile::parse(
+        include_str!("../language/Gravity.nsem"),
+        &language::LANGUAGE,
+    )
+    .unwrap()
+}
+
 fn specs() -> Vec<OperationSpec<'static>> {
-    use Intrinsic::*;
-    let contracts = [
-        (
-            "Angle",
-            &["Core.Scalar"][..],
-            TYPES[1],
-            "identity",
-            Identity,
-        ),
-        (
-            "Duration",
-            &["Core.Scalar"][..],
-            TYPES[6],
-            "identity",
-            Identity,
-        ),
-        ("NegTorque", &[TYPES[5]][..], TYPES[5], "neg", Neg),
-        (
-            "AngleError",
-            &[TYPES[1], TYPES[1]][..],
-            TYPES[1],
-            "sub",
-            Sub,
-        ),
-        ("Spring", &[TYPES[3], TYPES[1]][..], TYPES[5], "mul", Mul),
-        ("Damper", &[TYPES[4], TYPES[2]][..], TYPES[5], "mul", Mul),
-        ("SubTorque", &[TYPES[5], TYPES[5]][..], TYPES[5], "sub", Sub),
-        ("AddAngle", &[TYPES[1], TYPES[1]][..], TYPES[1], "add", Add),
-        (
-            "DivideAngle",
-            &[TYPES[1], TYPES[0]][..],
-            TYPES[1],
-            "div",
-            Div,
-        ),
-        ("Upper", &[TYPES[5], TYPES[5]][..], TYPES[5], "min", Min),
-        ("Lower", &[TYPES[5], TYPES[5]][..], TYPES[5], "max", Max),
-    ];
-    contracts
-        .iter()
-        .map(|(name, inputs, result, handler, intrinsic)| {
-            let id = format!("GravityController.{name}");
-            let signature = *language::LANGUAGE
-                .operations
-                .iter()
-                .find(|s| s.id == id)
-                .unwrap();
-            assert_eq!(signature.inputs, *inputs);
-            assert_eq!(signature.result, *result);
-            OperationSpec {
-                signature,
-                handler,
-                intrinsic: *intrinsic,
-            }
-        })
-        .collect()
+    let profile = profile();
+    assert_eq!(profile.numeric_types().len(), TYPES.len());
+    assert!(TYPES.iter().all(|ty| profile.numeric_types().contains(ty)));
+    profile.operations().to_vec()
 }
 
 fn compile(sources: &[&str]) -> (Program<'static>, ProgramSource) {
@@ -386,6 +342,43 @@ fn main() {
 mod tests {
     use super::*;
     use nitride::numeric::RunError;
+
+    #[test]
+    fn declarative_profile_checks_exact_catalog_contract() {
+        use nitride::semantic_profile::{Differentiation, SemanticProfile};
+        let source = include_str!("../language/Gravity.nsem");
+        let p = profile();
+        assert_eq!(p.operations().len(), language::LANGUAGE.operations.len());
+        assert_eq!(
+            p.differentiation("GravityController.Upper"),
+            Some(Differentiation::Piecewise)
+        );
+        for (from, to) in [
+            ("semantic 1", "semantic 2"),
+            ("finite Core.Scalar", "finite Bogus"),
+            (
+                "GravityController.Angle Core.Scalar",
+                "GravityController.Bogus Core.Scalar",
+            ),
+            ("Angle Core.Scalar ->", "Angle GravityController.Angle ->"),
+            ("identity smooth", "neg smooth"),
+            ("min piecewise", "min smooth"),
+            (
+                "finite GravityController.Duration",
+                "finite GravityController.Angle",
+            ),
+        ] {
+            let invalid = source.replacen(from, to, 1);
+            let d = SemanticProfile::parse(&invalid, &language::LANGUAGE).unwrap_err();
+            assert!(!d.is_empty(), "{from}");
+        }
+        let disabled = source.replace("min piecewise", "min disabled");
+        let p = SemanticProfile::parse(&disabled, &language::LANGUAGE).unwrap();
+        assert_eq!(
+            p.differentiation("GravityController.Upper"),
+            Some(Differentiation::Disabled)
+        );
+    }
 
     #[test]
     fn sparse_schedule_preserves_trace_and_failure_order() {

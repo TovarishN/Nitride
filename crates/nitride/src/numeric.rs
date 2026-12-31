@@ -19,7 +19,7 @@ pub enum Intrinsic {
     Max,
 }
 impl Intrinsic {
-    fn handler(self) -> &'static str {
+    pub(crate) fn handler(self) -> &'static str {
         match self {
             Self::Identity => "identity",
             Self::Neg => "neg",
@@ -32,7 +32,7 @@ impl Intrinsic {
         }
     }
 
-    fn arity(self) -> usize {
+    pub(crate) fn arity(self) -> usize {
         match self {
             Self::Identity | Self::Neg => 1,
             _ => 2,

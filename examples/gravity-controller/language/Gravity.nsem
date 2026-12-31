@@ -1,0 +1,20 @@
+# Exact catalog signatures; author certifies pure finite arithmetic.
+semantic 1
+finite Core.Scalar
+finite GravityController.Angle
+finite GravityController.AngularVelocity
+finite GravityController.Torque
+finite GravityController.Stiffness
+finite GravityController.Damping
+finite GravityController.Duration
+operation GravityController.Angle Core.Scalar -> GravityController.Angle = identity smooth
+operation GravityController.Duration Core.Scalar -> GravityController.Duration = identity smooth
+operation GravityController.NegTorque GravityController.Torque -> GravityController.Torque = neg smooth
+operation GravityController.AngleError GravityController.Angle GravityController.Angle -> GravityController.Angle = sub smooth
+operation GravityController.Spring GravityController.Stiffness GravityController.Angle -> GravityController.Torque = mul smooth
+operation GravityController.Damper GravityController.Damping GravityController.AngularVelocity -> GravityController.Torque = mul smooth
+operation GravityController.SubTorque GravityController.Torque GravityController.Torque -> GravityController.Torque = sub smooth
+operation GravityController.AddAngle GravityController.Angle GravityController.Angle -> GravityController.Angle = add smooth
+operation GravityController.DivideAngle GravityController.Angle Core.Scalar -> GravityController.Angle = div smooth
+operation GravityController.Upper GravityController.Torque GravityController.Torque -> GravityController.Torque = min piecewise
+operation GravityController.Lower GravityController.Torque GravityController.Torque -> GravityController.Torque = max piecewise
