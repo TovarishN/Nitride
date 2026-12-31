@@ -3,7 +3,7 @@
 use crate::{Diagnostic, Language};
 use std::{
     cmp::Reverse,
-    collections::{BinaryHeap, HashMap, VecDeque},
+    collections::{BinaryHeap, HashMap, HashSet, VecDeque},
 };
 
 const MAX_SOURCE: usize = 1024 * 1024;
@@ -245,6 +245,7 @@ impl Algebra {
         if !header {
             return Err(diag([0, 0], "missing relations 1 header"));
         }
+        result.validate_consistency()?;
         Ok(result)
     }
 
@@ -396,6 +397,7 @@ pub enum QueryError {
     UnknownEntity(EntityId),
     WrongEndpointKind,
     InvalidBudget,
+    ContextTooLarge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -619,6 +621,9 @@ impl Algebra {
             if *kind(goal)? != EntityKind::Capability {
                 return Err(QueryError::WrongEndpointKind);
             }
+        }
+        if request.available.len() > MAX_DECLARATIONS {
+            return Err(QueryError::ContextTooLarge);
         }
         for &id in request.available {
             if *kind(id)? != EntityKind::Capability {
@@ -862,6 +867,164 @@ impl Algebra {
     }
 }
 
+/// Canonical equivalence classes for consistency checking only. This never
+/// changes catalog type identities or executable conversion endpoints.
+fn root(parent: &mut [usize], mut at: usize) -> usize {
+    while parent[at] != at {
+        parent[at] = parent[parent[at]];
+        at = parent[at];
+    }
+    at
+}
+
+impl Algebra {
+    fn validate_consistency(&self) -> Result<(), Vec<Diagnostic>> {
+        let mut classes: Vec<_> = (0..self.entities.len()).collect();
+        for r in &self.relations {
+            if r.kind == RelationKind::Equivalent {
+                let a = root(&mut classes, r.from.0);
+                let b = root(&mut classes, r.to.0);
+                classes[a.max(b)] = a.min(b);
+            }
+        }
+        for i in 0..classes.len() {
+            classes[i] = root(&mut classes, i);
+        }
+        let mut compatibility: HashMap<(usize, usize), RelationId> = HashMap::new();
+        for (i, r) in self.relations.iter().enumerate() {
+            if !matches!(
+                r.kind,
+                RelationKind::Compatible | RelationKind::Incompatible
+            ) {
+                continue;
+            }
+            let a = classes[r.from.0];
+            let b = classes[r.to.0];
+            let id = RelationId(i);
+            if r.kind == RelationKind::Incompatible && a == b {
+                let mut facts = vec![id];
+                self.equivalent_evidence(r.from, r.to, &mut facts);
+                return Err(
+                    self.conflict_diagnostics("incompatibility contradicts equivalence", facts)
+                );
+            }
+            if let Some(&prior) = compatibility.get(&(a.min(b), a.max(b))) {
+                let p = &self.relations[prior.0];
+                if p.kind != r.kind {
+                    let mut facts = vec![prior, id];
+                    if classes[p.from.0] == a {
+                        self.equivalent_evidence(p.from, r.from, &mut facts);
+                        self.equivalent_evidence(p.to, r.to, &mut facts);
+                    } else {
+                        self.equivalent_evidence(p.from, r.to, &mut facts);
+                        self.equivalent_evidence(p.to, r.from, &mut facts);
+                    }
+                    return Err(
+                        self.conflict_diagnostics("contradictory compatibility facts", facts)
+                    );
+                }
+            } else {
+                compatibility.insert((a.min(b), a.max(b)), id);
+            }
+        }
+        // Strict refinement and capability implication form an acyclic order
+        // after equivalence collapse. Express mutual implication explicitly as
+        // equivalence. Dependencies similarly cannot require themselves.
+        for (kinds, message) in [
+            (
+                &[RelationKind::Refines, RelationKind::Satisfies][..],
+                "strict refinement/implication cycle",
+            ),
+            (&[RelationKind::Depends][..], "capability dependency cycle"),
+        ] {
+            if let Some(cycle) = self.cycle(&classes, kinds) {
+                let mut facts = cycle.clone();
+                for i in 0..cycle.len() {
+                    let a = &self.relations[cycle[i].0];
+                    let b = &self.relations[cycle[(i + 1) % cycle.len()].0];
+                    self.equivalent_evidence(a.to, b.from, &mut facts);
+                }
+                return Err(self.conflict_diagnostics(message, facts));
+            }
+        }
+        Ok(())
+    }
+
+    fn equivalent_evidence(&self, a: EntityId, b: EntityId, facts: &mut Vec<RelationId>) {
+        if a == b {
+            return;
+        }
+        // All declared facts are bounded; a plain equivalence BFS examines
+        // at most twice the declaration count, far below the global limit.
+        if let Ok(QueryResult::Proven(proof)) =
+            self.query(QueryKind::Equivalent, a, b, MAX_QUERY_BUDGET)
+        {
+            facts.extend(proof.steps.iter().map(|s| s.relation));
+        }
+    }
+
+    fn conflict_diagnostics(&self, message: &str, facts: Vec<RelationId>) -> Vec<Diagnostic> {
+        let mut seen = HashSet::new();
+        facts
+            .into_iter()
+            .filter(|id| seen.insert(*id))
+            .map(|id| {
+                let r = &self.relations[id.0];
+                Diagnostic::new("relation-algebra", r.span, format!("{message}: {}", r.name))
+            })
+            .collect()
+    }
+
+    /// Iterative DFS on canonical classes, preserving deterministic declared
+    /// edge order. Returns a concrete cycle rather than simply a visited set.
+    fn cycle(&self, classes: &[usize], kinds: &[RelationKind]) -> Option<Vec<RelationId>> {
+        let mut outgoing = vec![vec![]; classes.len()];
+        for (i, r) in self.relations.iter().enumerate() {
+            if kinds.contains(&r.kind) {
+                outgoing[classes[r.from.0]].push((classes[r.to.0], RelationId(i)));
+            }
+        }
+        let mut color = vec![0u8; classes.len()];
+        let mut parent: Vec<Option<(usize, RelationId)>> = vec![None; classes.len()];
+        for start in 0..classes.len() {
+            if color[start] != 0 {
+                continue;
+            }
+            color[start] = 1;
+            let mut stack = vec![(start, 0usize)];
+            while let Some((at, index)) = stack.last_mut() {
+                if *index == outgoing[*at].len() {
+                    color[*at] = 2;
+                    stack.pop();
+                    continue;
+                }
+                let (next, edge) = outgoing[*at][*index];
+                *index += 1;
+                match color[next] {
+                    0 => {
+                        color[next] = 1;
+                        parent[next] = Some((*at, edge));
+                        stack.push((next, 0));
+                    }
+                    1 => {
+                        let mut chain = vec![edge];
+                        let mut cursor = *at;
+                        while cursor != next {
+                            let (prior, relation) = parent[cursor].expect("gray ancestor");
+                            chain.push(relation);
+                            cursor = prior;
+                        }
+                        chain.reverse();
+                        return Some(chain);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -911,6 +1074,115 @@ mod tests {
     fn parse(extra: &str) -> Result<Algebra, Vec<Diagnostic>> {
         Algebra::parse(&format!("{DECLARATIONS}{extra}"), &[&CATALOG])
     }
+    #[test]
+    fn inconsistent_facts_report_cycle_or_conflict_sources() {
+        for (facts, names) in [
+            (
+                "relation a refines A B\nrelation b refines B A",
+                vec!["a", "b"],
+            ),
+            (
+                "relation eq equivalent A B\nrelation cycle refines A B",
+                vec!["eq", "cycle"],
+            ),
+            (
+                "relation a depends Fast Ready\nrelation b depends Ready Fast",
+                vec!["a", "b"],
+            ),
+            (
+                "relation eq equivalent Fast Ready\nrelation a depends Fast Ready",
+                vec!["eq", "a"],
+            ),
+            (
+                "relation a satisfies Fast Ready\nrelation b refines Ready Fast",
+                vec!["a", "b"],
+            ),
+            (
+                "relation eq equivalent A B\nrelation a compatible A C\nrelation b incompatible C B",
+                vec!["eq", "a", "b"],
+            ),
+            (
+                "relation eq equivalent A B\nrelation a incompatible A B",
+                vec!["eq", "a"],
+            ),
+            ("relation a incompatible A A", vec!["a"]),
+        ] {
+            let d = parse(facts).unwrap_err();
+            let source = format!("{DECLARATIONS}{facts}");
+            for name in names {
+                assert!(
+                    d.iter()
+                        .any(|d| source[d.span[0] as usize..d.span[1] as usize]
+                            .starts_with(&format!("relation {name} "))),
+                    "{facts}: {d:?}"
+                );
+            }
+        }
+        let a = parse(
+            "relation ab equivalent A B\nrelation bc equivalent B C\nrelation ca equivalent C A",
+        )
+        .unwrap();
+        assert!(matches!(
+            a.query(
+                QueryKind::Equivalent,
+                a.id("A").unwrap(),
+                a.id("C").unwrap(),
+                10
+            )
+            .unwrap(),
+            QueryResult::Proven(_)
+        ));
+        assert!(matches!(
+            a.query(
+                QueryKind::Incompatible,
+                a.id("A").unwrap(),
+                a.id("C").unwrap(),
+                100
+            )
+            .unwrap(),
+            QueryResult::NoProof { .. }
+        ));
+    }
+
+    #[test]
+    fn composition_budget_and_tie_breaks_are_deterministic() {
+        let a = parse("operation Direct A -> C\noperation Finish C -> C\nconvert ab Convert 2\nconvert bc Next 3\nconvert ac Direct 5\nconvert loop Finish 1").unwrap();
+        let id = |n| a.id(n).unwrap();
+        let go = |budget| {
+            a.compose(CompositionRequest {
+                from: id("A"),
+                to: id("C"),
+                goal: None,
+                available: &[],
+                budget,
+            })
+            .unwrap()
+        };
+        let full = go(100);
+        let plan = full.plan.unwrap();
+        assert_eq!(plan.cost, 5);
+        assert_eq!(plan, go(100).plan.unwrap());
+        assert_eq!(plan.steps.len(), 1);
+        for budget in 1..full.examined {
+            let result = go(budget);
+            assert_eq!(result.status, CompositionStatus::BudgetExceeded);
+            assert_eq!(result.examined, budget);
+            assert!(result.plan.is_none());
+        }
+        assert_eq!(go(full.examined).plan.unwrap(), plan);
+        let too_many = vec![id("Fast"); MAX_DECLARATIONS + 1];
+        assert!(matches!(
+            a.compose(CompositionRequest {
+                from: id("A"),
+                to: id("C"),
+                goal: None,
+                available: &too_many,
+                budget: 10
+            }),
+            Err(QueryError::ContextTooLarge)
+        ));
+    }
+
     #[test]
     fn composition_selects_cheapest_eligible_exact_path_and_goal() {
         let a = parse("operation Direct A -> C\noperation Finish C -> C\ncapability Context\ncapability Calibration\nrelation ctx refines Context Ready\nrelation req depends Convert Ready\nrelation extra depends Ready Calibration\nrelation impl implements Next Fast\nrelation finish implements Finish Fast\nrelation direct_req depends Direct Context\nconvert ab Convert 2\nconvert bc Next 3\nconvert ac Direct 8\nconvert cc Finish 1\n").unwrap();

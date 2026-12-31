@@ -35,3 +35,9 @@ production Gravity/CAD edits, or new IDE support. Each milestone reported after 
   capability and global edge budget. Tests select cost 5 with calibrated
   context, cost 9 with only basic context, no path without context, and
   reject implicit equivalence coercion. Four focused tests passed.
+- M4 passed: iterative cycle checks over equivalence classes reject strict
+  refinement/implication and capability dependency cycles; compatibility
+  contradictions (including aliases) report the involved declaration spans
+  and equivalence evidence. Equivalence cycles remain legal. Deterministic
+  equal-cost choice, exact budget exhaustion and oversized context rejection
+  verified. Six focused tests passed.
