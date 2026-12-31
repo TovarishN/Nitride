@@ -1,7 +1,7 @@
 //! Dependency-oriented execution IR for trusted lowered candidates.
 //! Register allocation is decoded into immutable value versions. Layers
-//! describe parallelizable work; execution remains sequential to preserve
-//! original failure ordering and bitwise behavior.
+//! describe parallelizable work; separate sequential and parallel engines
+//! preserve original failure ordering and bitwise behavior.
 use super::{Candidate, ExecuteError, Interval, IntrinsicCosts, Optimizer, Value, Variant};
 use crate::numeric::{Intrinsic, RunError};
 

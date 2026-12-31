@@ -288,6 +288,9 @@ mod tests {
     }
 }
 
+mod parallel;
+pub use parallel::*;
+
 mod execution_plan;
 pub use execution_plan::*;
 

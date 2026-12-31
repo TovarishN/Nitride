@@ -5,7 +5,7 @@ use crate::{
     numeric::RunError as NumericError,
     semantic_optimizer::{
         Calibration, CalibrationError, Dispatcher, ExecuteError, ExecutionPlanInfo,
-        IncrementalDispatcher, RecomputeStats, validate_calibration_shape,
+        IncrementalDispatcher, ParallelDispatcher, RecomputeStats, validate_calibration_shape,
     },
     synthesis::{RunError, constrained::PolicyRunError},
 };
@@ -95,6 +95,24 @@ impl IncrementalPipelineRunner<'_> {
         self.dispatcher.reset();
     }
 }
+/// Native bounded parallel execution with the same policy guard wrapper.
+pub struct ParallelPipelineRunner<'a> {
+    compiled: &'a CompiledPolicy,
+    dispatcher: ParallelDispatcher,
+}
+impl ParallelPipelineRunner<'_> {
+    pub fn evaluate(&mut self, input: &[f64]) -> Result<(Variant, &[f64]), PolicyRunError> {
+        let (variant, staged) = self
+            .dispatcher
+            .evaluate(input)
+            .map_err(|error| map_error(self.compiled, input.len(), error))?;
+        validate_policy(self.compiled, staged)?;
+        Ok((
+            variant,
+            &staged[..self.compiled.policy.plan().outputs().len()],
+        ))
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PipelineCalibrationError {
     Core(CalibrationError),
@@ -104,6 +122,14 @@ pub enum PipelineCalibrationError {
     },
 }
 impl CompiledPolicy {
+    pub fn parallel_runner(&self, workers: usize) -> Option<ParallelPipelineRunner<'_>> {
+        Some(ParallelPipelineRunner {
+            compiled: self,
+            dispatcher: self
+                .optimizer
+                .parallel_dispatcher(self.preferred, workers)?,
+        })
+    }
     /// Inspect the direct core, including private staged constraint roots.
     pub fn execution_plan(&self, variant: Variant) -> Option<ExecutionPlanInfo> {
         self.optimizer

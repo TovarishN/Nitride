@@ -297,6 +297,44 @@ pub(super) fn run(export: Option<&Path>) {
         profile_work_budget: 1_000_000,
         search_work_budget: 1000,
     };
+    #[cfg(not(target_family = "wasm"))]
+    {
+        use nitride::semantic_pipeline::ParallelScheduleOptions;
+        let parallel_options = ParallelScheduleOptions {
+            workers: 2,
+            worker_launch: 100,
+            barrier: 100,
+        };
+        let report = compiled
+            .synthesize_parallel_schedule(&trace[..128], schedule_options, parallel_options)
+            .unwrap();
+        assert_eq!(report.status, ScheduleStatus::Compiled);
+        assert!(report.regions.iter().all(|e| e.parallel.is_some()));
+        let schedule = report.selected.unwrap();
+        assert!(
+            schedule
+                .modes()
+                .iter()
+                .all(|m| *m != ExecutionMode::Parallel)
+        );
+        println!(
+            "Gravity parallel comparison (128 rows): modes {:?}, model {:?}",
+            schedule.modes(),
+            report.regions
+        );
+        if let Some(path) = &outdir {
+            std::fs::write(
+                path.join("parallel-schedule.txt"),
+                format!(
+                    "modes: {:?}\nobjective: {:?}\nregions: {:#?}",
+                    schedule.modes(),
+                    schedule.objective(),
+                    report.regions
+                ),
+            )
+            .unwrap();
+        }
+    }
     let schedule_report = compiled
         .synthesize_schedule(&trace, schedule_options)
         .unwrap();

@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Bounded native parallel execution experiment (local branch)
+
+- Execute true dependency layers with bounded scoped workers and disjoint result storage, preserving binary64 output bits and original numeric error identity. Opt in to a third per-region execution mode with span, launch and barrier costs and explicit mutable-buffer payload accounting. [Guide](docs/guides/parallel-execution.md).
+
 ### Certified execution schedule synthesis experiment (local branch)
 
 - Replay accepted workloads with ordinary and incremental guarded engines and select mixed per-region schedules under an explicit mutable-buffer payload constraint. Rank intrinsic-specific costs, change scans and payload prices with bounded global search. Gravity selects a sequential/incremental hybrid and verifies bitwise parity and rollback. [Guide](docs/guides/execution-schedule-synthesis.md).

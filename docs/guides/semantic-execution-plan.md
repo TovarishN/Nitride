@@ -102,7 +102,7 @@ fallback when needed. The ordinary scratch-reusing execution remains
 available when memory or scan overhead is more important than avoiding
 arithmetic.
 
-The implementation does not execute threads, GPU kernels or SIMD, perform
+The incremental implementation does not execute threads, GPU kernels or SIMD, perform
 global common-subexpression elimination, change scheduling, alter the
 search objective, or emit incremental C#. The existing C# executable
 still performs the certified ordinary computation. Avoided intrinsic
@@ -149,3 +149,5 @@ produced a nonempty execution-plan.txt export.
 The [execution schedule synthesis guide](execution-schedule-synthesis.md)
 describes choosing sequential or incremental execution per certified region
 under a shared modeled mutable-buffer budget.
+
+The separate [bounded native parallel backend](parallel-execution.md) uses disjoint versioned result storage to execute dependency layers, with deterministic original-order errors.

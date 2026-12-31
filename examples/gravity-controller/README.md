@@ -83,3 +83,5 @@ The [target-aware synthesis guide](../../docs/guides/target-aware-synthesis.md) 
 The [semantic execution-plan guide](../../docs/guides/semantic-execution-plan.md) describes the incremental guarded Rust runner, its 8,192-call differential fixture, avoided arithmetic counts and transaction-safe cache behavior.
 
 The [execution schedule synthesis guide](../../docs/guides/execution-schedule-synthesis.md) demonstrates selecting a mixed sequential/incremental schedule and changing the selection using memory-payload and scan prices. Comparisons are model units rather than measured latency.
+
+The optional [native parallel mode](../../docs/guides/parallel-execution.md) profiles all three engines on a 128-row Gravity trace; the illustrative launch/barrier prices favor the prior sequential/incremental hybrid.
