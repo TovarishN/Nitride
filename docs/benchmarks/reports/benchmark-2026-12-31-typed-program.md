@@ -95,6 +95,39 @@ eight-member maximum RSS fell. One maximum-RSS control (64 KiB, one-member
 shadow) exceeded the +10% threshold by three percentage points. Four of its
 five candidate process peaks were 28.4–28.5 MiB; one was 36.1 MiB. The baseline
 median was 29.4 MiB. Repeat that control and report both maximum and median
-per-process peaks before ruling on the gate. The 1 MiB full matrix and
-independent-document control are pending. Do not equate the smoke matrix with
+per-process peaks before ruling on the gate. The 1 MiB full matrix is pending. Do not equate the smoke matrix with
 100 measured edits per scenario.
+
+
+## Independent-document controls and repeated RSS check
+
+The [independent-document run](benchmark-2026-12-31-typed-program-independent.json)
+omits the program configuration and measures single-file behavior including
+normal hint capability. It contains 800 additional matched edits. Exact
+signatures matched across all samples.
+
+| KiB | Scenario | p95 before → after (ms) | Latency change | Max RSS change | Median per-process peak change |
+|---:|---|---:|---:|---:|---:|
+| 64 | literal | 3.7 → 2.9 | -20.3% | -0.3% | -1.5% |
+| 64 | rename | 6.5 → 5.7 | -11.5% | +1.6% | +1.0% |
+| 64 | type | 6.6 → 5.9 | -11.4% | -16.2% | +1.0% |
+| 64 | shadow | 6.7 → 6.0 | -10.0% | +0.8% | +0.8% |
+| 256 | literal | 27.0 → 11.1 | -58.6% | +35.2% | -0.2% |
+| 256 | rename | 45.1 → 30.2 | -33.2% | -17.7% | +0.6% |
+| 256 | type | 46.8 → 30.8 | -34.2% | +0.1% | +0.6% |
+| 256 | shadow | 48.5 → 31.1 | -36.0% | +27.9% | +0.6% |
+
+The [shadow repeat](benchmark-2026-12-31-typed-program-shadow-repeat.json)
+again found one higher candidate peak (36.3 MiB), with the other four
+candidate processes at 28.1–28.5 MiB. Baseline peaks were 28.1–28.2 MiB.
+Independent 256 KiB literal and shadow controls likewise each had a single
+candidate peak outlier, while the other four pairs showed very similar RSS.
+The median per-process peak growth is less than 2% for all independent
+controls. The absolute maximum gate is therefore **not yet satisfied**.
+Do not infer a deterministic memory regression solely from an isolated
+process high-water mark, or ignore it without recording that it occurred.
+
+The final 1 MiB matched matrix is running. The retention decision must either
+satisfy the original maximum-memory criterion, or state a justified revised
+criterion and retain the outliers in the report. No claim of completion is
+made here.
