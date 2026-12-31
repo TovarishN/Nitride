@@ -34,3 +34,6 @@ pub mod autodiff;
 
 /// Declarative numeric semantic contracts.
 pub mod semantic_profile;
+
+/// Experimental typed catalog relation algebra.
+pub mod relations;

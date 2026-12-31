@@ -1,0 +1,24 @@
+# Typed relation algebra — bounded vertical slice
+
+Base: merged PR #106, 2f55bbc. Open Brain unavailable; repository is source of truth.
+Preserve existing primary checkout and branches. Work locally on codex/typed-relation-algebra.
+
+| Milestone | Acceptance |
+|---|---|
+| M1 | Versioned .nrel syntax with catalog-grounded type and operation identities, user-defined capability nodes, directed/symmetric typed edges, unary costed conversions, declaration/arity/cardinality checks, byte origins. |
+| M2 | Deterministic bounded relation queries with explicit proof paths. Equivalence is symmetric/transitive, refinement and capability implication directed/transitive, compatibility symmetric/direct, dependency directed/transitive, implementation via capability implication. Unknown/budget/no-proof distinct. |
+| M3 | Least-cost unary conversion chains with exact nominal continuity and optional final capability, explicit context prerequisites, bounded search and blocked explanations. No inferred coercion from equivalence. |
+| M4 | Reject contradictory symmetric facts (including equivalent endpoints) and cycles in strict refinement/implication or capability dependencies; explain source edges. Validate budgets and negative cases. |
+| M5 | Runnable Gravity and parametric CAD-style cross-catalog proof; query original checked graph operation membership, compose declared conversions, run examples via independent host calculation; document limitations, full tests and local clean commits. |
+
+The author asserts non-executable relations. Catalog signatures are checked; domain
+facts, costs and host implementation semantics are not automatically proven. No arbitrary
+inference language, generic theorem prover, n-ary invocation planner, solver integration,
+production Gravity/CAD edits, or new IDE support. Each milestone reported after tests.
+
+## Reports
+
+- M1 passed: owned, catalog-grounded entities and typed relation declarations,
+  exact signature/handler checks across supplied catalogs, explicit unary
+  conversion cardinality and positive costs, duplicate and endpoint validation,
+  bounded source/declaration size and byte provenance. Two focused tests pass.
