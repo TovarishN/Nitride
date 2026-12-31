@@ -28,3 +28,11 @@ Gravity edits). Treat any external access failure as an explicit limitation.
   [Integration notes](../../../examples/gravity-controller/integration/README.md).
   The full Gravity simulator cannot be modified in the current writable
   workspace; the actual articulated-solver gate remains open.
+- **M2 — passed.** The new owned semantic graph preserves original checked
+  operations, nominal types and origins, computes dependency masks
+  independently and verifies them against the numeric plan, exposes
+  reverse consumers and affected input queries, and emits deterministic DOT.
+  Graph evaluation and optimized-plan results matched bit-for-bit on 1,024
+  controller cases; tests also verified constant-folded operation identity,
+  source files, unsupported operation rejection and deterministic export.
+  Five controller tests passed. [Guide](../../guides/semantic-graph.md).

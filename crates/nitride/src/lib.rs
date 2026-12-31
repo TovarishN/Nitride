@@ -23,3 +23,6 @@ pub mod observe;
 
 /// Experimental numeric execution and emission backend.
 pub mod numeric;
+
+/// Experimental owned graph of admitted numeric semantics.
+pub mod semantic_graph;

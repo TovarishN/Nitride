@@ -251,6 +251,9 @@ fn main() {
         let path = std::path::PathBuf::from(path);
         std::fs::create_dir_all(&path).unwrap();
         std::fs::write(path.join("NitrideNumericPlan.cs"), plan.emit_csharp()).unwrap();
+        let graph =
+            nitride::semantic_graph::Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        std::fs::write(path.join("semantic-graph.dot"), graph.dot()).unwrap();
         let mut map = String::from("node\ttype\tdependencies\torigin\tstart\tend\n");
         use std::fmt::Write;
         for (i, node) in plan.nodes().iter().enumerate() {
@@ -340,6 +343,70 @@ mod tests {
         ));
         input[3] = 16.0;
         assert_eq!(runner.evaluate(&input).unwrap(), &[8.0]);
+    }
+
+    #[test]
+    fn semantic_graph_has_original_operations_and_dependency_queries() {
+        use nitride::semantic_graph::{Capability, Graph, Term};
+        let (program, map) = compile(SOURCES);
+        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        assert_eq!(graph.inputs()[0].name, "target");
+        assert_eq!(graph.nodes().len(), program.nodes.len());
+        let output = graph.outputs()[0];
+        assert_eq!(graph.nodes()[output].ty, TYPES[5]);
+        assert_eq!(graph.nodes()[output].dependencies, 0b111111);
+        assert_eq!(
+            graph.nodes()[output].term.capability(),
+            Capability::Piecewise
+        );
+        assert_eq!(map.locate(graph.nodes()[output].span).unwrap().0, 1);
+        for (i, node) in graph.nodes().iter().enumerate() {
+            for operand in node.term.operands() {
+                assert!(*operand < i);
+                assert!(graph.users(*operand).unwrap().contains(&i));
+            }
+        }
+        let affected: Vec<_> = graph.affected(5).collect();
+        assert!(affected.contains(&output));
+        assert!(
+            affected
+                .iter()
+                .any(|&id| matches!(graph.nodes()[id].term, Term::Input(5)))
+        );
+        assert_eq!(graph.affected(64).count(), 0);
+        let graph2 = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        assert_eq!(graph.dot(), graph2.dot());
+        assert!(graph.dot().contains("GravityController.Spring"));
+        let mut reference = graph.evaluator();
+        let mut optimized = graph.plan().runner();
+        for step in 0..1024 {
+            let input = sample(step);
+            let values = reference.evaluate(&input).unwrap();
+            assert_eq!(
+                values[output].to_bits(),
+                optimized.evaluate(&input).unwrap()[0].to_bits()
+            );
+        }
+        let (constant_program, _) = compile(&["angle(1); angle(1);"]);
+        let constant = Graph::compile(&constant_program, INPUTS, &specs(), TYPES).unwrap();
+        assert_eq!(
+            constant
+                .nodes()
+                .iter()
+                .filter(|n| matches!(&n.term, Term::Operation { .. }))
+                .count(),
+            2
+        );
+        assert_eq!(
+            constant
+                .plan()
+                .nodes()
+                .iter()
+                .filter(|n| n.is_computation())
+                .count(),
+            0
+        );
+        assert!(Graph::compile(&program, INPUTS, &[], TYPES).is_err());
     }
 
     #[test]
