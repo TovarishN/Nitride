@@ -803,3 +803,67 @@ fn program_discards_completed_analysis_after_closed_dependency_changes() {
     client.exit();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn fresh_request_notices_closed_program_config_lifecycle_without_watchers() {
+    let dir = std::env::temp_dir().join(format!(
+        "nitride-group-config-freshness-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let portable = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../languages/portable");
+    for name in ["Portable.ngr", "Portable.ncatalog"] {
+        std::fs::copy(portable.join(name), dir.join(name)).unwrap();
+    }
+    std::fs::write(dir.join("nitride.nproj"), "language Portable { extensions .portable; grammar Portable.ngr; start Portable.Program; catalog Portable.ncatalog; }").unwrap();
+    let first = dir.join("declarations.portable");
+    let second = dir.join("main.portable");
+    let config = dir.join("nitride.program.json");
+    std::fs::write(&first, "let x : Scalar = 6;").unwrap();
+    std::fs::write(&second, "x * 7;").unwrap();
+    let client = Client::start_at(
+        Box::new(|job: &background::Job| job.analyze()),
+        json!(uri::from_path(&dir)),
+    );
+    let second_uri = uri::from_path(&second);
+    let config_uri = uri::from_path(&config);
+    client.send(json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":second_uri,"version":1,"text":"x * 7;"}}}));
+    let definition = |id| {
+        client.send(json!({"id":id,"method":"textDocument/definition","params":{"textDocument":{"uri":second_uri},"position":{"line":0,"character":0}}}));
+        client.response(id)["result"].clone()
+    };
+    let last_diagnostics = |target: &str| {
+        client
+            .seen
+            .borrow()
+            .iter()
+            .rev()
+            .find(|m| {
+                m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == target
+            })
+            .map(|m| m["params"]["diagnostics"].clone())
+    };
+    assert!(definition(2).is_null());
+    let valid = r#"{"files":["declarations.portable","main.portable"]}"#;
+    std::fs::write(&config, valid).unwrap();
+    assert_eq!(definition(3)["uri"], uri::from_path(&first));
+    assert_eq!(last_diagnostics(&second_uri), Some(json!([])));
+    std::fs::write(&config, r#"{"files":["main.portable","main.portable"]}"#).unwrap();
+    assert!(definition(4).is_null());
+    assert!(
+        last_diagnostics(&config_uri)
+            .unwrap()
+            .as_array()
+            .is_some_and(|d| !d.is_empty())
+    );
+    std::fs::write(&config, valid).unwrap();
+    assert_eq!(definition(5)["uri"], uri::from_path(&first));
+    assert_eq!(last_diagnostics(&config_uri), Some(json!([])));
+    std::fs::remove_file(&config).unwrap();
+    assert!(definition(6).is_null());
+    std::fs::write(&config, valid).unwrap();
+    assert_eq!(definition(7)["uri"], uri::from_path(&first));
+    client.exit();
+    std::fs::remove_dir_all(dir).unwrap();
+}

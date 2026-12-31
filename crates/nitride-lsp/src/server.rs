@@ -46,6 +46,7 @@ pub struct Server<W: Write> {
     disk_pending: BTreeSet<String>,
     disk_published: BTreeSet<String>,
     program_config_published: Option<String>,
+    program_config_snapshot: Option<(PathBuf, Option<String>)>,
     workspace_folders_changed: bool,
     debounce: Duration,
     timing: schedule::Schedule,
@@ -206,6 +207,7 @@ impl<W: Write> Server<W> {
             disk_pending: BTreeSet::new(),
             disk_published: BTreeSet::new(),
             program_config_published: None,
+            program_config_snapshot: None,
             workspace_folders_changed: false,
             debounce: options.debounce,
             timing: schedule::Schedule::default(),
@@ -260,6 +262,7 @@ impl<W: Write> Server<W> {
             return Ok(false);
         }
         if let Some(uri) = params["textDocument"]["uri"].as_str() {
+            self.refresh_closed_program_config()?;
             if let Some(group) = self.analyses.get(uri).and_then(|a| a.group.as_ref()) {
                 let buffers = self.buffers();
                 if !group.current(&|p| buffers.get(p)) && !self.pending.contains(uri) {
@@ -1381,6 +1384,29 @@ impl<W: Write> Server<W> {
         Ok(())
     }
 
+    // Some clients do not notify us about a closed configuration. A fresh
+    // document request must notice its creation, repair, reorder or removal,
+    // even if the previous analysis was independent (and had no Group).
+    fn refresh_closed_program_config(&mut self) -> io::Result<()> {
+        let Some(path) = crate::program::config_path(&self.registry) else {
+            return Ok(());
+        };
+        let uri = uri::from_path(&path);
+        if self.documents.contains_key(&uri) {
+            return Ok(());
+        }
+        let text = std::fs::read_to_string(&path).ok();
+        if self
+            .program_config_snapshot
+            .as_ref()
+            .is_some_and(|(previous, contents)| previous == &path && contents == &text)
+        {
+            return Ok(());
+        }
+        self.changed_program(&uri)?;
+        self.publish_program_config()
+    }
+
     fn publish_program_config(&mut self) -> io::Result<()> {
         let config = crate::program::config_path(&self.registry);
         let next = config.as_ref().map(|path| uri::from_path(path));
@@ -1390,12 +1416,15 @@ impl<W: Write> Server<W> {
             }
         }
         let (Some(path), Some(uri)) = (config, next) else {
+            self.program_config_snapshot = None;
             return Ok(());
         };
         if self.documents.contains_key(&uri) {
             return Ok(());
         }
-        if let Ok(text) = std::fs::read_to_string(&path) {
+        let text = std::fs::read_to_string(&path).ok();
+        self.program_config_snapshot = Some((path.clone(), text.clone()));
+        if let Some(text) = text {
             let buffers = self.buffers();
             if let Some(analysis) =
                 crate::program::analyze(&self.registry, &path, &text, &|p| buffers.get(p))
