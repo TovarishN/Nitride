@@ -232,9 +232,15 @@ impl CompiledPartition {
     /// private and uses its checked unified wrapper. Outside-domain inputs
     /// are rejected rather than sent to an arbitrary leaf.
     pub fn emit_csharp(&self) -> String {
+        let mut code =
+            String::from("// Nitride adaptive certified domain partition.\nusing System;\n");
+        code.push_str(&self.emit_partition_class("public static class NitridePartitionedPlan"));
+        code
+    }
+    pub(super) fn emit_partition_class(&self, declaration: &str) -> String {
         use std::fmt::Write as _;
-        let mut code = String::from(
-            "// Nitride adaptive certified domain partition.\nusing System;\npublic static class NitridePartitionedPlan {\n    public static (int Region, int Variant) Evaluate(ReadOnlySpan<double> input, Span<double> output) {\n",
+        let mut code = format!(
+            "{declaration} {{\n    public static (int Region, int Variant) Evaluate(ReadOnlySpan<double> input, Span<double> output) {{\n"
         );
         writeln!(code,"        if (input.Length != {} || output.Length != {}) throw new ArgumentException(\"span length mismatch\");",self.inputs.len(),self.output_count).unwrap();
         for (index, slot) in self.inputs.iter().enumerate() {
