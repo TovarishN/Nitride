@@ -137,3 +137,31 @@ again failed the Mach handshake before spawning, with no LSP messages. No actual
 editor-host pass is claimed; the isolated environment cannot start either app.
 The existing manual acceptance recipe remains applicable on a working GUI
 session. No installed extension or user settings were changed.
+
+## Gravity runtime follow-up
+
+The grouped rename implementation now reparses and checks the proposed edit,
+compares declaration identities/types and reference targets, and refuses partial
+or captured edits. Grouped hints are evaluated on request for complete
+programs with pure builtin handlers and constant builtin values only. Runtime
+input, time-dependent or external binding values are not guessed. Nine
+`programs` protocol tests passed, including UTF-16/CRLF locations, rename
+collision and damaged-member refusal, fresh hints after edits and absent
+runtime input hints.
+
+The VS Code harness now checks a returned whole-program rename edit and a
+grouped hint before continuing its existing undo/close/reorder sequence.
+On the fresh native binary (SHA-256
+`144d7d8eb61594b299bb95f3c8617457a1d428281b871cda62eb4b766fd51475`),
+the disposable VS Code host exited with signal 6 before an extension result.
+The Zed CLI again reported the Mach handshake error before didOpen.
+See [VS Code attempt](gravity-vscode-2026-12-31.json) and
+[Zed attempt](gravity-zed-2026-12-31.json). Existing extensions and preferences
+were left intact. GUI acceptance remains unavailable.
+
+For a manual check, in the disposable two-file workspace request a rename
+from the use of `x` to `total`, inspect both file edits, apply and undo, then
+verify that `x * 7` shows `= 42` and an unsaved change of the declaration
+to 2 changes the hint to `= 14`. A malformed member must suppress rename and
+hints. Open the Gravity controller's two source files as an ordered program
+and verify the typed references without invented torque value hints.

@@ -1,0 +1,12 @@
+{
+  "manual_acceptance": false,
+  "handshake_complete": false,
+  "server_sha256": "144d7d8eb61594b299bb95f3c8617457a1d428281b871cda62eb4b766fd51475",
+  "extension_sha256": "6d72b61d8d20cff1aba005c8b8e685032deb1c0091ae0403d175663097c40dc3",
+  "grammar_sha256": "4126d27ef24000aa8d7904f54df044562e0da99da927ce1e23d44fd1711a5af5",
+  "zed_version": "Zed 1.33.0 \u2013 /Applications/Zed.app",
+  "main_did_open": false,
+  "main_diagnostics": [],
+  "exit": 1,
+  "log": "error: Handshake before Zed spawn: Unknown Mach error: 44c\n"
+}

@@ -37,6 +37,15 @@ exports.run = async function () {
     assert.deepEqual(vscode.languages.getDiagnostics(second.uri), []);
     const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', second.uri, pos);
     assert(hovers.some(hover => hover.contents.some(value => String(value.value ?? value).includes('Scalar'))));
+    await until(async () => (await vscode.commands.executeCommand('vscode.executeInlayHintProvider', second.uri, new vscode.Range(0, 0, 0, 6)))?.some(hint => hint.label === '= 42'), 'grouped value hint');
+    const rename = await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', second.uri, pos, 'total');
+    assert(rename, 'whole-program rename edit');
+    const fileEdits = new Map(rename.entries().map(([uri, edits]) => [uri.fsPath, edits]));
+    for (const [file, start] of [[first.uri.fsPath, 4], [second.uri.fsPath, 0]]) {
+      const edits = fileEdits.get(file);
+      assert(edits?.some(edit => edit.newText === 'total' && edit.range.start.character === start));
+    }
+    report.checks.push('grouped hint', 'whole-program rename edit');
     await replace(second, 'x');
     await until(async () => (await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', second.uri, new vscode.Position(0, 1)))?.items.some(item => (item.label.label ?? item.label) === 'x'), 'completion');
     await replace(second, 'x * 7;');

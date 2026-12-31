@@ -19,6 +19,19 @@ pub enum Intrinsic {
     Max,
 }
 impl Intrinsic {
+    fn handler(self) -> &'static str {
+        match self {
+            Self::Identity => "identity",
+            Self::Neg => "neg",
+            Self::Add => "add",
+            Self::Sub => "sub",
+            Self::Mul => "mul",
+            Self::Div => "div",
+            Self::Min => "min",
+            Self::Max => "max",
+        }
+    }
+
     fn arity(self) -> usize {
         match self {
             Self::Identity | Self::Neg => 1,
@@ -153,7 +166,7 @@ impl Plan {
             }
         }
         for (i, op) in operations.iter().enumerate() {
-            if op.handler.contains('@')
+            if op.handler != op.intrinsic.handler()
                 || op.signature.inputs.len() != op.intrinsic.arity()
                 || operations[..i]
                     .iter()

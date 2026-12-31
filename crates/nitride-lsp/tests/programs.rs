@@ -295,3 +295,46 @@ fn grouped_value_hints_follow_revision_and_stay_file_local() {
     assert_eq!(response(&messages, 11)["result"][0]["label"], "= 14");
     assert_eq!(response(&messages, 12)["result"], json!([]));
 }
+
+#[test]
+fn grouped_runtime_input_hints_are_never_fabricated() {
+    let dir = scratch("runtime-input-hints");
+    let controller = repo().join("examples/gravity-controller/language");
+    manifest(
+        &dir,
+        "nitride.nproj",
+        "GravityController",
+        ".control",
+        &[controller.join("Gravity.ngr")],
+        "GravityController.Program",
+        Some(&controller.join("Gravity.ncatalog")),
+    );
+    let first = dir.join("config.control");
+    let second = dir.join("control.control");
+    let config = "let negativeLimit : Torque = negate(limit);";
+    let main = "lower(negativeLimit, upper(limit, spring(stiffness, error(target, position))));";
+    std::fs::write(&first, config).unwrap();
+    std::fs::write(&second, main).unwrap();
+    std::fs::write(
+        dir.join("nitride.program.json"),
+        r#"{"files":["config.control","control.control"]}"#,
+    )
+    .unwrap();
+    let messages = Session::run(
+        &dir,
+        vec![
+            open(&first, config),
+            open(&second, main),
+            request(
+                10,
+                "textDocument/inlayHint",
+                json!({
+                    "textDocument":{"uri":uri(&second)},
+                    "range":{"start":{"line":0,"character":0},"end":{"line":0,"character":100}}
+                }),
+            ),
+        ],
+    );
+    assert_eq!(diagnostics(&messages, &second), json!([]));
+    assert_eq!(response(&messages, 10)["result"], json!([]));
+}

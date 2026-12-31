@@ -11,13 +11,15 @@ their linked reports.
 
 - Explicit `host input` catalog values require an embedding provider. Pure numeric min/max handlers have defined tie behavior.
 - Experimental typed numeric plans support finite inputs, dependency-aware caching, constant folding, common-subexpression reuse, trace origins and checked C# emission. [Gravity controller](examples/gravity-controller/README.md).
+- Grouped rename verifies all proposed edits against a fresh program check. Grouped value hints compute on demand for closed pure builtin expressions; missing runtime inputs never produce guessed hints.
+- A joined incremental snapshot experiment matched fresh results but missed the latency target; the default flat check remains. [Evidence](docs/benchmarks/reports/benchmark-2026-12-31-joined-snapshots.md).
 
 ### December 31 improvements (merged in PR #105, not released)
 
 - Ordered typed programs use optional `nitride.program.json` in editor
   workspaces, with shared CLI source mapping, dependency-aware diagnostics,
   cross-file definition/references, hover and completion. Grouped rename and
-  runtime hints remain withheld. [Editor verification](docs/testing/multi-file-editor.md).
+  runtime hints were initially withheld. [Editor verification](docs/testing/multi-file-editor.md).
 - Typed program members share a checked joined revision, with indexed symbol
   lookup and fresh local syntax. The matched eight-member workloads improve
   edit p95 by 69.5–89.2%; memory aggregation limits and outliers are recorded

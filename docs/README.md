@@ -14,6 +14,7 @@ suggestions, completed local commits and remaining priorities.
 - [Joint-limit HIR emission example](../examples/joint-limits/README.md)
 - [Gravity runtime compiler plan](superpowers/plans/2026-12-31-gravity-runtime.md)
 - [Gravity runtime controller](../examples/gravity-controller/README.md)
+- [Joined semantic snapshot experiment](benchmarks/reports/benchmark-2026-12-31-joined-snapshots.md)
 
 ## Directory map
 

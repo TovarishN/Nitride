@@ -83,6 +83,7 @@ pub(crate) struct ProgramData {
     config: PathBuf,
     config_text: String,
     hints: std::sync::OnceLock<Vec<crate::values::ValueHint>>,
+    valid_members: bool,
 }
 
 pub(crate) fn analyze(
@@ -212,6 +213,7 @@ pub(crate) fn analyze(
     let parse_start = std::time::Instant::now();
     let mut parts = Vec::new();
     let mut originals = Vec::new();
+    let mut valid_members = true;
     for (i, file) in files.iter().enumerate() {
         let Some(other) = registry
             .workspace_language(file)
@@ -255,6 +257,7 @@ pub(crate) fn analyze(
             },
         );
         if let Err(error) = valid {
+            valid_members = false;
             if i == member && result.problems.is_empty() {
                 result.problems.push(Problem {
                     span: error.span,
@@ -309,6 +312,7 @@ pub(crate) fn analyze(
         config,
         config_text,
         hints: std::sync::OnceLock::new(),
+        valid_members,
     });
     if cancellation_requested() {
         return None;
@@ -351,12 +355,7 @@ impl ProgramData {
     // A masked invalid member was excluded from the joined analysis. Never
     // use that partial program for edits or evaluation.
     fn complete(&self) -> bool {
-        self.joined.problems.iter().all(|p| p.severity != 1)
-            && self.originals.iter().enumerate().all(|(i, original)| {
-                self.source.range(i).is_some_and(|[start, end]| {
-                    self.source.text().get(start as usize..end as usize) == Some(original)
-                })
-            })
+        self.valid_members && self.joined.problems.iter().all(|p| p.severity != 1)
     }
 
     /// Compute only closed pure builtin expressions, on demand, once per
@@ -392,7 +391,8 @@ impl ProgramData {
             _ => true,
         });
         if !admitted {
-            return None;
+            let _ = self.hints.set(vec![]);
+            return self.hints.get().map(Vec::as_slice);
         }
         let (hints, _) = crate::values::compute(&program, &self.loaded, self.source.text(), None);
         if cancellation_requested() {
@@ -665,12 +665,17 @@ impl Group {
                         .unwrap_or(Value::Null),
                     );
                 }
-                let span = index
+                let Some(span) = index
                     .occurrences(target)
                     .into_iter()
                     .map(|(span, _)| span)
-                    .find(|s| s[0] <= global && global <= s[1])?;
-                let (file, local) = self.source.locate(span)?;
+                    .find(|s| s[0] <= global && global <= s[1])
+                else {
+                    return Some(Value::Null);
+                };
+                let Some((file, local)) = self.source.locate(span) else {
+                    return Some(Value::Null);
+                };
                 if file != self.member {
                     return Some(Value::Null);
                 }

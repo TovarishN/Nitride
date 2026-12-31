@@ -390,6 +390,13 @@ mod tests {
             .unwrap()
             .handler = "other";
         assert!(Plan::compile(&program, INPUTS, &wrong, TYPES).is_err());
+        let mut wrong_intrinsic = specs();
+        wrong_intrinsic
+            .iter_mut()
+            .find(|op| op.signature.id.ends_with(".AngleError"))
+            .unwrap()
+            .intrinsic = Intrinsic::Add;
+        assert!(Plan::compile(&program, INPUTS, &wrong_intrinsic, TYPES).is_err());
         assert!(Plan::compile(&program, INPUTS, &[], TYPES).is_err());
         let mut wrong_inputs = INPUTS.to_vec();
         wrong_inputs[0].handler = "other";
