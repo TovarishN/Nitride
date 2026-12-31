@@ -29,3 +29,8 @@ has GravityController.AddAngle angle-transform
 has GravityController.DivideAngle angle-transform
 has GravityController.Upper saturation
 has GravityController.Lower saturation
+# Exact, finite-f64 proof templates; rules are opt-in.
+rewrite cancel-torque-negation GravityController.NegTorque double-negation
+rewrite redundant-upper GravityController.Upper min-self
+rewrite redundant-lower GravityController.Lower max-self
+rewrite unit-angle-divisor GravityController.DivideAngle divide-one

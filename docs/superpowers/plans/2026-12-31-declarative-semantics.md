@@ -25,3 +25,9 @@ not mathematical proof. Preserve existing APIs and default optimizer behavior.
   direct query in original graph order, catalog revalidation, and derivative
   eligibility enforced on active dependency paths. Disabled operations still
   evaluate primally; independent/inactive partials proceed. Ten tests passed.
+- M3 passed: named rewrite declarations bind exact operations to closed
+  proof templates; original graph and all execution slots remain intact.
+  Four rules reduce four computations to aliases in the test fixture,
+  preserving bitwise results, trace flags, source provenance and failure
+  order on signed-zero, extreme finite, and failing inputs. Eleven tests
+  passed. Arbitrary equations and nominal-type-changing aliases are rejected.

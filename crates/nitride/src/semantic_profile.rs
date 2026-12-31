@@ -13,6 +13,59 @@ pub enum Differentiation {
     Disabled,
 }
 
+/// Closed family of bit-preserving finite-f64 rewrite proofs. Authors select
+/// templates and bind them to exact catalog operations; arbitrary equations
+/// cannot be asserted as safe rewrites.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RewriteTemplate {
+    Identity,
+    DoubleNegation,
+    MinSelf,
+    MaxSelf,
+    DivideOne,
+    MultiplyOne,
+    SubtractPositiveZero,
+}
+
+#[derive(Clone, Debug)]
+pub struct RewriteRule<'g> {
+    pub name: String,
+    pub operation: &'g str,
+    pub template: RewriteTemplate,
+    pub span: [u32; 2],
+}
+
+impl RewriteTemplate {
+    fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "identity" => Self::Identity,
+            "double-negation" => Self::DoubleNegation,
+            "min-self" => Self::MinSelf,
+            "max-self" => Self::MaxSelf,
+            "divide-one" => Self::DivideOne,
+            "multiply-one" => Self::MultiplyOne,
+            "subtract-positive-zero" => Self::SubtractPositiveZero,
+            _ => return None,
+        })
+    }
+
+    fn accepts(self, op: &OperationSpec<'_>) -> bool {
+        let expected = match self {
+            Self::Identity => Intrinsic::Identity,
+            Self::DoubleNegation => Intrinsic::Neg,
+            Self::MinSelf => Intrinsic::Min,
+            Self::MaxSelf => Intrinsic::Max,
+            Self::DivideOne => Intrinsic::Div,
+            Self::MultiplyOne => Intrinsic::Mul,
+            Self::SubtractPositiveZero => Intrinsic::Sub,
+        };
+        op.intrinsic == expected
+            && op.signature.inputs.first() == Some(&op.signature.result)
+            && (!matches!(self, Self::MinSelf | Self::MaxSelf)
+                || op.signature.inputs.get(1) == Some(&op.signature.result))
+    }
+}
+
 #[derive(Debug)]
 pub struct SemanticProfile<'g> {
     types: Vec<&'g str>,
@@ -20,6 +73,7 @@ pub struct SemanticProfile<'g> {
     differentiation: Vec<Differentiation>,
     capabilities: Vec<String>,
     tags: Vec<Vec<String>>,
+    rules: Vec<RewriteRule<'g>>,
 }
 
 fn intrinsic(name: &str) -> Option<Intrinsic> {
@@ -53,6 +107,7 @@ impl<'g> SemanticProfile<'g> {
             differentiation: vec![],
             capabilities: vec![],
             tags: vec![],
+            rules: vec![],
         };
         let mut offset = 0;
         let mut header = false;
@@ -155,6 +210,33 @@ impl<'g> SemanticProfile<'g> {
                     }
                     result.tags[i].push((*name).to_owned());
                 }
+                ["rewrite", name, id, template] => {
+                    let op = result
+                        .operations
+                        .iter()
+                        .find(|op| op.signature.id == *id)
+                        .ok_or_else(|| fail("rewrite requires declared operation"))?;
+                    let template = RewriteTemplate::parse(template)
+                        .ok_or_else(|| fail("unknown guarded rewrite template"))?;
+                    if !valid_name(name)
+                        || result.rules.iter().any(|r| {
+                            r.name == *name || (r.operation == *id && r.template == template)
+                        })
+                    {
+                        return Err(fail("invalid or duplicate rewrite"));
+                    }
+                    if !template.accepts(op) {
+                        return Err(fail(
+                            "rewrite template incompatible with operation or nominal type",
+                        ));
+                    }
+                    result.rules.push(RewriteRule {
+                        name: (*name).to_owned(),
+                        operation: op.signature.id,
+                        template,
+                        span,
+                    });
+                }
                 _ => return Err(fail("unknown semantic profile declaration")),
             }
         }
@@ -185,6 +267,10 @@ impl<'g> SemanticProfile<'g> {
             )]);
         }
         Ok(())
+    }
+
+    pub fn rules(&self) -> &[RewriteRule<'g>] {
+        &self.rules
     }
 
     pub fn capabilities(&self) -> &[String] {

@@ -296,13 +296,13 @@ fn schedule_benchmark() {
 
 fn main() {
     let (program, source) = compile(SOURCES);
-    let plan = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+    let graph =
+        nitride::semantic_graph::Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
+    let plan = graph.plan();
     if let Some(path) = std::env::args_os().nth(1) {
         let path = std::path::PathBuf::from(path);
         std::fs::create_dir_all(&path).unwrap();
         std::fs::write(path.join("NitrideNumericPlan.cs"), plan.emit_csharp()).unwrap();
-        let graph =
-            nitride::semantic_graph::Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         std::fs::write(path.join("semantic-graph.dot"), graph.dot()).unwrap();
         let mut map = String::from("node\ttype\tdependencies\torigin\tstart\tend\n");
         use std::fmt::Write;
@@ -327,7 +327,7 @@ fn main() {
         }
         std::fs::write(path.join("provenance.tsv"), map).unwrap();
     }
-    benchmark(&plan, &program);
+    benchmark(plan, &program);
     if std::env::var_os("NITRIDE_SCHEDULE_BENCH").is_some() {
         schedule_benchmark();
     }
@@ -433,6 +433,89 @@ mod tests {
                 .slope,
             0.0
         );
+    }
+
+    #[test]
+    fn guarded_rewrites_preserve_bits_failure_order_and_provenance() {
+        use nitride::semantic_graph::{Graph, Term};
+        use nitride::semantic_profile::SemanticProfile;
+        let source = include_str!("../language/Gravity.nsem");
+        for bad in [
+            "rewrite unsafe GravityController.AddAngle add-zero",
+            "rewrite unsafe GravityController.Angle identity",
+            "rewrite unsafe GravityController.Spring multiply-one",
+            "rewrite unsafe GravityController.Upper max-self",
+            "rewrite redundant-upper GravityController.Lower max-self",
+        ] {
+            assert!(
+                SemanticProfile::parse(&format!("{source}\n{bad}"), &language::LANGUAGE).is_err(),
+                "{bad}"
+            );
+        }
+        let (program, _) = compile(&[
+            "negate(negate(limit)); upper(limit, limit); lower(limit, limit); divide(target, 1); divide(target, 2);",
+        ]);
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
+        let baseline = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let optimized = graph.plan();
+        assert_eq!(graph.rewrites().len(), 4);
+        assert_eq!(
+            baseline
+                .nodes()
+                .iter()
+                .filter(|n| n.is_computation())
+                .count()
+                - optimized
+                    .nodes()
+                    .iter()
+                    .filter(|n| n.is_computation())
+                    .count(),
+            4
+        );
+        for r in graph.rewrites() {
+            assert!(matches!(graph.nodes()[r.term].term, Term::Operation { .. }));
+            assert_eq!(r.program_span, graph.nodes()[r.term].span);
+            assert!(source[r.rule_span[0] as usize..r.rule_span[1] as usize].contains(&r.rule));
+            assert_eq!(graph.nodes()[r.term].ty, graph.nodes()[r.replacement].ty);
+        }
+        let mut old = baseline.runner();
+        let mut new = optimized.runner();
+        let mut reference = graph.evaluator();
+        for v in [
+            0.0,
+            -0.0,
+            f64::MAX,
+            -f64::MAX,
+            f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            -17.25,
+        ] {
+            let input = [v, 0.0, 0.0, 16.0, 2.0, v];
+            let a = old.evaluate(&input).unwrap();
+            let b = new.evaluate(&input).unwrap();
+            let c = reference.evaluate(&input).unwrap();
+            assert!(
+                a.iter()
+                    .zip(b)
+                    .zip(graph.outputs())
+                    .all(|((a, b), &id)| a.to_bits() == b.to_bits()
+                        && a.to_bits() == c[id].to_bits())
+            );
+            assert_eq!(old.trace().unwrap().1, new.trace().unwrap().1);
+        }
+        // A rewrite must not erase a failing original operand.
+        let (program, _) =
+            compile(&["divide(divide(target, 0), 1); negate(negate(spring(stiffness, target)));"]);
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
+        let baseline = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let input = [2.0, 0.0, 0.0, f64::MAX, 2.0, 8.0];
+        let expected = baseline.runner().evaluate(&input).unwrap_err();
+        assert_eq!(
+            graph.plan().runner().evaluate(&input).unwrap_err(),
+            expected
+        );
+        assert_eq!(graph.evaluator().evaluate(&input).unwrap_err(), expected);
+        assert_eq!(graph.rewrites().len(), 2);
     }
 
     #[test]

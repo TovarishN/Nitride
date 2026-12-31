@@ -339,6 +339,77 @@ impl Plan {
         })
     }
 
+    /// One postorder pass. Replaces only an actual computation with an alias
+    /// to an earlier, type/mask-identical term. All original slots, including
+    /// intermediate operations that might fail, remain in execution order.
+    pub(crate) fn apply_profile_rewrites(
+        &mut self,
+        original: &[crate::semantic_graph::Node],
+        rules: &[crate::semantic_profile::RewriteRule<'_>],
+    ) -> Vec<crate::semantic_graph::RewriteEvidence> {
+        use crate::semantic_graph::{RewriteEvidence, Term};
+        use crate::semantic_profile::RewriteTemplate::*;
+        let mut evidence = vec![];
+        let mut canonical: Vec<usize> = Vec::with_capacity(self.nodes.len());
+        for (i, node) in original.iter().enumerate() {
+            if let Term::Operation { id, operands, .. } = &node.term {
+                if self.nodes[i].is_computation() {
+                    for rule in rules.iter().filter(|r| r.operation == id) {
+                        let a = operands[0];
+                        let b = operands.get(1).copied().unwrap_or(a);
+                        let constant_bits =
+                            |term: usize| match self.nodes[canonical[term]].instruction {
+                                Instruction::Constant(v) => Some(v.to_bits()),
+                                _ => None,
+                            };
+                        let replacement = match rule.template {
+                            Identity => Some(a),
+                            DoubleNegation => match &original[a].term {
+                                Term::Operation {
+                                    id: inner,
+                                    operands,
+                                    ..
+                                } if inner == id => Some(operands[0]),
+                                _ => None,
+                            },
+                            MinSelf | MaxSelf if canonical[a] == canonical[b] => Some(a),
+                            DivideOne | MultiplyOne
+                                if constant_bits(b) == Some(1.0f64.to_bits()) =>
+                            {
+                                Some(a)
+                            }
+                            SubtractPositiveZero if constant_bits(b) == Some(0.0f64.to_bits()) => {
+                                Some(a)
+                            }
+                            _ => None,
+                        };
+                        if let Some(source) = replacement {
+                            if source < i
+                                && self.nodes[source].ty == self.nodes[i].ty
+                                && self.nodes[source].dependencies == self.nodes[i].dependencies
+                            {
+                                self.nodes[i].instruction = Instruction::Alias(source);
+                                evidence.push(RewriteEvidence {
+                                    rule: rule.name.clone(),
+                                    rule_span: rule.span,
+                                    term: i,
+                                    program_span: node.span,
+                                    replacement: source,
+                                });
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            canonical.push(match self.nodes[i].instruction {
+                Instruction::Alias(source) => canonical[source],
+                _ => i,
+            });
+        }
+        evidence
+    }
+
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
     }

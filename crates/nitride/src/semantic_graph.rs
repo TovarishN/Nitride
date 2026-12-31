@@ -77,6 +77,17 @@ pub struct Node {
     pub tags: Vec<String>,
 }
 
+/// Applied optimization provenance. Profile spans and program spans occupy
+/// separate source coordinate spaces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RewriteEvidence {
+    pub rule: String,
+    pub rule_span: [u32; 2],
+    pub term: TermId,
+    pub program_span: [u32; 2],
+    pub replacement: TermId,
+}
+
 /// One checked graph and its corresponding optimized numeric plan.
 #[derive(Debug)]
 pub struct Graph {
@@ -85,6 +96,7 @@ pub struct Graph {
     inputs: Vec<Input>,
     outputs: Vec<TermId>,
     plan: Plan,
+    rewrites: Vec<RewriteEvidence>,
 }
 
 impl Graph {
@@ -194,6 +206,7 @@ impl Graph {
             inputs,
             outputs,
             plan,
+            rewrites: vec![],
         })
     }
 
@@ -217,6 +230,9 @@ impl Graph {
                 node.tags = profile.tags(id).expect("checked operation").to_vec();
             }
         }
+        graph.rewrites = graph
+            .plan
+            .apply_profile_rewrites(&graph.nodes, profile.rules());
         Ok(graph)
     }
 
@@ -226,6 +242,10 @@ impl Graph {
             .iter()
             .enumerate()
             .filter_map(move |(i, n)| n.tags.iter().any(|t| t == tag).then_some(i))
+    }
+
+    pub fn rewrites(&self) -> &[RewriteEvidence] {
+        &self.rewrites
     }
 
     pub fn nodes(&self) -> &[Node] {
