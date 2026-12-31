@@ -200,6 +200,353 @@ impl<'s, 'a> Policy<'s, 'a> {
     }
 }
 
+/// Sample rows use the exact available-role order, not declaration order.
+#[derive(Clone, Copy, Debug)]
+pub struct PolicyRequest<'a> {
+    pub search: Request<'a>,
+    pub samples: &'a [&'a [f64]],
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolicyRequestError {
+    Search(RequestError),
+    StateLimit,
+    SampleCount,
+    SampleLength { sample: usize },
+    NonfiniteInput { sample: usize, slot: SlotId },
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rejection {
+    Resource {
+        rule: RuleId,
+        used: Resources,
+        steps: usize,
+    },
+    Nonfinite {
+        rule: RuleId,
+        sample: usize,
+    },
+    Constraint {
+        rule: Option<RuleId>,
+        constraint: usize,
+        span: [u32; 2],
+        sample: usize,
+    },
+}
+#[derive(Clone, Debug, Default)]
+pub struct Rejections {
+    pub resource: usize,
+    pub nonfinite: usize,
+    pub constraint: usize,
+    /// First encountered evidence in each category (bounded, deterministic).
+    pub first_resource: Option<Rejection>,
+    pub first_nonfinite: Option<Rejection>,
+    pub first_constraint: Option<Rejection>,
+}
+impl Rejections {
+    fn record(&mut self, r: Rejection) {
+        let (count, first) = match r {
+            Rejection::Resource { .. } => (&mut self.resource, &mut self.first_resource),
+            Rejection::Nonfinite { .. } => (&mut self.nonfinite, &mut self.first_nonfinite),
+            Rejection::Constraint { .. } => (&mut self.constraint, &mut self.first_constraint),
+        };
+        *count += 1;
+        if first.is_none() {
+            *first = Some(r);
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct PolicyPlan {
+    plan: SynthesizedPlan,
+    resources: Resources,
+    constraints: Vec<Constraint>,
+    sample_count: usize,
+}
+impl PolicyPlan {
+    pub fn plan(&self) -> &SynthesizedPlan {
+        &self.plan
+    }
+    pub fn resources(&self) -> Resources {
+        self.resources
+    }
+    pub fn constraints(&self) -> &[Constraint] {
+        &self.constraints
+    }
+    pub fn sample_count(&self) -> usize {
+        self.sample_count
+    }
+}
+#[derive(Clone, Debug)]
+pub struct PolicyResult {
+    pub status: SearchStatus,
+    pub plan: Option<PolicyPlan>,
+    pub blocked: Vec<BlockedRule>,
+    pub rejections: Rejections,
+    pub examined: usize,
+    pub states: usize,
+    pub exhaustion: Option<SearchLimit>,
+}
+
+// A set of exact selected rule IDs identifies a pure immutable DAG. Unlike a
+// role-mask key, it cannot collapse distinct producers with different values
+// or costs. Only topological permutations of the same DAG are deduplicated.
+type RuleSet = [u64; MAX_RULES / 64];
+struct Candidate {
+    mask: u64,
+    selected: RuleSet,
+    values: Vec<[f64; MAX_SLOTS]>,
+    cost: u64,
+    resources: Resources,
+    steps: usize,
+    parent: Option<(usize, RuleId)>,
+}
+impl Policy<'_, '_> {
+    /// Uniform-cost search over candidate DAGs. All costs are positive.
+    /// Constraints require their referenced roles even if not requested outputs.
+    /// A finite sample promises no correctness beyond those specific rows.
+    pub fn plan(&self, request: PolicyRequest<'_>) -> Result<PolicyResult, PolicyRequestError> {
+        let s = self.synthesis;
+        let r = request.search;
+        let (start, mut goals) = s.validate_request(r).map_err(PolicyRequestError::Search)?;
+        if r.max_states > MAX_POLICY_STATES {
+            return Err(PolicyRequestError::StateLimit);
+        }
+        if request.samples.len() > MAX_SAMPLES
+            || (!self.constraints.is_empty() && request.samples.is_empty())
+        {
+            return Err(PolicyRequestError::SampleCount);
+        }
+        let mut values = Vec::with_capacity(request.samples.len());
+        for (sample, row) in request.samples.iter().enumerate() {
+            if row.len() != r.available.len() {
+                return Err(PolicyRequestError::SampleLength { sample });
+            }
+            let mut v = [0.0; MAX_SLOTS];
+            for (&slot, &x) in r.available.iter().zip(*row) {
+                if !x.is_finite() {
+                    return Err(PolicyRequestError::NonfiniteInput { sample, slot });
+                }
+                v[slot.0] = x;
+            }
+            values.push(v);
+        }
+        for c in &self.constraints {
+            goals |= c.predicate.mask();
+        }
+        let initial = Candidate {
+            mask: start,
+            selected: [0; MAX_RULES / 64],
+            values,
+            cost: 0,
+            resources: Resources::default(),
+            steps: 0,
+            parent: None,
+        };
+        let mut candidates = vec![initial];
+        let mut seen = std::collections::HashSet::from([candidates[0].selected]);
+        let mut work = Work {
+            budget: r.budget,
+            examined: 0,
+        };
+        let mut rejections = Rejections::default();
+        let mut blocked = Vec::new();
+        let mut blocked_seen = vec![false; s.rules.len()];
+        let mut gates = HashMap::<EntityId, Gate>::new();
+        let mut queue = BinaryHeap::from([Reverse((0u64, 0usize))]);
+        let masks: Vec<_> = s
+            .rules
+            .iter()
+            .map(|rule| rule.inputs.iter().fold(0, |mask, &id| mask | bit(id)))
+            .collect();
+        let search = (|| {
+            if let Some(rejection) = self.check_new_constraints(&candidates[0], None, &mut work)? {
+                rejections.record(rejection);
+                return Ok(None);
+            }
+            if start & goals == goals {
+                return Ok(Some(0));
+            }
+            let origins = s
+                .algebra
+                .available_origins(r.context, &mut work)
+                .map_err(|()| SearchLimit::Work)?;
+            while let Some(Reverse((_, at))) = queue.pop() {
+                if candidates[at].mask & goals == goals {
+                    return Ok(Some(at));
+                }
+                for (i, rule) in s.rules.iter().enumerate() {
+                    work.spend().map_err(|()| SearchLimit::Work)?;
+                    let prior = &candidates[at];
+                    if prior.mask & masks[i] != masks[i] || prior.mask & bit(rule.output) != 0 {
+                        continue;
+                    }
+                    let mut selected = prior.selected;
+                    selected[i / 64] |= 1 << (i % 64);
+                    if seen.contains(&selected) {
+                        continue;
+                    }
+                    let estimates = self.resources[i];
+                    let used = Resources {
+                        work: prior.resources.work + estimates.work,
+                        scratch: prior.resources.scratch + estimates.scratch,
+                    };
+                    let steps = prior.steps + 1;
+                    if used.work > self.budget.resources.work
+                        || used.scratch > self.budget.resources.scratch
+                        || steps > self.budget.steps
+                    {
+                        rejections.record(Rejection::Resource {
+                            rule: RuleId(i),
+                            used,
+                            steps,
+                        });
+                        continue;
+                    }
+                    let gate = match gates.entry(rule.operation) {
+                        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(e) => e.insert(
+                            s.algebra
+                                .gate(rule.operation, &origins, &mut work)
+                                .map_err(|()| SearchLimit::Work)?,
+                        ),
+                    };
+                    if let Gate::Blocked {
+                        missing,
+                        dependency,
+                    } = gate
+                    {
+                        if !blocked_seen[i] {
+                            blocked_seen[i] = true;
+                            blocked.push(BlockedRule {
+                                rule: RuleId(i),
+                                missing: *missing,
+                                dependency: *dependency,
+                            });
+                        }
+                        continue;
+                    }
+                    let mut next = Candidate {
+                        mask: prior.mask | bit(rule.output),
+                        selected,
+                        values: prior.values.clone(),
+                        cost: prior.cost + u64::from(rule.cost),
+                        resources: used,
+                        steps,
+                        parent: Some((at, RuleId(i))),
+                    };
+                    let mut rejected = false;
+                    for (sample, row) in next.values.iter_mut().enumerate() {
+                        work.spend().map_err(|()| SearchLimit::Work)?;
+                        let value = rule
+                            .intrinsic
+                            .apply(row[rule.inputs[0].0], row[rule.inputs.last().unwrap().0]);
+                        if !value.is_finite() {
+                            rejections.record(Rejection::Nonfinite {
+                                rule: RuleId(i),
+                                sample,
+                            });
+                            rejected = true;
+                            break;
+                        }
+                        row[rule.output.0] = value;
+                    }
+                    if rejected {
+                        continue;
+                    }
+                    if let Some(rejection) =
+                        self.check_new_constraints(&next, Some((RuleId(i), prior.mask)), &mut work)?
+                    {
+                        rejections.record(rejection);
+                        continue;
+                    }
+                    if candidates.len() == r.max_states {
+                        return Err(SearchLimit::States);
+                    }
+                    seen.insert(selected);
+                    queue.push(Reverse((next.cost, candidates.len())));
+                    candidates.push(next);
+                }
+            }
+            Ok(None)
+        })();
+        let (status, plan, exhaustion) = match search {
+            Ok(Some(mut at)) => {
+                let cost = candidates[at].cost;
+                let resources = candidates[at].resources;
+                let mut steps = Vec::new();
+                while let Some((parent, rule_id)) = candidates[at].parent {
+                    let rule = s.rules[rule_id.0].clone();
+                    let Gate::Ready(requirements) = &gates[&rule.operation] else {
+                        unreachable!()
+                    };
+                    steps.push(Step {
+                        rule_id,
+                        rule,
+                        requirements: requirements.clone(),
+                    });
+                    at = parent;
+                }
+                steps.reverse();
+                let plan = SynthesizedPlan {
+                    slots: s.slots.clone(),
+                    inputs: r.available.to_vec(),
+                    outputs: r.goals.to_vec(),
+                    steps,
+                    cost,
+                };
+                (
+                    SearchStatus::Found,
+                    Some(PolicyPlan {
+                        plan,
+                        resources,
+                        constraints: self.constraints.clone(),
+                        sample_count: request.samples.len(),
+                    }),
+                    None,
+                )
+            }
+            Ok(None) => (SearchStatus::NoPlan, None, None),
+            Err(limit) => (SearchStatus::BudgetExceeded, None, Some(limit)),
+        };
+        Ok(PolicyResult {
+            status,
+            plan,
+            blocked,
+            rejections,
+            examined: work.examined,
+            states: candidates.len(),
+            exhaustion,
+        })
+    }
+
+    fn check_new_constraints(
+        &self,
+        candidate: &Candidate,
+        prior: Option<(RuleId, u64)>,
+        work: &mut Work,
+    ) -> Result<Option<Rejection>, SearchLimit> {
+        for (constraint, c) in self.constraints.iter().enumerate() {
+            work.spend().map_err(|()| SearchLimit::Work)?;
+            let mask = c.predicate.mask();
+            if candidate.mask & mask != mask || prior.is_some_and(|(_, p)| p & mask == mask) {
+                continue;
+            }
+            for (sample, values) in candidate.values.iter().enumerate() {
+                work.spend().map_err(|()| SearchLimit::Work)?;
+                if !c.predicate.holds(values) {
+                    return Ok(Some(Rejection::Constraint {
+                        rule: prior.map(|(r, _)| r),
+                        constraint,
+                        span: c.span,
+                        sample,
+                    }));
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{CATALOG, PROFILE, RELATIONS, SLOTS};
@@ -245,5 +592,109 @@ mod tests {
         ] {
             assert!(Policy::parse(&bad, &s).is_err());
         }
+    }
+    #[test]
+    fn search_retains_different_producers_and_budget_tradeoffs() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let rules = RULES.replace("difference cost 1", "difference cost 3");
+        let s = Synthesis::parse(&format!("{SLOTS}slot approx Angle\n{rules}rule cheap Error target approx -> difference cost 1\n"), &algebra, &[&profile]).unwrap();
+        let id = |n| s.slot_id(n).unwrap();
+        let input = [id("target"), id("position"), id("gain"), id("approx")];
+        let goals = [id("negative")];
+        let ctx = [algebra.id("Ready").unwrap()];
+        let rows: &[&[f64]] = &[&[3.0, 2.0, 2.0, 0.0], &[2.0, 1.0, 2.0, 0.0]];
+        let search = Request {
+            available: &input,
+            goals: &goals,
+            context: &ctx,
+            budget: 10000,
+            max_states: 100,
+        };
+        let req = PolicyRequest {
+            search,
+            samples: rows,
+        };
+        let policy_source = format!("{POLICY}resource cheap work 0 scratch 2\nrange spring 2 2");
+        let p = Policy::parse(&policy_source, &s).unwrap();
+        let result = p.plan(req).unwrap();
+        assert_eq!(result.status, SearchStatus::Found);
+        assert!(result.rejections.constraint > 0);
+        let plan = result.plan.unwrap();
+        assert_eq!(plan.plan().steps()[0].rule.name, "error");
+        assert_eq!(plan.plan().cost(), 6);
+        assert_eq!(
+            plan.resources(),
+            Resources {
+                work: 4,
+                scratch: 24
+            }
+        );
+        let tight = Policy::parse(&policy_source.replace("work 5", "work 3"), &s).unwrap();
+        let result = tight.plan(req).unwrap();
+        assert_eq!(result.status, SearchStatus::NoPlan);
+        assert!(result.rejections.resource > 0);
+        assert!(result.rejections.constraint > 0);
+        let relaxed = Policy::parse(
+            &policy_source
+                .replace("work 5", "work 3")
+                .replace("range spring 2 2", "range spring 0 6"),
+            &s,
+        )
+        .unwrap();
+        assert_eq!(
+            relaxed.plan(req).unwrap().plan.unwrap().plan().steps()[0]
+                .rule
+                .name,
+            "cheap"
+        );
+        for (search, limit) in [
+            (
+                Request {
+                    budget: 1,
+                    ..search
+                },
+                SearchLimit::Work,
+            ),
+            (
+                Request {
+                    max_states: 1,
+                    ..search
+                },
+                SearchLimit::States,
+            ),
+        ] {
+            let result = p.plan(PolicyRequest { search, ..req }).unwrap();
+            assert_eq!(result.status, SearchStatus::BudgetExceeded);
+            assert_eq!(result.exhaustion, Some(limit));
+            assert!(result.plan.is_none());
+        }
+        assert_eq!(
+            p.plan(PolicyRequest {
+                samples: &[],
+                ..req
+            })
+            .unwrap_err(),
+            PolicyRequestError::SampleCount
+        );
+        assert_eq!(
+            p.plan(PolicyRequest {
+                samples: &[&[0.0]],
+                ..req
+            })
+            .unwrap_err(),
+            PolicyRequestError::SampleLength { sample: 0 }
+        );
+        assert_eq!(
+            p.plan(PolicyRequest {
+                samples: &[&[f64::NAN, 2.0, 2.0, 0.0]],
+                ..req
+            })
+            .unwrap_err(),
+            PolicyRequestError::NonfiniteInput {
+                sample: 0,
+                slot: input[0]
+            }
+        );
     }
 }

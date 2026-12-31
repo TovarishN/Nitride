@@ -365,10 +365,7 @@ fn bit(id: SlotId) -> u64 {
 type Predecessor = Option<(u64, RuleId)>;
 
 impl Synthesis<'_> {
-    /// Dijkstra over role sets. A positive-cost rule adds exactly one role;
-    /// each intermediate is computed at most once and can feed many consumers.
-    /// Equal costs retain the first predecessor (mask/declaration order).
-    pub fn plan(&self, request: Request<'_>) -> Result<SearchResult, RequestError> {
+    fn validate_request(&self, request: Request<'_>) -> Result<(u64, u64), RequestError> {
         let mask = |slots: &[SlotId]| {
             let mut mask = 0;
             for &id in slots {
@@ -405,6 +402,14 @@ impl Synthesis<'_> {
                 return Err(RequestError::InvalidContext(id));
             }
         }
+        Ok((start, goals))
+    }
+
+    /// Dijkstra over role sets. A positive-cost rule adds exactly one role;
+    /// each intermediate is computed at most once and can feed many consumers.
+    /// Equal costs retain the first predecessor (mask/declaration order).
+    pub fn plan(&self, request: Request<'_>) -> Result<SearchResult, RequestError> {
+        let (start, goals) = self.validate_request(request)?;
         let mut work = Work {
             budget: request.budget,
             examined: 0,
