@@ -65,5 +65,36 @@ A separate `--ungrouped --files 1` run exercises an independent document with
 normal hint capability. The fresh-request barrier bypasses debounce waiting;
 results include group rechecks and publication, not painted editor frames.
 
-Formal gate: in progress. Do not equate the smoke matrix with 100 measured
-edits per scenario.
+## Matched 64/256 KiB gate results
+
+[Raw matched samples](benchmark-2026-12-31-typed-program-matched.json) contain
+five alternating process pairs and 20 measured edits per process for each
+of 16 scenarios. All 1,600 paired diagnostic and definition signatures matched.
+
+| KiB | Members | Scenario | p95 before → after (ms) | Latency change | Max RSS change | Median per-process peak change |
+|---:|---:|---|---:|---:|---:|---:|
+| 64 | 1 | literal | 16.5 → 16.2 | -2.2% | -32.2% | +0.0% |
+| 64 | 1 | rename | 23.0 → 21.0 | -8.8% | -16.7% | -0.1% |
+| 64 | 1 | type | 20.0 → 18.9 | -5.7% | +0.7% | +0.8% |
+| 64 | 1 | shadow | 20.9 → 19.0 | -8.8% | +13.0% | -3.3% |
+| 64 | 8 | literal | 80.8 → 22.7 | -71.9% | -66.1% | -49.1% |
+| 64 | 8 | rename | 84.2 → 25.7 | -69.5% | -31.1% | -47.5% |
+| 64 | 8 | type | 85.0 → 25.8 | -69.6% | -54.8% | -46.2% |
+| 64 | 8 | shadow | 84.5 → 25.8 | -69.5% | -55.9% | -45.4% |
+| 256 | 1 | literal | 106.3 → 87.4 | -17.8% | -6.1% | -0.2% |
+| 256 | 1 | rename | 155.5 → 142.3 | -8.5% | +1.4% | -14.5% |
+| 256 | 1 | type | 131.2 → 115.8 | -11.7% | -3.6% | -21.9% |
+| 256 | 1 | shadow | 130.4 → 117.2 | -10.1% | -13.5% | -19.9% |
+| 256 | 8 | literal | 414.8 → 80.3 | -80.6% | -61.4% | -74.4% |
+| 256 | 8 | rename | 485.1 → 99.8 | -79.4% | -60.5% | -73.5% |
+| 256 | 8 | type | 488.2 → 98.0 | -79.9% | -60.8% | -74.8% |
+| 256 | 8 | shadow | 491.0 → 98.7 | -79.9% | -61.0% | -74.5% |
+
+Eight-member p95 fell 69.5–80.6%, one-member p95 fell 2.2–17.8%, and every
+eight-member maximum RSS fell. One maximum-RSS control (64 KiB, one-member
+shadow) exceeded the +10% threshold by three percentage points. Four of its
+five candidate process peaks were 28.4–28.5 MiB; one was 36.1 MiB. The baseline
+median was 29.4 MiB. Repeat that control and report both maximum and median
+per-process peaks before ruling on the gate. The 1 MiB full matrix and
+independent-document control are pending. Do not equate the smoke matrix with
+100 measured edits per scenario.
