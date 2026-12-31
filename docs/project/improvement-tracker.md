@@ -6,6 +6,20 @@ implementation and documentation commits are local branch work, not a released
 checkpoint or hosted cross-platform acceptance. The published version remains
 0.4.0; [current status](status.md) separates merged development from local work.
 
+## December 31 follow-up
+
+The original eight suggestions below remain a historical record. Main at
+`dc0ea95` already contains incremental semantic decision reuse, Zed extension
+support, composition and a CLI workbench. The [December improvement plan](../superpowers/plans/2026-12-31-nitride-improvements.md)
+tracks the next local branch `codex/nitride-improvements`:
+
+| Work | Current evidence |
+|---|---|
+| Ordered typed editor programs | Shared source map and fresh cross-file diagnostics/navigation; installed editor acceptance remains separate. [Verification](../testing/multi-file-editor.md). |
+| Typed edit performance | Matched release-binary benchmark and full-analysis oracle, retention gate in progress. |
+| Recovery | New interactive edit/repair/undo oracle tests; task interning deferred, as prior dense gains were small and mixed. |
+| HIR emission | [Joint-limit example](../../examples/joint-limits/README.md) with independent execution, nominal types and checked source origins. |
+
 ## Original suggestions
 
 | Suggestion | Disposition and evidence | Remaining scope |

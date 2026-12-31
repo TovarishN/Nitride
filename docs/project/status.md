@@ -13,6 +13,31 @@ adds packaged VS Code extension-host acceptance and checked syntax/typed phase
 measurements, merged in [PR #47](https://github.com/TovarishN/Nitride/pull/47)
 with all hosted checks passing. Visual acceptance and painted-frame latency remain unverified.
 
+## December 31 development checkpoint
+
+The locally recorded main revision `dc0ea95` contains workspace version 0.5.0
+and its [release preparation notes](../releases/0.5.0.md). The published 0.5.0
+artifact was not independently verified in this environment. The 0.4.0 claims
+above are historical. The following are already present in the recorded main:
+
+- C# ownership moved to CSNitride; the Engine fixture supplies engine tests.
+- Manifest composition, explicit workspace selection and inline rewrite provenance
+  (`63bd0ad`, `cbb4e88`).
+- Background projection and incremental binding/overload decision reuse
+  (`9c6b214`, `74ce09c`).
+- Ordered CLI execution/debugging, workbench support and FIFO recovery
+  (`f258441`, `706c7cc`); macOS native hosted CI was removed in `c4489ef`.
+
+The local `codex/nitride-improvements` branch starts from this checkpoint.
+It adds the shared program source map (`e42ecd1`), optional ordered editor
+program configuration (`4e568a4`) and a [joint-limit HIR emission experiment](../../examples/joint-limits/README.md)
+(`c8dd18c`). See the [December plan](../superpowers/plans/2026-12-31-nitride-improvements.md)
+and [editor acceptance record](../testing/multi-file-editor.md) for precise
+verification and open items. This branch is not merged or released.
+
+The remaining sections describe historical milestones; their publication and
+local-branch statements apply to their original dated checkpoints.
+
 ## Language-author workflow
 
 [PR #53](https://github.com/TovarishN/Nitride/pull/53) merged the versioned lexical

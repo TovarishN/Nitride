@@ -7,6 +7,18 @@ their linked reports.
 
 ## Unreleased
 
+### December 31 local improvement branch (not merged or released)
+
+- Ordered typed programs use optional `nitride.program.json` in editor
+  workspaces, with shared CLI source mapping, dependency-aware diagnostics,
+  cross-file definition/references, hover and completion. Grouped rename and
+  runtime hints remain withheld. [Editor verification](docs/testing/multi-file-editor.md).
+- A small [joint-limit language](examples/joint-limits/README.md) demonstrates
+  checked HIR emission to an independent evaluator; its format is example-local.
+- Main baseline is `dc0ea95` (workspace version 0.5.0). See the
+  [December plan](docs/superpowers/plans/2026-12-31-nitride-improvements.md) for
+  performance work and open acceptance gates.
+
 ### Merged after 0.4.0
 
 - Versioned lexical libraries, standalone language starters and bounded authoring

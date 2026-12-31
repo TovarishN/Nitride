@@ -8,6 +8,21 @@
 
 **Scope** — Proposed December 31, 2026. The [authoring guide](../../guides/authoring.md), [architecture](../../project/architecture.md) and [LSP scheduling contract](../../editor/lsp-scheduling.md) define existing behavior. The proposed interfaces and performance thresholds below are design choices for review.
 
+## Execution ledger — December 31
+
+Implementation is in an isolated local clone on `codex/nitride-improvements`,
+from `dc0ea95`; the primary checkout and the remote were not modified by the
+implementation. Open Brain was unavailable, so current checkout evidence was used.
+
+| Work | Evidence | State |
+|---|---|---|
+| P0 shared source map | `e42ecd1`, `15fd5f0`; three CLI tests and two map tests | Complete |
+| P0 grouped semantics | `4e568a4`; fresh protocol and scheduling tests | Complete at protocol layer |
+| P0 installed editors | [Acceptance record](../../testing/multi-file-editor.md); VS Code host exited before test, Zed extension tests pass | Installed-client check open |
+| P1 recovery | `1651e12`; repair/undo oracle; compared retained FIFO/task interning evidence | Functional oracle complete; no search changes justified |
+| P1 shared typed analysis | `ea6edbe`; full workspace 991 passed, 3 ignored; matched performance gate in progress | Candidate |
+| P2 typed HIR emission | `c8dd18c`; joint-limit evaluator, native suite and invalid input checks | Complete |
+
 ## What to build first
 
 | Priority | Deliverable | Decision to move on |
@@ -55,10 +70,10 @@ cargo run --locked -p nitride-cli --no-default-features --bin nitride -- \
 
 ### Change 1 — Share file boundaries and locations
 
-- [ ] Run the existing CLI workbench tests on the implementation baseline. Extend them with empty files, CRLF, a multibyte comment, an unterminated block comment, duplicate canonical paths and a breakpoint in file two.
-- [ ] Add failing unit tests in a new `crates/nitride-codegen/src/program_source.rs`, exported from `src/lib.rs` in that crate. Check that joining `["ab", "c"]` produces `"ab\nc"`, that `[3,4]` maps to file 1 at `[0,1]`, and that a zero-width span at byte 2 belongs to file 0.
-- [ ] Extract the in-memory portion of `run_project_files` from `crates/nitride-cli/src/project.rs`. Proposed API is `ProgramSource::join(parts: &[&str]) -> Result<ProgramSource, String>`, `text(&self) -> &str` and `locate(&self, span: [u32; 2]) -> Option<(usize, [u32; 2])>`. Check size before narrowing offsets. Reject cross-file expression spans. Keep disk reads, canonicalization and JSON formatting in callers.
-- [ ] Preserve independent strict parsing of each input and the joined parse. Verify unchanged values, errors, traces and debugger stops. Land this refactor separately.
+- [x] Run the existing CLI workbench tests on the implementation baseline. Extend them with empty files, CRLF, a multibyte comment, an unterminated block comment, duplicate canonical paths and a breakpoint in file two.
+- [x] Add failing unit tests in a new `crates/nitride-codegen/src/program_source.rs`, exported from `src/lib.rs` in that crate. Check that joining `["ab", "c"]` produces `"ab\nc"`, that `[3,4]` maps to file 1 at `[0,1]`, and that a zero-width span at byte 2 belongs to file 0.
+- [x] Extract the in-memory portion of `run_project_files` from `crates/nitride-cli/src/project.rs`. Proposed API is `ProgramSource::join(parts: &[&str]) -> Result<ProgramSource, String>`, `text(&self) -> &str` and `locate(&self, span: [u32; 2]) -> Option<(usize, [u32; 2])>`. Check size before narrowing offsets. Reject cross-file expression spans. Keep disk reads, canonicalization and JSON formatting in callers.
+- [x] Preserve independent strict parsing of each input and the joined parse. Verify unchanged values, errors, traces and debugger stops. Land this refactor separately.
 
 ```sh
 cargo test --locked -p nitride-codegen --lib program_source
@@ -67,18 +82,18 @@ cargo test --locked -p nitride-cli --no-default-features --test workbench
 
 ### Change 2 — Check an explicit group of documents
 
-- [ ] Add `crates/nitride-lsp/tests/programs.rs` using the existing session helpers. First reproduce the incorrect unresolved reference for the valid pair. Include an unlisted file defining another `x`. It must have no influence.
-- [ ] For the first version, let the server read an optional `nitride.program.json` beside the selected workspace manifest. Use `{"files":["declarations.portable","main.portable"]}`. Resolve relative paths in order within the workspace. Reject missing, duplicate, escaping or mixed-language members with a configuration diagnostic. An absent configuration preserves existing behavior. Limit the trial to one ordered group per workspace.
-- [ ] Add `crates/nitride-lsp/src/program.rs` and register it in `lib.rs`. Capture open buffers before disk content, plus each member's version or disk revision and the language generation. Check the joined source with the existing compiler. Project diagnostics through the shared map and each file's `LineIndex`. Keep file-local syntax recovery for damaged members. Prevent an unfinished construct from consuming the next file.
-- [ ] Integrate with `background.rs`, `server/jobs.rs` and `server/schedule.rs`. Invalidate on edit, close, watched disk change, configuration reorder and grammar reload. Publish only when every captured revision is current. Clear obsolete diagnostics. Suppress group value hints in this first change so semantic requests never execute a host.
-- [ ] Route member and configuration events in `server.rs` independently of grammar reloads. The generated VS Code client in `crates/nitride-extension/templates/vscode/src/extension.ts` currently watches only language inputs. Extend its watch list and test it in `crates/nitride-extension/tests/generate.rs`. For clients without file notifications, revalidate closed inputs before serving a fresh request.
-- [ ] In `server/async_tests.rs`, pause an old job, edit a dependency, then release the job. Assert zero stale publications, one fresh answer and continued progress for an unrelated document. Include a closed member changed on disk.
+- [x] Add `crates/nitride-lsp/tests/programs.rs` using the existing session helpers. First reproduce the incorrect unresolved reference for the valid pair. Include an unlisted file defining another `x`. It must have no influence.
+- [x] For the first version, let the server read an optional `nitride.program.json` beside the selected workspace manifest. Use `{"files":["declarations.portable","main.portable"]}`. Resolve relative paths in order within the workspace. Reject missing, duplicate, escaping or mixed-language members with a configuration diagnostic. An absent configuration preserves existing behavior. Limit the trial to one ordered group per workspace.
+- [x] Add `crates/nitride-lsp/src/program.rs` and register it in `lib.rs`. Capture open buffers before disk content, plus each member's version or disk revision and the language generation. Check the joined source with the existing compiler. Project diagnostics through the shared map and each file's `LineIndex`. Keep file-local syntax recovery for damaged members. Prevent an unfinished construct from consuming the next file.
+- [x] Integrate with `background.rs`, `server/jobs.rs` and `server/schedule.rs`. Invalidate on edit, close, watched disk change, configuration reorder and grammar reload. Publish only when every captured revision is current. Clear obsolete diagnostics. Suppress group value hints in this first change so semantic requests never execute a host.
+- [x] Route member and configuration events in `server.rs` independently of grammar reloads. The generated VS Code client in `crates/nitride-extension/templates/vscode/src/extension.ts` currently watches only language inputs. Extend its watch list and test it in `crates/nitride-extension/tests/generate.rs`. For clients without file notifications, revalidate closed inputs before serving a fresh request.
+- [x] In `server/async_tests.rs`, pause an old job, edit a dependency, then release the job. Assert zero stale publications, one fresh answer and continued progress for an unrelated document. Include a closed member changed on disk.
 
 ### Change 3 — Route semantic requests across files
 
-- [ ] Add failing wire tests in `tests/programs.rs` for definition, hover and completion before and after the unsaved rename. Assert the exact target URI and range, the resolved scalar type and the replacement range for a partially typed name after a non-BMP character in a comment.
-- [ ] Keep one program-wide symbol index with source locations in `crates/nitride-lsp/src/index.rs`. A `Use.target` indexes its owning definitions vector. Preserve that relationship when routing requests in `navigation.rs` and `completion.rs`. Map the cursor into program coordinates and responses back to member coordinates. Respect declaration order, shadowing and ambiguity.
-- [ ] Verify incomplete input still offers visible symbols. Withhold a cross-file rename if all affected references cannot be updated together. Keep existing single-file actions working.
+- [x] Add failing wire tests in `tests/programs.rs` for definition, hover and completion before and after the unsaved rename. Assert the exact target URI and range, the resolved scalar type and the replacement range for a partially typed name after a non-BMP character in a comment.
+- [x] Keep one program-wide symbol index with source locations in `crates/nitride-lsp/src/index.rs`. A `Use.target` indexes its owning definitions vector. Preserve that relationship when routing requests in `navigation.rs` and `completion.rs`. Map the cursor into program coordinates and responses back to member coordinates. Respect declaration order, shadowing and ambiguity.
+- [x] Verify incomplete input still offers visible symbols. Withhold a cross-file rename if all affected references cannot be updated together. Keep existing single-file actions working.
 - [ ] Run the focused suites below. Repeat the two-file scenario in installed VS Code and Zed with the freshly built server. Check open, unsaved edit, undo, close and reorder. Record the binary revision, client versions and results in `docs/testing/multi-file-editor.md`. Document configuration and limitations in the authoring guide.
 
 ```sh
@@ -94,7 +109,7 @@ cargo test --locked --workspace
 
 - [ ] Extend `scripts/benchmark_editor.py` and its tests with a companion multi-file workload using the LSP harness in `scripts/benchmark_editor_projection.py`. Use one and eight files at equal total sizes of 64 KiB, 256 KiB and 1 MiB. Compare a local literal edit, shared declaration rename, type change, shadowing insertion and undo.
 - [ ] Record parse, materialization, semantic checking, index construction and hint evaluation separately. Split `editor_ns` in `analysis.rs` and `analysis/projection.rs` where needed. Report edit-to-diagnostic and request latency, debounce settings, peak memory, reused decisions and unrelated publications. Separate grouped runs without hints from single-file runs with hints.
-- [ ] Extend `crates/nitride-lsp/tests/incremental.rs` to compare each edit against a fresh program build with reuse disabled. Compare diagnostic locations, targets, types and applicable hints. Include missing-to-resolved names, overload changes, cancellation and grammar reload.
+- [x] Extend `crates/nitride-lsp/tests/incremental.rs` to compare each edit against a fresh program build with reuse disabled. Compare diagnostic locations, targets, types and applicable hints. Include missing-to-resolved names, overload changes, cancellation and grammar reload.
 - [ ] Optimize only the largest repeatable cost. If indexing dominates, reuse unaffected index entries with remapped spans. If semantic checking dominates, prototype dependency-based invalidation for one statement kind. Fall back to a full check whenever reuse cannot be proved.
 
 **Proposed retention rule** — Use matched release builds, alternating order and at least 100 measured edits per scenario across five process pairs. Require exact answer parity, at least 15% lower p95 latency on the targeted workload, at most 5% regression on controls and at most 10% peak-memory growth. Keep the measurements and drop the optimization if it misses the gate.
@@ -103,7 +118,7 @@ cargo test --locked --workspace
 
 The December 23 FIFO report measured roughly 450 ms for a fresh 1 MiB densely damaged Engine input in two runs, with a slower third run. The separate task-interning report found 1.7–2.3% lower dense medians and small reversals on some controls. Neither measurement describes an ordinary keystroke.
 
-- [ ] Keep the existing 12-case fresh matrix in `scripts/benchmark_recovery_speed.py`. Review the branch report with `git show 6037f4d:docs/benchmarks/recovery/engine-task-interning.md`. Compare fingerprints, fallback counts and logical work before timings.
+- [x] Keep the existing 12-case fresh matrix in `scripts/benchmark_recovery_speed.py`. Review the branch report with `git show 6037f4d:docs/benchmarks/recovery/engine-task-interning.md`. Compare fingerprints, fallback counts and logical work before timings.
 - [ ] Add edit sequences to `crates/nitride-lsp/tests/incremental.rs` for deleting and restoring a delimiter, truncating a call and pasting malformed text before a valid declaration. Capture diagnostic cascades, surviving definitions, repair spans and time to the next usable completion.
 - [ ] Require fresh/incremental agreement at each step, exact restoration after undo and no stale diagnostics. For deliberate repair changes, review expected diagnostic differences separately from speed measurements. Profile the worst reproducible interactive case before changing search.
 
@@ -111,9 +126,9 @@ The December 23 FIFO report measured roughly 450 ms for a fresh 1 MiB densely da
 
 Use a small Gravity-style joint-limit example to test whether a second consumer can use Nitride's semantics. Keep the experiment in this repository and independent of a running simulator.
 
-- [ ] Create `examples/joint-limits/` with two files defining an angular limit and applying it to a target. Use nominal `Angle` and `Duration` types. Pin one valid clamp, one unit mismatch and one unknown joint as single-source cases in `tests.ntest`. Exercise the ordered pair in a separate integration test. The invalid cases must produce source-local diagnostics and zero host calls.
-- [ ] Reuse `Program` and `HirKind` from `crates/nitride-core/src/semantic.rs` and the existing HIR observation in `crates/nitride/src/observe.rs`. Export a deterministic, example-local list of typed operations with argument references and file-local origins. Preserve rewrite provenance. Reject unsupported operations explicitly.
-- [ ] Run the exported operations through a small independent Rust evaluator. Compare values, operation order and error locations with interpreted execution. For a target of 120° and an upper limit of 90°, both paths must yield 90°. Editing only the limit to 80° must change both answers to 80°.
+- [x] Create `examples/joint-limits/` with two files defining an angular limit and applying it to a target. Use nominal `Angle` and `Duration` types. Pin one valid clamp, one unit mismatch and one unknown joint as single-source cases in `tests.ntest`. Exercise the ordered pair in a separate integration test. The invalid cases must produce source-local diagnostics and zero host calls.
+- [x] Reuse `Program` and `HirKind` from `crates/nitride-core/src/semantic.rs` and the existing HIR observation in `crates/nitride/src/observe.rs`. Export a deterministic, example-local list of typed operations with argument references and file-local origins. Preserve rewrite provenance. Reject unsupported operations explicitly.
+- [x] Run the exported operations through a small independent Rust evaluator. Compare values, operation order and error locations with interpreted execution. For a target of 120° and an upper limit of 90°, both paths must yield 90°. Editing only the limit to 80° must change both answers to 80°.
 
 **Decision** — Keep the format local until a second consumer demonstrates which fields need a stable contract. Defer a general backend, LLVM lowering, a project-wide module system and a universal concept catalog until concrete examples require them.
 

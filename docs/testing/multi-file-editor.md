@@ -22,5 +22,5 @@ A disposable VS Code extension-host check is available via
 extension into an isolated folder and substitutes the newly built native
 server. The local attempt using the installed Code executable exited with
 signal 6 before an extension-host result was produced. No installed-client
-result is claimed. Zed acceptance has not yet been performed. Installed
+result is claimed. The Zed extension crate passes its five local tests (`cargo test --locked --offline --manifest-path editors/zed/Cargo.toml`); installed-client acceptance has not yet been performed. Installed
 extensions and user preferences were left unchanged.
