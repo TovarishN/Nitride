@@ -43,3 +43,21 @@ sample counts, first numerical failure and source evidence. A
 `NoFeasibleSample` result is not proof of infeasibility, and a sampled
 optimum is not a global optimum. Numerical errors remain distinct from
 false predicates.
+
+## Automatic differentiation
+
+`nitride::autodiff::Differentiator::partial` computes a forward-mode
+partial derivative of a selected graph term with respect to a named
+input slot. Scratch storage is reused. The derivative interprets the
+operations as real arithmetic at the finite primal point, rather than
+differentiating floating-point rounding; its units are output/input
+(the API does not synthesize a dimension type).
+
+All primal operations must succeed; differentiation visits only the
+active derivative ancestry relevant to that input. Arithmetic uses
+chain, product and quotient rules. Min/max follow the active branch.
+`Reject` conservatively rejects a dependent tie, even if slopes might
+coincide. `SelectedBranch` follows the numeric tie rule (second operand)
+and marks the returned slope as selected at a tie, not necessarily a
+mathematical derivative. Nonfinite primal and derivative errors remain
+distinct; derivative errors include a node ID and source span.

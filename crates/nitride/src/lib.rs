@@ -29,3 +29,5 @@ pub mod semantic_graph;
 
 /// Experimental bounded constraint algebra over semantic graph terms.
 pub mod constraints;
+
+pub mod autodiff;

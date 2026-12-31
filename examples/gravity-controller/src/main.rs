@@ -109,6 +109,14 @@ fn specs() -> Vec<OperationSpec<'static>> {
         ("Spring", &[TYPES[3], TYPES[1]][..], TYPES[5], "mul", Mul),
         ("Damper", &[TYPES[4], TYPES[2]][..], TYPES[5], "mul", Mul),
         ("SubTorque", &[TYPES[5], TYPES[5]][..], TYPES[5], "sub", Sub),
+        ("AddAngle", &[TYPES[1], TYPES[1]][..], TYPES[1], "add", Add),
+        (
+            "DivideAngle",
+            &[TYPES[1], TYPES[0]][..],
+            TYPES[1],
+            "div",
+            Div,
+        ),
         ("Upper", &[TYPES[5], TYPES[5]][..], TYPES[5], "min", Min),
         ("Lower", &[TYPES[5], TYPES[5]][..], TYPES[5], "max", Max),
     ];
@@ -155,6 +163,8 @@ fn interpret(program: &Program<'static>, inputs: [f64; 6]) -> f64 {
                 Ok(match handler {
                     "identity" => v[0],
                     "neg" => -v[0],
+                    "add" => v[0] + v[1],
+                    "div" => v[0] / v[1],
                     "sub" => v[0] - v[1],
                     "mul" => v[0] * v[1],
                     "min" => {
@@ -322,6 +332,91 @@ fn main() {
 mod tests {
     use super::*;
     use nitride::numeric::RunError;
+
+    #[test]
+    fn autodiff_slopes_and_kinks() {
+        use nitride::autodiff::{Differentiator, Error, TiePolicy};
+        use nitride::semantic_graph::Graph;
+        let (program, _) = compile(SOURCES);
+        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let out = graph.outputs()[0];
+        let mut diff = Differentiator::new(&graph);
+        let mut reference = graph.evaluator();
+        let input = [0.5, 0.25, 0.0, 16.0, 2.0, 8.0];
+        for (slot, expected) in [16.0, -16.0, -2.0, 0.25, 0.0, 0.0].into_iter().enumerate() {
+            let p = diff.partial(out, slot, &input, TiePolicy::Reject).unwrap();
+            assert_eq!(p.slope, expected);
+            let mut plus = input;
+            let mut minus = input;
+            plus[slot] += 1e-5;
+            minus[slot] -= 1e-5;
+            let a = reference.evaluate(&plus).unwrap()[out];
+            let b = reference.evaluate(&minus).unwrap()[out];
+            assert!((p.slope - (a - b) / 2e-5).abs() < 1e-8);
+        }
+        let sat = [2.0, 0.0, 0.0, 16.0, 2.0, 8.0];
+        assert_eq!(
+            diff.partial(out, 0, &sat, TiePolicy::Reject).unwrap().slope,
+            0.0
+        );
+        assert_eq!(
+            diff.partial(out, 5, &sat, TiePolicy::Reject).unwrap().slope,
+            1.0
+        );
+        let tie = [0.5, 0.0, 0.0, 16.0, 2.0, 8.0];
+        assert!(matches!(
+            diff.partial(out, 0, &tie, TiePolicy::Reject),
+            Err(Error::Nonsmooth { .. })
+        ));
+        let selected = diff
+            .partial(out, 0, &tie, TiePolicy::SelectedBranch)
+            .unwrap();
+        assert_eq!(selected.slope, 16.0);
+        assert!(selected.selected_tie);
+        assert_eq!(
+            diff.partial(out, 6, &tie, TiePolicy::Reject),
+            Err(Error::UnknownInput(6))
+        );
+        assert_eq!(
+            diff.partial(usize::MAX, 0, &tie, TiePolicy::Reject),
+            Err(Error::UnknownTerm(usize::MAX))
+        );
+        let (program, _) = compile(&[
+            "divide(add(target, position), 2); upper(limit, lower(negate(limit), spring(stiffness, target)));",
+        ]);
+        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let mut diff = Differentiator::new(&graph);
+        assert_eq!(
+            diff.partial(graph.outputs()[0], 0, &tie, TiePolicy::Reject)
+                .unwrap()
+                .slope,
+            0.5
+        );
+        let (program, _) =
+            compile(&["upper(negate(limit), lower(limit, spring(stiffness, target)));"]);
+        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        assert_eq!(
+            Differentiator::new(&graph)
+                .partial(graph.outputs()[0], 0, &tie, TiePolicy::Reject)
+                .unwrap()
+                .slope,
+            0.0
+        );
+        let (program, _) =
+            compile(&["subtract(spring(stiffness, target), negate(spring(stiffness, target)));"]);
+        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let zero = [0.0, 0.0, 0.0, f64::MAX, 2.0, 8.0];
+        assert!(matches!(
+            Differentiator::new(&graph).partial(graph.outputs()[0], 0, &zero, TiePolicy::Reject),
+            Err(Error::Nonfinite { .. })
+        ));
+        let (program, _) = compile(&["divide(target, 0);"]);
+        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        assert!(matches!(
+            Differentiator::new(&graph).partial(graph.outputs()[0], 0, &tie, TiePolicy::Reject),
+            Err(Error::Evaluation(_))
+        ));
+    }
 
     #[test]
     fn constraints_grid_and_diagnostics() {

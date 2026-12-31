@@ -43,3 +43,10 @@ Gravity edits). Treat any external access failure as an explicit limitation.
   composition, invalid tolerance, no feasible sample and overflow at
   every sample. All six controller tests passed. Relations are composed
   by the embedding host, not yet native constraint syntax.
+- **M4 — passed.** Reusable forward-mode partial derivatives for all
+  admitted intrinsics. Controller analytical derivatives and central
+  differences agree; tests cover both active and inactive saturation
+  paths, strict and selected tie behavior, addition and division,
+  invalid IDs and finite primal/derivative guards. Seven tests passed.
+  Derivative units are output/input; no general dimensional type algebra
+  or formal differentiability proof is claimed.
