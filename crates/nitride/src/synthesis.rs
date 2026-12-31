@@ -623,11 +623,11 @@ impl Runner<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{Language, Profile, Signature, TriviaPolicy};
 
-    pub(super) const CATALOG: Language<'static> = Language {
+    pub(crate) const CATALOG: Language<'static> = Language {
         trivia: TriviaPolicy::Nitrogen,
         profile: Profile::Typed,
         rules: &[],
@@ -667,9 +667,9 @@ mod tests {
         patterns: &[],
         source_hash: "",
     };
-    pub(super) const RELATIONS: &str = "relations 1\ntype Angle\ntype Gain\ntype Torque\noperation Error Angle Angle -> Angle\noperation Spring Gain Angle -> Torque\noperation Negate Torque -> Torque\noperation Subtract Torque Torque -> Torque\noperation Uncertified Angle -> Angle\ncapability Effort\ncapability Ready\nrelation spring implements Spring Effort\nrelation spring-req depends Spring Ready\n";
-    pub(super) const PROFILE: &str = "semantic 1\nfinite Angle\nfinite Gain\nfinite Torque\noperation Error Angle Angle -> Angle = sub smooth\noperation Spring Gain Angle -> Torque = mul smooth\noperation Negate Torque -> Torque = neg smooth\noperation Subtract Torque Torque -> Torque = sub smooth\n";
-    pub(super) const SLOTS: &str = "synthesis 1\nslot target Angle\nslot position Angle\nslot gain Gain\nslot difference Angle\nslot spring Torque capability Effort\nslot negative Torque\n";
+    pub(crate) const RELATIONS: &str = "relations 1\ntype Angle\ntype Gain\ntype Torque\noperation Error Angle Angle -> Angle\noperation Spring Gain Angle -> Torque\noperation Negate Torque -> Torque\noperation Subtract Torque Torque -> Torque\noperation Uncertified Angle -> Angle\ncapability Effort\ncapability Ready\nrelation spring implements Spring Effort\nrelation spring-req depends Spring Ready\n";
+    pub(crate) const PROFILE: &str = "semantic 1\nfinite Angle\nfinite Gain\nfinite Torque\noperation Error Angle Angle -> Angle = sub smooth\noperation Spring Gain Angle -> Torque = mul smooth\noperation Negate Torque -> Torque = neg smooth\noperation Subtract Torque Torque -> Torque = sub smooth\n";
+    pub(crate) const SLOTS: &str = "synthesis 1\nslot target Angle\nslot position Angle\nslot gain Gain\nslot difference Angle\nslot spring Torque capability Effort\nslot negative Torque\n";
 
     #[test]
     fn exact_roles_and_capabilities_are_checked() {

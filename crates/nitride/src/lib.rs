@@ -43,3 +43,6 @@ pub mod synthesis;
 
 /// Conservative proofs and domain-specialized numeric optimization.
 pub mod semantic_optimizer;
+
+/// Unified policy synthesis, optimization and checked emission.
+pub mod semantic_pipeline;

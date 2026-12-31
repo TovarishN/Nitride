@@ -40,14 +40,25 @@ impl Predicate {
             } => bit(slot) | bit(reference),
         }
     }
-    fn holds(self, values: &[f64]) -> bool {
+    pub(crate) fn slots(self) -> [SlotId; 2] {
         match self {
-            Self::Range { slot, min, max } => (min..=max).contains(&values[slot.0]),
+            Self::Range { slot, .. } => [slot, slot],
+            Self::Within {
+                slot, reference, ..
+            } => [slot, reference],
+        }
+    }
+    fn holds(self, values: &[f64]) -> bool {
+        self.holds_with(|slot| values[slot.0])
+    }
+    pub(crate) fn holds_with(self, value: impl Fn(SlotId) -> f64) -> bool {
+        match self {
+            Self::Range { slot, min, max } => (min..=max).contains(&value(slot)),
             Self::Within {
                 slot,
                 reference,
                 tolerance,
-            } => (values[slot.0] - values[reference.0]).abs() <= tolerance,
+            } => (value(slot) - value(reference)).abs() <= tolerance,
         }
     }
 }

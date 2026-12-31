@@ -2,7 +2,7 @@
 //! Numeric intervals enclose values, not signed-zero bit patterns. Only
 //! bit-preserving transformations use them as guards, never reassociation.
 use crate::{
-    numeric::{Instruction, Intrinsic},
+    numeric::{Instruction, Intrinsic, Node as NumericNode},
     semantic_graph::{Graph, TermId},
 };
 
@@ -92,7 +92,7 @@ impl RangeProof {
 /// add/sub/mul/div arise at corners (divisor must exclude zero). Evaluating
 /// corners in the *same* rounding mode encloses every rounded binary64 result.
 /// No real-number/fast-math assumptions, no correlation inference.
-fn transfer(op: Intrinsic, a: Interval, b: Interval) -> Result<Interval, UnknownReason> {
+pub(crate) fn transfer(op: Intrinsic, a: Interval, b: Interval) -> Result<Interval, UnknownReason> {
     if op == Intrinsic::Div && b.min <= 0.0 && b.max >= 0.0 {
         return Err(UnknownReason::PossibleZeroDivisor);
     }
@@ -114,18 +114,34 @@ fn transfer(op: Intrinsic, a: Interval, b: Interval) -> Result<Interval, Unknown
 /// interval is unknown, never evidence that a computation is safe to remove.
 /// Existing certified folds/aliases retain checked numeric behavior.
 pub fn prove_ranges(graph: &Graph, domain: &[Interval]) -> Result<RangeProof, ProofError> {
-    if graph.inputs().len() != domain.len() {
+    prove_numeric_ranges(
+        graph.plan().nodes(),
+        graph.outputs(),
+        graph.inputs().len(),
+        domain,
+    )
+}
+
+/// Internal trusted adapter: nodes are validated, topologically ordered
+/// numeric instructions with valid operand/slot IDs.
+pub(crate) fn prove_numeric_ranges(
+    nodes: &[NumericNode],
+    outputs: &[TermId],
+    input_count: usize,
+    domain: &[Interval],
+) -> Result<RangeProof, ProofError> {
+    if input_count != domain.len() {
         return Err(ProofError::InputCount {
-            expected: graph.inputs().len(),
+            expected: input_count,
             actual: domain.len(),
         });
     }
-    if graph.nodes().len() > MAX_TERMS || graph.outputs().len() > MAX_TERMS {
+    if nodes.len() > MAX_TERMS || outputs.len() > MAX_TERMS {
         return Err(ProofError::TermLimit);
     }
-    let mut bounds: Vec<Option<Interval>> = Vec::with_capacity(graph.nodes().len());
+    let mut bounds: Vec<Option<Interval>> = Vec::with_capacity(nodes.len());
     let mut unknown = Vec::new();
-    for (term, node) in graph.plan().nodes().iter().enumerate() {
+    for (term, node) in nodes.iter().enumerate() {
         let bound = match node.instruction {
             Instruction::Constant(v) => {
                 Interval::singleton(v).ok_or(UnknownReason::NonfiniteConstant)
@@ -152,7 +168,7 @@ pub fn prove_ranges(graph: &Graph, domain: &[Interval]) -> Result<RangeProof, Pr
     Ok(RangeProof {
         domain: domain.to_vec(),
         bounds,
-        outputs: graph.outputs().to_vec(),
+        outputs: outputs.to_vec(),
         unknown,
     })
 }

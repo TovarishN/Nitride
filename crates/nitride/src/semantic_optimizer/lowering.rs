@@ -1,6 +1,5 @@
 //! Output-only lowering; checked graph/trace API remains unchanged.
 use super::*;
-use crate::numeric::Node as NumericNode;
 use std::{cmp::Reverse, collections::BinaryHeap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -95,7 +94,22 @@ impl Optimizer {
     /// Without a whole-plan finite proof only the global General variant is
     /// admitted. No trace/derivative API is implied by output-only lowering.
     pub fn derive(graph: &Graph, domain: &[Interval]) -> Result<Self, ProofError> {
-        let proof = prove_ranges(graph, domain)?;
+        Self::derive_numeric(
+            graph.plan().nodes(),
+            graph.outputs(),
+            graph.inputs().len(),
+            domain,
+        )
+    }
+
+    /// Internal trusted lowering for already validated numeric instructions.
+    pub(crate) fn derive_numeric(
+        nodes: &[NumericNode],
+        outputs: &[TermId],
+        input_count: usize,
+        domain: &[Interval],
+    ) -> Result<Self, ProofError> {
+        let proof = prove_numeric_ranges(nodes, outputs, input_count, domain)?;
         let kinds = if proof.all_finite() {
             &[
                 Variant::General,
@@ -107,7 +121,7 @@ impl Optimizer {
         };
         let candidates = kinds
             .iter()
-            .map(|&kind| lower(graph.plan().nodes(), graph.outputs(), &proof, kind))
+            .map(|&kind| lower(nodes, outputs, &proof, kind))
             .collect();
         Ok(Self { proof, candidates })
     }
