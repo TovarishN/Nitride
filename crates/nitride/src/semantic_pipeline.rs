@@ -382,6 +382,9 @@ pub fn compile(
     })
 }
 
+mod execution;
+pub use execution::*;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,5 +586,87 @@ mod tests {
             ),
             Err(CompileError::Domain(ProofError::InputCount { .. }))
         ));
+    }
+    #[test]
+    fn unified_guards_match_original_policy_and_hide_intermediates() {
+        use crate::synthesis::{RunError, constrained::PolicyRunError};
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let synthesis =
+            Synthesis::parse(&format!("{SLOTS}{RULES}"), &algebra, &[&profile]).unwrap();
+        let policy = Policy::parse(POLICY, &synthesis).unwrap();
+        let id = |n| synthesis.slot_id(n).unwrap();
+        let search = Request {
+            available: &[id("gain"), id("position"), id("target")],
+            goals: &[id("target")],
+            context: &[algebra.id("Ready").unwrap()],
+            budget: 10000,
+            max_states: 100,
+        };
+        let request = PolicyRequest {
+            search,
+            samples: &[&[2.0, 0.0, 1.0]],
+        };
+        let domain = [interval(2.0, 2.0), interval(0.0, 0.0), interval(-1.0, 1.0)];
+        let compiled = compile(
+            &policy,
+            request,
+            CompileOptions {
+                domain: &domain,
+                weights: Weights {
+                    operations: 10,
+                    checks: 1,
+                    scratch_slots: 1,
+                },
+                proof_mode: ProofMode::RequireProven,
+            },
+        )
+        .unwrap()
+        .compiled
+        .unwrap();
+        let mut runner = compiled
+            .runner_with_variant(Variant::DomainSpecialized)
+            .unwrap();
+        let mut original = compiled.selected_policy().runner();
+        let (variant, result) = runner.evaluate(&[2.0, 0.0, -0.0]).unwrap();
+        assert_eq!(variant, Variant::DomainSpecialized);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].to_bits(), (-0.0f64).to_bits());
+        let (variant, result) = runner.evaluate(&[1.0, 0.0, 1.0]).unwrap();
+        assert_eq!(variant, Variant::General);
+        assert_eq!(result, [1.0]);
+        for input in [
+            &[2.0, 0.0, 2.0][..],
+            &[f64::MAX, 0.0, 2.0],
+            &[f64::NAN, 0.0, 0.0],
+            &[],
+        ] {
+            assert_eq!(
+                runner.evaluate(input).unwrap_err(),
+                original.evaluate(input).unwrap_err()
+            );
+        }
+        assert_eq!(
+            runner.evaluate(&[f64::MAX, 0.0, 2.0]).unwrap_err(),
+            PolicyRunError::Numeric(RunError::NonfiniteRule {
+                rule: synthesis.rule_id("spring-force").unwrap(),
+                span: synthesis.rules()[1].span
+            })
+        );
+        let cs = compiled
+            .emit_csharp_with_variant(Variant::DomainSpecialized)
+            .unwrap();
+        assert!(cs.contains("private static class Core"));
+        assert!(cs.contains("stackalloc double[3]"));
+        assert!(cs.contains("staged[..1].CopyTo(output)"));
+        assert!(cs.find("policy constraint 1").unwrap() < cs.find("CopyTo(output)").unwrap());
+        assert!(cs.contains("nonfinite rule 1"));
+        assert!(cs.contains(&format!("nonfinite input slot {}", id("gain").0)));
+        assert!(matches!(
+            compiled.calibrate(&[&[2.0, 0.0, 2.0]], 3),
+            Err(PipelineCalibrationError::Policy { sample: 0, .. })
+        ));
+        let cal = compiled.calibrate(&[&[2.0, 0.0, 0.0]], 3).unwrap();
+        assert!(compiled.runner_with_variant(cal.fastest()).is_some());
     }
 }

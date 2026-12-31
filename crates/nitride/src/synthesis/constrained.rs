@@ -61,6 +61,34 @@ impl Predicate {
             } => (value(slot) - value(reference)).abs() <= tolerance,
         }
     }
+    /// Shared exact-bit guard emission, using caller-provided trusted slot expressions.
+    pub(crate) fn emit_expression(self, value: impl Fn(SlotId) -> String) -> String {
+        let literal = |v: f64| {
+            format!(
+                "BitConverter.Int64BitsToDouble(unchecked((long)0x{:016X}UL))",
+                v.to_bits()
+            )
+        };
+        match self {
+            Self::Range { slot, min, max } => format!(
+                "{} >= {} && {} <= {}",
+                value(slot),
+                literal(min),
+                value(slot),
+                literal(max)
+            ),
+            Self::Within {
+                slot,
+                reference,
+                tolerance,
+            } => format!(
+                "Math.Abs({} - {}) <= {}",
+                value(slot),
+                value(reference),
+                literal(tolerance)
+            ),
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Constraint {
@@ -581,33 +609,9 @@ impl PolicyPlan {
     /// signed-zero values. Guards precede every output write.
     pub fn emit_csharp(&self) -> String {
         use std::fmt::Write as _;
-        let literal = |value: f64| {
-            format!(
-                "BitConverter.Int64BitsToDouble(unchecked((long)0x{:016X}UL))",
-                value.to_bits()
-            )
-        };
         let mut guards = String::new();
         for (index, c) in self.constraints.iter().enumerate() {
-            let expression = match c.predicate {
-                Predicate::Range { slot, min, max } => format!(
-                    "v{} >= {} && v{} <= {}",
-                    slot.0,
-                    literal(min),
-                    slot.0,
-                    literal(max)
-                ),
-                Predicate::Within {
-                    slot,
-                    reference,
-                    tolerance,
-                } => format!(
-                    "Math.Abs(v{} - v{}) <= {}",
-                    slot.0,
-                    reference.0,
-                    literal(tolerance)
-                ),
-            };
+            let expression = c.predicate.emit_expression(|slot| format!("v{}", slot.0));
             writeln!(guards, "        if (!({expression})) throw new ArithmeticException(\"policy constraint {index} at {}..{}\");", c.span[0], c.span[1]).unwrap();
         }
         self.plan

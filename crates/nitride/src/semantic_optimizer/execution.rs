@@ -36,6 +36,39 @@ fn read(value: Value, input: &[f64], scratch: &[f64]) -> f64 {
 fn in_domain(input: &[f64], domain: &[Interval]) -> bool {
     input.len() == domain.len() && input.iter().zip(domain).all(|(&x, &b)| b.contains(x))
 }
+#[derive(Default)]
+struct EmissionLabels<'a> {
+    input_slots: Option<&'a [usize]>,
+    rule_ids: Option<&'a [Option<usize>]>,
+}
+impl EmissionLabels<'_> {
+    fn input(&self, index: usize) -> String {
+        match self.input_slots {
+            Some(slots) => format!("nonfinite input slot {}", slots[index]),
+            None => format!("nonfinite input {index}"),
+        }
+    }
+    fn node(&self, op: &Operation) -> (String, String) {
+        if let Some(ids) = self.rule_ids {
+            let rule = ids[op.term].expect("synthesis computation has rule provenance");
+            (
+                format!(
+                    "synthesis rule {rule}, .nsynth bytes {}..{}",
+                    op.span[0], op.span[1]
+                ),
+                format!("nonfinite rule {rule} at {}..{}", op.span[0], op.span[1]),
+            )
+        } else {
+            (
+                format!(
+                    "HIR {}, joined bytes {}..{}",
+                    op.term, op.span[0], op.span[1]
+                ),
+                format!("nonfinite node {}", op.term),
+            )
+        }
+    }
+}
 impl Candidate {
     pub fn runner(&self) -> CandidateRunner<'_> {
         CandidateRunner {
@@ -50,15 +83,21 @@ impl Candidate {
         let mut code = String::from(
             "// Nitride output-only optimized plan.\nusing System;\npublic static class NitrideOptimizedCandidate {\n",
         );
-        self.emit_method(&mut code, "public", "Evaluate");
+        self.emit_method(&mut code, "public", "Evaluate", &EmissionLabels::default());
         code.push_str("}\n");
         code
     }
-    fn emit_method(&self, code: &mut String, visibility: &str, name: &str) {
+    fn emit_method(
+        &self,
+        code: &mut String,
+        visibility: &str,
+        name: &str,
+        labels: &EmissionLabels<'_>,
+    ) {
         writeln!(code, "    {visibility} static void {name}(ReadOnlySpan<double> input, Span<double> output) {{").unwrap();
         writeln!(code, "        if (input.Length != {} || output.Length != {}) throw new ArgumentException(\"slot count\");", self.input_count, self.outputs.len()).unwrap();
         for i in 0..self.input_count {
-            writeln!(code, "        double i{i} = input[{i}];\n        if (!double.IsFinite(i{i})) throw new ArithmeticException(\"nonfinite input {i}\");").unwrap();
+            writeln!(code, "        double i{i} = input[{i}];\n        if (!double.IsFinite(i{i})) throw new ArithmeticException(\"{}\");", labels.input(i)).unwrap();
         }
         if let Some(domain) = &self.domain {
             for (i, &bound) in domain.iter().enumerate() {
@@ -77,8 +116,8 @@ impl Candidate {
             let a = value_expression(op.operands[0]);
             let b = value_expression(op.operands[1]);
             let dest = op.destination;
-            let term = op.term;
-            writeln!(code, "        // HIR {term}, joined bytes {}..{}\n        r{dest} = {};\n        if (!double.IsFinite(r{dest})) throw new ArithmeticException(\"nonfinite node {term}\");", op.span[0], op.span[1], op.intrinsic.emit(&a, &b)).unwrap();
+            let (origin, failure) = labels.node(op);
+            writeln!(code, "        // {origin}\n        r{dest} = {};\n        if (!double.IsFinite(r{dest})) throw new ArithmeticException(\"{failure}\");", op.intrinsic.emit(&a, &b)).unwrap();
         }
         // All input values were snapshotted. Outputs cannot change reads,
         // even when caller input/output spans overlap.
@@ -184,11 +223,40 @@ impl Optimizer {
     /// Emit guarded dispatch with the same chosen variant and unrestricted
     /// checked fallback. Evaluate returns 0=general, 1=pruned, 2=specialized.
     pub fn emit_csharp(&self, preferred: Variant) -> Option<String> {
+        let mut code = String::from("// Nitride guarded semantic optimization.\nusing System;\n");
+        self.emit_class(
+            &mut code,
+            preferred,
+            "public static class NitrideOptimizedPlan",
+            &EmissionLabels::default(),
+        )?;
+        Some(code)
+    }
+    /// Private nested dispatcher for a trusted validated synthesis adapter.
+    pub(crate) fn emit_nested_csharp(
+        &self,
+        preferred: Variant,
+        input_slots: &[usize],
+        rule_ids: &[Option<usize>],
+    ) -> Option<String> {
+        let mut code = String::new();
+        let labels = EmissionLabels {
+            input_slots: Some(input_slots),
+            rule_ids: Some(rule_ids),
+        };
+        self.emit_class(&mut code, preferred, "private static class Core", &labels)?;
+        Some(code)
+    }
+    fn emit_class(
+        &self,
+        code: &mut String,
+        preferred: Variant,
+        declaration: &str,
+        labels: &EmissionLabels<'_>,
+    ) -> Option<()> {
         let chosen = self.candidate(preferred)?;
         let general = self.candidate(Variant::General).unwrap();
-        let mut code = String::from(
-            "// Nitride guarded semantic optimization.\nusing System;\npublic static class NitrideOptimizedPlan {\n",
-        );
+        writeln!(code, "{declaration} {{").unwrap();
         code.push_str(
             "    public static int Evaluate(ReadOnlySpan<double> input, Span<double> output) {\n",
         );
@@ -210,12 +278,12 @@ impl Optimizer {
             .unwrap();
         }
         code.push_str("        EvaluateGeneral(input, output); return 0;\n    }\n");
-        general.emit_method(&mut code, "private", "EvaluateGeneral");
+        general.emit_method(code, "private", "EvaluateGeneral", labels);
         if chosen.domain.is_some() {
-            chosen.emit_method(&mut code, "private", "EvaluatePreferred");
+            chosen.emit_method(code, "private", "EvaluatePreferred", labels);
         }
         code.push_str("}\n");
-        Some(code)
+        Some(())
     }
 }
 
@@ -268,6 +336,18 @@ impl Calibration {
             .variant
     }
 }
+pub(crate) fn validate_calibration_shape(
+    samples: usize,
+    rounds: usize,
+) -> Result<(), CalibrationError> {
+    if !(1..=256).contains(&samples) {
+        return Err(CalibrationError::SampleCount);
+    }
+    if !(3..=9).contains(&rounds) || rounds % 2 == 0 {
+        return Err(CalibrationError::RoundCount);
+    }
+    Ok(())
+}
 impl Optimizer {
     /// Measure already derived and verified candidates using caller-supplied
     /// in-domain rows. Warm up and bit-compare before measuring; candidate
@@ -278,12 +358,7 @@ impl Optimizer {
         samples: &[&[f64]],
         rounds: usize,
     ) -> Result<Calibration, CalibrationError> {
-        if !(1..=256).contains(&samples.len()) {
-            return Err(CalibrationError::SampleCount);
-        }
-        if !(3..=9).contains(&rounds) || rounds % 2 == 0 {
-            return Err(CalibrationError::RoundCount);
-        }
+        validate_calibration_shape(samples.len(), rounds)?;
         let mut general = self.candidates[0].runner();
         let mut runners: Vec<_> = self.candidates.iter().map(Candidate::runner).collect();
         for (sample, row) in samples.iter().enumerate() {
