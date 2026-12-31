@@ -18,10 +18,17 @@ planning document and its index were added there. No remote changes were made. O
 |---|---|---|
 | P0 shared source map | `e42ecd1`, `15fd5f0`; three CLI tests and two map tests | Complete |
 | P0 grouped semantics | `4e568a4`, `354386f`; fresh protocol, config lifecycle and scheduling tests | Complete at protocol layer |
-| P0 installed editors | [Acceptance record](../../testing/multi-file-editor.md); VS Code host exited before test, Zed extension tests pass | Installed-client check open |
+| P0 installed editors | [Acceptance record](../../testing/multi-file-editor.md); VS Code 1.151.1 exited before host tests; Zed 1.33.0 failed Mach handshake; fresh clients built | Unavailable environment; manual gate unverified |
 | P1 recovery | `1651e12`; repair/undo oracle; [60 matched interactive requests](../../benchmarks/reports/benchmark-2026-12-31-recovery-edits.md) | Complete; no search changes justified |
 | P1 shared typed analysis | `ea6edbe`; [2,400 matched grouped edits and controls](../../benchmarks/reports/benchmark-2026-12-31-typed-program.md); final workspace 992 passed, 3 ignored | Retained under explicit median-memory amendment |
 | P2 typed HIR emission | `c8dd18c`; joint-limit evaluator, native suite and invalid input checks | Complete |
+
+The implementation and local evidence are complete. The installed-editor
+acceptance environments could not start in the isolated launch attempts, so
+that original manual/installed-client criterion remains unverified. The
+[verification record](../../testing/multi-file-editor.md) includes the raw
+failures and exact reproduction instructions. No installed-client pass or
+release is claimed.
 
 ## What to build first
 

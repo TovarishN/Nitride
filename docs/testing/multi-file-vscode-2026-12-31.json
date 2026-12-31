@@ -1,0 +1,11 @@
+{
+  "complete": false,
+  "code": "/Applications/Visual Studio Code.app/Contents/MacOS/Code",
+  "extension_version": "0.5.0",
+  "extension_sha256": "468b7eeba6796125f70e9be6b49178b7f8948c4e86386f97b4c3adc25da35e58",
+  "server_sha256": "9a7ad09d899e9552ac4f749a46119d17f8c7c8e238c08cd902b64247ed7e1d02",
+  "harness_sha256": "d553267ea175315834d2c95e2ef6f4361db148f91e8cd24901dbcb466d9b57bc",
+  "host_exit": -6,
+  "log": "",
+  "extension_logs": {}
+}

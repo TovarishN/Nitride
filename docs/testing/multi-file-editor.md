@@ -22,8 +22,33 @@ A disposable VS Code extension-host check is available via
 extension into an isolated folder and substitutes the newly built native
 server. The local attempt using the installed Code executable exited with
 signal 6 before an extension-host result was produced. No installed-client
-result is claimed. The Zed extension crate passes its five local tests (`cargo test --locked --offline --manifest-path editors/zed/Cargo.toml`); installed-client acceptance has not yet been performed. Installed
+result is claimed. The Zed extension crate passes its five local tests (`cargo test --locked --offline --manifest-path editors/zed/Cargo.toml`); installed-client acceptance was attempted again on the final server as described below. Installed
 extensions and user preferences were left unchanged.
+
+### Final installed-client attempt
+
+The final native server was built at `354386f` (SHA-256
+`9a7ad09d899e9552ac4f749a46119d17f8c7c8e238c08cd902b64247ed7e1d02`).
+The closed-configuration lifecycle regression test covers creation, invalid
+membership, fixing it, removal and recreation without file watchers. Its
+first run exposed a macOS `/var` versus `/private/var` fixture alias; the
+fixture was canonicalized and the focused test and full suite passed.
+The final default Rust workspace (`cargo test --locked --offline --workspace`)
+recorded 992 passed, zero failed, three ignored. Eleven benchmark-tool tests
+passed. The current VS Code client compiled from source with 29 tests passed;
+the current Zed WASI client built successfully with the pinned lock file.
+
+| Client | Attempt and result | Evidence |
+|---|---|---|
+| VS Code 1.151.1 (bundle version), Nitride extension 0.5.0 | Fresh client bundle and native binary, isolated extension host. Application exited with signal 6 before an extension-host result or log. | [Raw attempt](multi-file-vscode-2026-12-31.json) |
+| Zed 1.33.0 | Freshly built WASI component, installed prebuilt grammar, isolated CLI probe. CLI exited 1 with `Handshake before Zed spawn: Unknown Mach error: 44c`. No `didOpen` or diagnostics observed. | [Raw attempt](multi-file-zed-2026-12-31.json) |
+
+These are unavailable installed-client acceptance environments, not passing
+GUI tests or demonstrated Nitride protocol failures. Manual checks remain
+open and must not be inferred from the Rust wire tests, JavaScript tests or
+WASI build. The implementation and reproducible acceptance fixtures are
+complete; the installed-client gate is explicitly left unverified. No user
+editor preferences or installed extensions were changed.
 
 ### Repeat the acceptance checks
 

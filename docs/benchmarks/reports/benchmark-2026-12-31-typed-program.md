@@ -202,3 +202,31 @@ aggregation method, not a claim that the original maximum criterion passed.
 The identical-binary A/A comparison supports the amendment; retain the raw
 maxima for future profiling. The eight-member target workload reduced
 both median peak and worst observed RSS on every row.
+
+
+## Final release follow-up
+
+After the additional closed-configuration freshness fix `354386f`, the final
+native binary was rebuilt. The SHA-256 is
+`9a7ad09d899e9552ac4f749a46119d17f8c7c8e238c08cd902b64247ed7e1d02`.
+The [final smoke](benchmark-2026-12-31-typed-program-final-smoke.json) matched
+all normalized signatures across eight selected 64 KiB and 1 MiB grouped
+rows (one and eight members, literal and rename). Its 1 MiB eight-member
+observed maxima were 355 ms (literal) and 542 ms (rename), consistent with
+the earlier formal matrix. The two samples per row do not constitute a new
+formal p95 gate; the complete formal grouped matrix measures `ea6edbe`, and
+the request-side configuration fix was tested separately.
+
+The final binary additionally ran a [formal 1 MiB independent-document matrix](benchmark-2026-12-31-typed-program-final-independent-1m.json)
+with five process pairs, 20 edits each and 400 additional matched signatures.
+Both original maximum and revised median RSS gates passed all four rows.
+The [assessment](benchmark-2026-12-31-typed-program-final-independent-gate.json)
+retains the independent-document gate separately because the tested binary is
+newer than the previous formal matrix.
+
+| Scenario | p95 before → after (ms) | Latency change | Max RSS change | Median per-process peak change |
+|---|---:|---:|---:|---:|
+| literal | 299.7 → 47.3 | -84.2% | -0.0% | -11.3% |
+| rename | 459.1 → 210.8 | -54.1% | +0.1% | -1.2% |
+| type | 452.3 → 213.3 | -52.8% | +0.0% | -0.4% |
+| shadow | 465.0 → 212.5 | -54.3% | +0.2% | -0.1% |
