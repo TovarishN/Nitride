@@ -14,6 +14,8 @@ use std::{
     collections::{BinaryHeap, HashMap},
 };
 
+pub mod constrained;
+
 const MAX_SOURCE: usize = 1024 * 1024;
 const MAX_SLOTS: usize = 64;
 const MAX_RULES: usize = 1024;
@@ -606,7 +608,7 @@ mod tests {
     use super::*;
     use crate::{Language, Profile, Signature, TriviaPolicy};
 
-    const CATALOG: Language<'static> = Language {
+    pub(super) const CATALOG: Language<'static> = Language {
         trivia: TriviaPolicy::Nitrogen,
         profile: Profile::Typed,
         rules: &[],
@@ -646,9 +648,9 @@ mod tests {
         patterns: &[],
         source_hash: "",
     };
-    const RELATIONS: &str = "relations 1\ntype Angle\ntype Gain\ntype Torque\noperation Error Angle Angle -> Angle\noperation Spring Gain Angle -> Torque\noperation Negate Torque -> Torque\noperation Subtract Torque Torque -> Torque\noperation Uncertified Angle -> Angle\ncapability Effort\ncapability Ready\nrelation spring implements Spring Effort\nrelation spring-req depends Spring Ready\n";
-    const PROFILE: &str = "semantic 1\nfinite Angle\nfinite Gain\nfinite Torque\noperation Error Angle Angle -> Angle = sub smooth\noperation Spring Gain Angle -> Torque = mul smooth\noperation Negate Torque -> Torque = neg smooth\noperation Subtract Torque Torque -> Torque = sub smooth\n";
-    const SLOTS: &str = "synthesis 1\nslot target Angle\nslot position Angle\nslot gain Gain\nslot difference Angle\nslot spring Torque capability Effort\nslot negative Torque\n";
+    pub(super) const RELATIONS: &str = "relations 1\ntype Angle\ntype Gain\ntype Torque\noperation Error Angle Angle -> Angle\noperation Spring Gain Angle -> Torque\noperation Negate Torque -> Torque\noperation Subtract Torque Torque -> Torque\noperation Uncertified Angle -> Angle\ncapability Effort\ncapability Ready\nrelation spring implements Spring Effort\nrelation spring-req depends Spring Ready\n";
+    pub(super) const PROFILE: &str = "semantic 1\nfinite Angle\nfinite Gain\nfinite Torque\noperation Error Angle Angle -> Angle = sub smooth\noperation Spring Gain Angle -> Torque = mul smooth\noperation Negate Torque -> Torque = neg smooth\noperation Subtract Torque Torque -> Torque = sub smooth\n";
+    pub(super) const SLOTS: &str = "synthesis 1\nslot target Angle\nslot position Angle\nslot gain Gain\nslot difference Angle\nslot spring Torque capability Effort\nslot negative Torque\n";
 
     #[test]
     fn exact_roles_and_capabilities_are_checked() {
