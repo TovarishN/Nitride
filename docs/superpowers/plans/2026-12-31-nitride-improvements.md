@@ -38,7 +38,12 @@ historical performance matrix still measures the original matched binaries.
 A focused cross-file references regression now checks CRLF, UTF-16 columns,
 declaration inclusion and shadowing. Reference requests build each member's
 location index and URI at most once per request (`ecf8769`). CI runs the new
-benchmark-harness and gate-assessment tests as part of release tooling.
+benchmark-harness and gate-assessment tests as part of release tooling. The
+integrated workspace passed 995 Rust tests with three ignored; Clippy, 63
+Python tools tests and 29 VS Code tests passed. The [editor recheck](../../testing/multi-file-editor.md#integration-recheck)
+again could not launch either installed client, including a separate
+LaunchServices attempt. The original manual acceptance criterion therefore
+remains unverified.
 
 ## What to build first
 

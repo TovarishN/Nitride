@@ -230,3 +230,23 @@ newer than the previous formal matrix.
 | rename | 459.1 → 210.8 | -54.1% | +0.1% | -1.2% |
 | type | 452.3 → 213.3 | -52.8% | +0.0% | -0.4% |
 | shadow | 465.0 → 212.5 | -54.3% | +0.2% | -0.1% |
+
+
+## Integration follow-up on current main
+
+After merging main `7bcbcb8`, `ecf8769` avoids rebuilding the per-member UTF-16
+line table and URI for every reference in a cross-file request. The
+[reference observation](program-pr-references.json) compares the original
+retained candidate with the new release binary. A 256 KiB eight-member fixture
+returned the same 6,024 normalized locations with matching signatures in every
+request. Median time across three measured requests (after one warmup) fell
+from 665.3 ms to 14.7 ms. This is exploratory request-level evidence,
+not a replacement for the formal edit-latency matrix. The
+[post-integration smoke](program-pr-smoke.json) matched all eight selected
+64/256 KiB edit rows; it uses only two measured edits per row.
+
+```sh
+python3 scripts/benchmark_program_references.py \
+  --before target/nitride-final-candidate --after target/release/nitride \
+  --output target/reports/program-pr-references.json
+```

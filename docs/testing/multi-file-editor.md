@@ -116,3 +116,24 @@ Then verify the following in both clients:
 
 Record the exact client version, native binary hash and any failed or
 unavailable checks separately from the LSP tests.
+
+
+## Integration recheck
+
+After merging current main (`7bcbcb8`) and adding the cross-file reference
+regression, the rebuilt server at `ecf8769` has SHA-256
+`ccca237cab5ccf253c5d1761b60be61ecda683e4b1912bb075be9330e2edc4f1`.
+The full Rust workspace passed **995 tests**, zero failed and three ignored.
+All-target/all-feature Clippy, formatting, 63 release/benchmark Python tests,
+29 VS Code extension tests, version verification and archive integrity checks
+passed. The integrated references test verifies exact local UTF-16 positions,
+CRLF, declaration inclusion, highlighting and shadowing.
+
+The installed-client probes were repeated with the rebuilt server and compiled
+client. [VS Code](multi-file-vscode-pr.json) again aborted before extension
+host startup, and a separate standard macOS [LaunchServices launch](multi-file-vscode-launchservices-pr.json)
+returned `kLSNoExecutableErr` before execution. [Zed](multi-file-zed-pr.json)
+again failed the Mach handshake before spawning, with no LSP messages. No actual
+editor-host pass is claimed; the isolated environment cannot start either app.
+The existing manual acceptance recipe remains applicable on a working GUI
+session. No installed extension or user settings were changed.

@@ -1,0 +1,29 @@
+{
+  "complete": true,
+  "measurements": [
+    {
+      "binary_sha256": "d05c6250fed83b8641ec59f31009ad806faa55509686f1a553a85fd3b589dee3",
+      "locations": 6024,
+      "signature": "05a2f983db093700e1fa5508ea936e4bfe4b216f701b43eae1d57351d81c5854",
+      "samples_ms": [
+        665.310459,
+        665.237792,
+        671.166875
+      ],
+      "median_ms": 665.310459
+    },
+    {
+      "binary_sha256": "ccca237cab5ccf253c5d1761b60be61ecda683e4b1912bb075be9330e2edc4f1",
+      "locations": 6024,
+      "signature": "05a2f983db093700e1fa5508ea936e4bfe4b216f701b43eae1d57351d81c5854",
+      "samples_ms": [
+        15.942708,
+        14.705625,
+        14.484542
+      ],
+      "median_ms": 14.705625
+    }
+  ],
+  "size": 262144,
+  "files": 8
+}
