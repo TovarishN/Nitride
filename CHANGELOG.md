@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Global execution planning experiment (local branch)
+
+- Profile guarded singleton sequential, incremental, parallel, scalar-batch and SIMD engines plus fused policy subsets, choosing a disjoint architecture with bounded exact-cover search under a shared value-buffer budget. Gravity selects fusion plus incremental execution with a 64.1% lower modeled score and verifies 24,576 bitwise results. [Guide](docs/guides/global-execution-planning.md).
+
 ### Guarded computational fusion experiment (local branch)
 
 - Intern exact pure numeric operations across independently certified policy graphs on explicitly mapped inputs. Preserve each member’s output ABI, domain fallback, constraint checks and original failure identity. Gravity verifies 8,192 bitwise output pairs with 50% fewer intrinsic evaluations. [Guide](docs/guides/computational-fusion.md).

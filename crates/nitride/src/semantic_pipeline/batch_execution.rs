@@ -20,7 +20,7 @@ fn validate_capacity(capacity: usize) -> Result<(), BatchError> {
     }
 }
 impl CompiledPolicy {
-    fn batch_values(&self, capacity: usize) -> usize {
+    pub(super) fn batch_values(&self, capacity: usize) -> usize {
         let variants = [Variant::General, self.preferred()];
         let count = if self.preferred() == Variant::General {
             1

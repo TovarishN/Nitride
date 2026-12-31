@@ -410,6 +410,106 @@ pub(super) fn run(export: Option<&Path>) {
         )
         .unwrap();
     }
+    // Global planner: shared torque/telemetry inputs plus an independently
+    // held target for another controller. Profile a short trace; then verify
+    // a longer workload with the chosen architecture.
+    use nitride::semantic_pipeline::{
+        GlobalCosts, GlobalMode, GlobalOptions, GlobalStatus, synthesize_global_execution,
+    };
+    let other_mapping = [6, 1, 2, 3, 4, 5];
+    let descriptors = [
+        PolicyFusionMember {
+            policy: &regions[0],
+            inputs: &mapping,
+        },
+        PolicyFusionMember {
+            policy: &telemetry,
+            inputs: &mapping,
+        },
+        PolicyFusionMember {
+            policy: &regions[0],
+            inputs: &other_mapping,
+        },
+    ];
+    let global_rows: Vec<_> = (0..8192)
+        .map(|i| {
+            let [a, b, c, d, e, f] = row((i % 65) as f64 / 128.);
+            [a, b, c, d, e, f, 0.25]
+        })
+        .collect();
+    let global_trace: Vec<_> = global_rows.iter().map(|r| r.as_slice()).collect();
+    let global = synthesize_global_execution(
+        7,
+        &descriptors,
+        &global_trace[..128],
+        GlobalOptions {
+            capacity: 16,
+            costs: GlobalCosts {
+                scalar_operation: 100,
+                batch_scalar_operation: 100,
+                simd_pair: 200,
+                dependency_scan: 1,
+                input_compare: 1,
+                fusion_scan: 1,
+                batch_setup: 10,
+                worker_launch: 100,
+                barrier: 100,
+                buffer_byte: 0,
+            },
+            max_value_buffer_bytes: 4096,
+            parallel_workers: nitride::semantic_optimizer::parallel_workers_supported(2)
+                .then_some(2),
+            allow_simd: true,
+            profile_work_budget: 1_000_000,
+            search_work_budget: 10_000,
+        },
+    )
+    .unwrap();
+    assert_eq!(global.status, GlobalStatus::Compiled);
+    let global_plan = global.selected.unwrap();
+    assert_eq!(
+        global_plan
+            .groups()
+            .iter()
+            .map(|g| g.mode)
+            .collect::<Vec<_>>(),
+        [GlobalMode::Fused, GlobalMode::Incremental]
+    );
+    let mut optimized = global_plan.runner();
+    let mut refs = [regions[0].runner(), telemetry.runner(), regions[0].runner()];
+    for chunk in global_trace.chunks(16) {
+        let out = optimized.evaluate(chunk).unwrap();
+        for (r, input) in chunk.iter().enumerate() {
+            for (m, base) in refs.iter_mut().enumerate() {
+                let local = if m == 2 {
+                    [input[6], input[1], input[2], input[3], input[4], input[5]]
+                } else {
+                    input[..6].try_into().unwrap()
+                };
+                let (v, expected) = base.evaluate(&local).unwrap();
+                let (av, actual) = out.cell(r, m).unwrap().unwrap();
+                assert_eq!(v, av);
+                assert_eq!(expected[0].to_bits(), actual[0].to_bits());
+            }
+        }
+    }
+    let separate_cost: u128 = global
+        .candidates
+        .iter()
+        .filter(|g| g.mode == GlobalMode::Sequential)
+        .map(|g| g.execution_cost)
+        .sum();
+    let summary = format!(
+        "profile rows: 128\nverification rows: 8192\npolicy results: 24576\nsequential score: {separate_cost}\nselected objective: {:?}\nselected groups: {:?}\nprofile work: {}\nsearch work: {}\n",
+        global_plan.objective(),
+        global_plan.groups(),
+        global.profile_work,
+        global.search_work
+    );
+    println!("Gravity global schedule: {summary}");
+    if let Some(path) = &outdir {
+        std::fs::write(path.join("global-execution.txt"), summary).unwrap();
+    }
     let schedule_options = ScheduleOptions {
         costs: ScheduleCosts {
             intrinsics: IntrinsicCosts::uniform(10),

@@ -28,6 +28,16 @@ impl<'a> FusedPolicyRunner<'a> {
         input_count: usize,
         members: &[PolicyFusionMember<'a>],
     ) -> Result<Self, FusionError> {
+        if members.len() > crate::semantic_optimizer::MAX_FUSION_MEMBERS {
+            return Err(FusionError::Limit);
+        }
+        let parts: Vec<_> = members.iter().map(|m| (m.policy, m.inputs)).collect();
+        Self::new_mapped(input_count, &parts)
+    }
+    pub(super) fn new_mapped(
+        input_count: usize,
+        members: &[(&'a CompiledPolicy, &[usize])],
+    ) -> Result<Self, FusionError> {
         use crate::semantic_optimizer::{MAX_FUSION_MEMBERS, MAX_FUSION_VALUES};
         if members.is_empty()
             || members.len() > MAX_FUSION_MEMBERS
@@ -38,9 +48,8 @@ impl<'a> FusedPolicyRunner<'a> {
         let plans: Vec<_> = members
             .iter()
             .map(|m| {
-                m.policy
-                    .optimizer
-                    .candidate(m.policy.preferred)
+                m.0.optimizer
+                    .candidate(m.0.preferred)
                     .expect("selected variant")
                     .execution_plan()
             })
@@ -48,24 +57,25 @@ impl<'a> FusedPolicyRunner<'a> {
         let descriptors: Vec<_> = plans
             .iter()
             .zip(members)
-            .map(|(plan, m)| FusionMember {
-                plan,
-                inputs: m.inputs,
-            })
+            .map(|(plan, m)| FusionMember { plan, inputs: m.1 })
             .collect();
         let fused = FusedRunner::new(input_count, &descriptors)?;
         Ok(Self {
             fused,
-            members: members.iter().map(|m| m.policy).collect(),
-            fallback: members.iter().map(|m| m.policy.runner()).collect(),
-            mappings: members.iter().map(|m| m.inputs.to_vec()).collect(),
-            local_inputs: members.iter().map(|m| vec![0.; m.inputs.len()]).collect(),
+            members: members.iter().map(|m| m.0).collect(),
+            fallback: members.iter().map(|m| m.0.runner()).collect(),
+            mappings: members.iter().map(|m| m.1.to_vec()).collect(),
+            local_inputs: members.iter().map(|m| vec![0.; m.1.len()]).collect(),
             statuses: vec![Ok(Variant::General); members.len()],
             output: members
                 .iter()
-                .map(|m| vec![0.; m.policy.policy.plan().outputs().len()])
+                .map(|m| vec![0.; m.0.policy.plan().outputs().len()])
                 .collect(),
         })
+    }
+    /// Static preferred-graph counts, plus the most recent union evaluation.
+    pub fn stats(&self) -> crate::semantic_optimizer::FusionStats {
+        self.fused.stats()
     }
     pub fn evaluate(
         &mut self,

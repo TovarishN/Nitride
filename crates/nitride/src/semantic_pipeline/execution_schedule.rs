@@ -222,7 +222,7 @@ fn candidate(
 }
 /// Mutable numeric/flag buffer payload only. The runner also retains graph
 /// metadata, Vec headers, allocator overhead and control state, unpriced here.
-fn buffer_bytes(p: &CompiledPolicy, mode: ExecutionMode) -> usize {
+pub(super) fn buffer_bytes(p: &CompiledPolicy, mode: ExecutionMode) -> usize {
     let variants = [Variant::General, p.preferred()];
     let count = if p.preferred() == Variant::General {
         1
@@ -790,6 +790,61 @@ mod tests {
             .map(|i| [1. + f64::from(i) / 64., 0., 1.5])
             .collect();
         let trace: Vec<&[f64]> = rows.iter().map(|r| r.as_slice()).collect();
+        // The global planner must also be able to select this singleton
+        // parallel backend, independently of transition-state semantics.
+        use crate::semantic_pipeline::{
+            GlobalCosts, GlobalMode, GlobalOptions, PolicyFusionMember, synthesize_global_execution,
+        };
+        let region = &plan.partition().regions()[0];
+        let global = synthesize_global_execution(
+            3,
+            &[PolicyFusionMember {
+                policy: region,
+                inputs: &[0, 1, 2],
+            }],
+            &trace,
+            GlobalOptions {
+                capacity: 8,
+                costs: GlobalCosts {
+                    scalar_operation: 100,
+                    batch_scalar_operation: 100,
+                    simd_pair: 200,
+                    dependency_scan: 1,
+                    input_compare: 1,
+                    fusion_scan: 1,
+                    batch_setup: 10,
+                    worker_launch: 1,
+                    barrier: 1,
+                    buffer_byte: 0,
+                },
+                max_value_buffer_bytes: 4096,
+                parallel_workers: Some(2),
+                allow_simd: false,
+                profile_work_budget: 10000,
+                search_work_budget: 100,
+            },
+        )
+        .unwrap()
+        .selected
+        .unwrap();
+        assert_eq!(global.groups()[0].mode, GlobalMode::Parallel);
+        assert_eq!(global.objective().score, 64 * 102);
+        let mut global_runner = global.runner();
+        let mut base = region.runner();
+        for chunk in trace.chunks(8) {
+            let actual = global_runner.evaluate(chunk).unwrap();
+            for (i, row) in chunk.iter().enumerate() {
+                let (v, expected) = base.evaluate(row).unwrap();
+                let (av, got) = actual.cell(i, 0).unwrap().unwrap();
+                assert_eq!(v, av);
+                assert!(
+                    expected
+                        .iter()
+                        .zip(got)
+                        .all(|(a, b)| a.to_bits() == b.to_bits())
+                );
+            }
+        }
         let opts = ScheduleOptions {
             costs: ScheduleCosts {
                 intrinsics: IntrinsicCosts::uniform(100),

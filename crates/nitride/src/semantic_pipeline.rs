@@ -621,6 +621,8 @@ fn finish(
 
 mod batch_execution;
 pub use batch_execution::*;
+mod global_execution;
+pub use global_execution::*;
 mod fusion_execution;
 pub use fusion_execution::*;
 
@@ -751,6 +753,231 @@ mod tests {
         }
         let result = fused.evaluate(&[2., 0., 1.]).unwrap();
         assert_eq!(result.stats.evaluated, 3);
+    }
+
+    #[test]
+    fn global_planner_mixes_fusion_and_incremental_under_explicit_costs() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let synthesis =
+            Synthesis::parse(&format!("{SLOTS}{RULES}"), &algebra, &[&profile]).unwrap();
+        let policy = Policy::parse(POLICY, &synthesis).unwrap();
+        let id = |n| synthesis.slot_id(n).unwrap();
+        let domain = [interval(2., 2.), interval(0., 0.), interval(-1., 1.)];
+        let build = |goal| {
+            compile(
+                &policy,
+                PolicyRequest {
+                    search: Request {
+                        available: &[id("gain"), id("position"), id("target")],
+                        goals: &[id(goal)],
+                        context: &[algebra.id("Ready").unwrap()],
+                        budget: 10000,
+                        max_states: 100,
+                    },
+                    samples: &[],
+                },
+                CompileOptions {
+                    domain: &domain,
+                    weights: Weights {
+                        operations: 10,
+                        checks: 1,
+                        scratch_slots: 1,
+                    },
+                    proof_mode: ProofMode::SearchProven,
+                },
+            )
+            .unwrap()
+            .compiled
+            .unwrap()
+        };
+        let a = build("target");
+        let b = build("negative");
+        let c = build("spring");
+        let descriptors = [
+            PolicyFusionMember {
+                policy: &a,
+                inputs: &[0, 1, 2],
+            },
+            PolicyFusionMember {
+                policy: &b,
+                inputs: &[0, 1, 2],
+            },
+            PolicyFusionMember {
+                policy: &c,
+                inputs: &[0, 1, 3],
+            },
+        ];
+        let rows: Vec<_> = (0..32)
+            .map(|i| [2., 0., (i as f64 - 16.) / 16., 0.5])
+            .collect();
+        let refs: Vec<_> = rows.iter().map(|x| x.as_slice()).collect();
+        let options = GlobalOptions {
+            capacity: 7,
+            costs: GlobalCosts {
+                scalar_operation: 100,
+                batch_scalar_operation: 100,
+                simd_pair: 200,
+                dependency_scan: 1,
+                input_compare: 1,
+                fusion_scan: 1,
+                batch_setup: 10,
+                worker_launch: 100,
+                barrier: 100,
+                buffer_byte: 0,
+            },
+            max_value_buffer_bytes: 4096,
+            parallel_workers: None,
+            allow_simd: false,
+            profile_work_budget: 1_000_000,
+            search_work_budget: 10000,
+        };
+        let report = synthesize_global_execution(4, &descriptors, &refs, options).unwrap();
+        assert_eq!(report.status, GlobalStatus::Compiled);
+        let plan = report.selected.unwrap();
+        assert_eq!(
+            plan.groups()
+                .iter()
+                .map(|g| (&g.members, g.mode))
+                .collect::<Vec<_>>(),
+            [
+                (&vec![0, 1], GlobalMode::Fused),
+                (&vec![2], GlobalMode::Incremental)
+            ]
+        );
+        let mut runner = plan.runner();
+        let mut ordinary = [a.runner(), b.runner(), c.runner()];
+        let extra = [
+            [2., 0., 1.5, 0.5],
+            [2., 0., 0.5, f64::NAN],
+            [2., 0., -0., 0.5],
+        ];
+        let extra_refs: Vec<_> = extra.iter().map(|x| x.as_slice()).collect();
+        for chunk in refs.chunks(7).chain([extra_refs.as_slice()]) {
+            let actual = runner.evaluate(chunk).unwrap();
+            assert_eq!(actual.rows(), chunk.len());
+            assert_eq!(actual.members(), 3);
+            for (r, row) in chunk.iter().enumerate() {
+                for (m, base) in ordinary.iter_mut().enumerate() {
+                    let local = [row[0], row[1], row[if m == 2 { 3 } else { 2 }]];
+                    let bits = |(v, x): (Variant, &[f64])| {
+                        (v, x.iter().map(|x| x.to_bits()).collect::<Vec<_>>())
+                    };
+                    assert_eq!(
+                        actual.cell(r, m).unwrap().map(bits),
+                        base.evaluate(&local).map(bits)
+                    );
+                }
+            }
+            assert!(actual.cell(chunk.len(), 0).is_none());
+        }
+        assert!(runner.evaluate(&[&[]]).is_err());
+        assert_eq!(
+            synthesize_global_execution(
+                4,
+                &descriptors,
+                &refs,
+                GlobalOptions {
+                    profile_work_budget: 1,
+                    ..options
+                }
+            )
+            .unwrap()
+            .status,
+            GlobalStatus::ProfileBudgetExceeded
+        );
+        assert_eq!(
+            synthesize_global_execution(
+                4,
+                &descriptors,
+                &refs,
+                GlobalOptions {
+                    search_work_budget: 1,
+                    ..options
+                }
+            )
+            .unwrap()
+            .status,
+            GlobalStatus::SearchBudgetExceeded
+        );
+        assert_eq!(
+            synthesize_global_execution(
+                4,
+                &descriptors,
+                &refs,
+                GlobalOptions {
+                    max_value_buffer_bytes: 1,
+                    ..options
+                }
+            )
+            .unwrap()
+            .status,
+            GlobalStatus::NoFeasibleSchedule
+        );
+        assert!(matches!(
+            synthesize_global_execution(4, &descriptors, &extra_refs, options),
+            Err(GlobalError::TraceRejected {
+                row: 0,
+                member: 0,
+                ..
+            })
+        ));
+        let scalar_batch = synthesize_global_execution(
+            4,
+            &descriptors[..1],
+            &refs,
+            GlobalOptions {
+                costs: GlobalCosts {
+                    batch_scalar_operation: 1,
+                    dependency_scan: 1000,
+                    input_compare: 1000,
+                    ..options.costs
+                },
+                ..options
+            },
+        )
+        .unwrap()
+        .selected
+        .unwrap();
+        assert_eq!(scalar_batch.groups()[0].mode, GlobalMode::ScalarBatch);
+        let mut batch = scalar_batch.runner();
+        let actual = batch.evaluate(&extra_refs).unwrap();
+        let mut base = a.runner();
+        for (i, row) in extra_refs.iter().enumerate() {
+            assert_eq!(
+                actual.cell(i, 0).unwrap().map(|(v, x)| (v, x[0].to_bits())),
+                base.evaluate(&row[..3]).map(|(v, x)| (v, x[0].to_bits()))
+            );
+        }
+        if crate::semantic_optimizer::simd_available() {
+            let report = synthesize_global_execution(
+                4,
+                &descriptors[..1],
+                &refs,
+                GlobalOptions {
+                    allow_simd: true,
+                    costs: GlobalCosts {
+                        simd_pair: 1,
+                        dependency_scan: 1000,
+                        input_compare: 1000,
+                        ..options.costs
+                    },
+                    ..options
+                },
+            )
+            .unwrap();
+            let plan = report.selected.unwrap();
+            assert_eq!(plan.groups()[0].mode, GlobalMode::SimdBatch);
+            let mut runner = plan.runner();
+            let actual = runner.evaluate(&extra_refs).unwrap();
+            let mut base = a.runner();
+            for (i, row) in extra_refs.iter().enumerate() {
+                assert_eq!(
+                    actual.cell(i, 0).unwrap().map(|(v, x)| (v, x[0].to_bits())),
+                    base.evaluate(&row[..3]).map(|(v, x)| (v, x[0].to_bits()))
+                );
+            }
+        }
     }
 
     #[test]
