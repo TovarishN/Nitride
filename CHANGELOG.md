@@ -7,88 +7,88 @@ their linked reports.
 
 ## Unreleased
 
-### Global execution planning experiment (local branch)
+### Global execution planning experiment
 
 - Profile guarded singleton sequential, incremental, parallel, scalar-batch and SIMD engines plus fused policy subsets, choosing a disjoint architecture with bounded exact-cover search under a shared value-buffer budget. Gravity selects fusion plus incremental execution with a 64.1% lower modeled score and verifies 24,576 bitwise results. [Guide](docs/guides/global-execution-planning.md).
 
-### Guarded computational fusion experiment (local branch)
+### Guarded computational fusion experiment
 
 - Intern exact pure numeric operations across independently certified policy graphs on explicitly mapped inputs. Preserve each member’s output ABI, domain fallback, constraint checks and original failure identity. Gravity verifies 8,192 bitwise output pairs with 50% fewer intrinsic evaluations. [Guide](docs/guides/computational-fusion.md).
 
-### Guarded independent-instance batch execution experiment (local branch)
+### Guarded independent-instance batch execution experiment
 
 - Pack same-candidate computations into structure-of-arrays groups, compare ordered lowered structures by exact constants, and execute portable scalar or runtime-detected native two-lane SIMD kernels with one error/result per row. Policy and partition wrappers preserve original guard checks; Gravity verifies 8,192 independent rows. [Guide](docs/guides/batched-execution.md).
 
-### Bounded native parallel execution experiment (local branch)
+### Bounded native parallel execution experiment
 
 - Execute true dependency layers with bounded scoped workers and disjoint result storage, preserving binary64 output bits and original numeric error identity. Opt in to a third per-region execution mode with span, launch and barrier costs and explicit mutable-buffer payload accounting. [Guide](docs/guides/parallel-execution.md).
 
-### Certified execution schedule synthesis experiment (local branch)
+### Certified execution schedule synthesis experiment
 
 - Replay accepted workloads with ordinary and incremental guarded engines and select mixed per-region schedules under an explicit mutable-buffer payload constraint. Rank intrinsic-specific costs, change scans and payload prices with bounded global search. Gravity selects a sequential/incremental hybrid and verifies bitwise parity and rollback. [Guide](docs/guides/execution-schedule-synthesis.md).
 
-### Semantic execution plans experiment (local branch)
+### Semantic execution plans experiment
 
 - Decode lowered register reuse into immutable result dependencies, levels and lifetimes. Add guarded incremental Rust evaluation with bitwise change propagation and transactional per-region caches. Gravity avoids 4,411 intrinsic evaluations across 8,192 bitwise-matched calls. [Guide](docs/guides/semantic-execution-plan.md).
 
-### Target-aware certified synthesis experiment (local branch)
+### Target-aware certified synthesis experiment
 
 - Rank all eligible scalar core variants and certified strategy DAGs by caller-priced intrinsic, logical read/write, check and peak scratch costs, optionally combined with workload-aware joint partition and transition search. Add native advisory calibration and Gravity target-plan parity. [Guide](docs/guides/target-aware-synthesis.md).
 
-### Workload-aware joint synthesis experiment (local branch)
+### Workload-aware joint synthesis experiment
 
 - Rank certified partition/strategy assignments by integer visit-weighted core and dispatch cost, observed region switches, structural worst-case cost and split penalty. Full certification and fail-closed budgets remain unchanged. Gravity independently accounts for the workload-selected sequence. [Guide](docs/guides/joint-transition-synthesis.md#workload-aware-objective).
 
-### Joint strategy and transition synthesis experiment (local branch)
+### Joint strategy and transition synthesis experiment
 
 - Enumerate bounded midpoint-axis trees and all eligible ordered regional strategies, pruning incompatible adjacent-face assignments and strictly worse structural scores. Independently certify the selected optimum and withhold the executable on interrupted search. Gravity selects a compatible higher-cost alternative missed by independent optimization. [Guide](docs/guides/joint-transition-synthesis.md).
 
-### Certified region transitions experiment (local branch)
+### Certified region transitions experiment
 
 - Prove adjacent-face rounded output differences across selected regional DAGs with shared symbolic facts. Opt-in stateful Rust/C# wrappers enforce adjacency, minimum accepted-call dwell, and per-output step bounds, with no state or output publication on rejection. Gravity rejects a discontinuous partition and verifies a compatible torque-magnitude fixture through 128 switches. [Guide](docs/guides/certified-region-transitions.md).
 
-### Adaptive certified domains experiment (local branch)
+### Adaptive certified domains experiment
 
 - Bounded proof-only regional joint compilation subdivides a failed domain into disjoint binary64 boxes, retains per-cell proof/ranking evidence, and emits guarded Rust and C# dispatch only when the complete root is certified. Outside-root inputs are explicitly rejected. Gravity verifies two distinct region strategies where no single strategy is certifiable. [Guide](docs/guides/adaptive-certified-domains.md).
 
-### Correlation-aware semantic proof experiment (local branch)
+### Correlation-aware semantic proof experiment
 
 - Bounded sparse affine facts preserve shared finite value dependencies with conservative binary64 roundoff. Shared strategy admission and certificates prove more tolerances, while correlated min/max specialization retains exact signed-zero tie behavior. Gravity validates a correlated torque tolerance and relative clamp with Rust/checked DSL/emitted C# parity. [Guide](docs/guides/correlation-aware-proofs.md).
 
-### Proof-driven strategy search experiment (local branch)
+### Proof-driven strategy search experiment
 
 - Incrementally certify immutable strategy prefixes, continue beyond an unproven sample winner, accept proof-only requests, and distinguish proof rejection from search exhaustion. Joint search ranks certified ordered goal prefixes by optimized structural core counts under optional hard preferred-core limits, with no provisional winner on exhaustion. Gravity passes standalone Rust/DSL/C# differential verification. [Guide](docs/guides/proof-driven-search.md).
 
-### Unified semantic pipeline experiment (local branch)
+### Unified semantic pipeline experiment
 
 - Directly lower selected .nsynth/.npolicy strategies into the shared optimizer, retaining hidden constraint roots, capability witnesses and rule/source identities. A single compile API distinguishes search exhaustion, no plan and unproven selected strategies; guarded Rust and C# dispatch enforce the same policy before publishing public outputs. Gravity verifies strict/fast/wider-domain behavior end-to-end. [Guide](docs/guides/unified-semantic-pipeline.md).
 
-### Domain-certified semantic optimization experiment (local branch)
+### Domain-certified semantic optimization experiment
 
 - Conservative finite binary64 interval proofs enable output-only dead computation elimination and exact range-selected min/max branches. Generated alternatives use live scratch registers, Pareto/weighted selection, workload-local empirical calibration and checked domain dispatch with general fallback. Gravity differential fixtures verify output bits and original failure identity. [Guide](docs/guides/semantic-optimizer.md).
 
-### Constraint-aware synthesis experiment (local branch)
+### Constraint-aware synthesis experiment
 
 - Versioned .npolicy declarations specify additive resource estimates and budgets, finite role ranges, and same-type absolute tolerances. The planner preserves alternative producer histories, distinguishes bounded exhaustion from infeasibility for supplied samples, and emits guarded Rust/C# execution. Standalone Gravity strategy selection differentiates full PD and explicitly approximate spring-only plans. [Guide](docs/guides/constraint-aware-synthesis.md).
 
-### Multi-input typed synthesis experiment (local branch)
+### Multi-input typed synthesis experiment
 
 - Versioned .nsynth declarations specify named typed roles and certified operation mappings. A bounded deterministic search selects joint least-cost multi-output programs with shared intermediates, explicit static prerequisites and distinct exhaustion results. Reusable finite evaluation and checked C# emission pass the standalone Gravity controller differential fixture. [Guide](docs/guides/multi-input-synthesis.md).
 
-### Typed relation algebra experiment (local branch)
+### Typed relation algebra experiment
 
 - Catalog-grounded .nrel declarations connect typed concepts and operations with explicit capabilities. Bounded proof queries, conflict diagnostics and costed unary composition preserve typed endpoints, prerequisites and source evidence. A cross-catalog parametric design angle fixture drives the Gravity controller through a selected conversion chain. [Guide](docs/guides/typed-relations.md).
 
-### Declarative semantics experiment (local branch)
+### Declarative semantics experiment
 
 - Versioned .nsem semantic profiles bind exact catalog signatures to admitted numeric intrinsics, domain capability tags and derivative eligibility. Named guarded transformations preserve finite-f64 bits, trace, nominal types and failure order. Seven proof templates reduced the fixture from 12 to 5 computation slots; 4,096 Rust and 4,096 emitted C# differential cases passed. [Guide](docs/guides/declarative-semantics.md).
 
-### Semantic engineering experiment (local branch)
+### Semantic engineering experiment
 
 - Checked numeric semantic graph retains original operations, nominal types, dependencies and provenance. Typed constraint composition, bounded grid optimization and forward-mode differentiation operate over it. Explicit sparse scheduling preserves trace/failure semantics; local synthetic graph benchmark shows a 25.68x sparse-update speedup, not a simulator speedup. [Guide](docs/guides/semantic-graph.md).
 - Opt-in generated controller adapter compiles against Gravity MotorIntent and passes a standalone physics fixture; full simulator integration is not yet verified.
 
-### Gravity controller experiment (local branch)
+### Gravity controller experiment
 
 - Explicit `host input` catalog values require an embedding provider. Pure numeric min/max handlers have defined tie behavior.
 - Experimental typed numeric plans support finite inputs, dependency-aware caching, constant folding, common-subexpression reuse, trace origins and checked C# emission. [Gravity controller](examples/gravity-controller/README.md).
