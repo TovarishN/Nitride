@@ -1,0 +1,12 @@
+catalog module JointLimits
+{
+  type Angle;
+  type Duration;
+  operation Angle(Scalar) : Angle = host identity;
+  operation Duration(Scalar) : Duration = host identity;
+  interface Limits version 1 {
+    operation Clamp(Angle, Angle) : Angle;
+  }
+  let Let(Value);
+  show Show(Value);
+}

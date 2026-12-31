@@ -1,0 +1,15 @@
+tests version 1 {
+  project "nitride.nproj";
+  test "clamp target" {
+    source <[let hip : Angle = angle(90); clamp(angle(120), hip);]>;
+    expect compile accept;
+  }
+  test "reject duration as angle" {
+    source <[clamp(duration(120), angle(90));]>;
+    expect compile reject;
+  }
+  test "reject missing joint" {
+    source <[clamp(angle(120), missing);]>;
+    expect compile reject;
+  }
+}
