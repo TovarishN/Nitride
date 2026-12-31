@@ -103,9 +103,68 @@ pub struct JointTransitionOptions<'a> {
     /// Added to the sum of preferred direct-core scores for each split.
     pub split_penalty: u64,
 }
+/// A weighted observed input row (not a proof sample).
+#[derive(Clone, Copy, Debug)]
+pub struct WorkloadPoint<'a> {
+    pub inputs: &'a [f64],
+    pub visits: u32,
+}
+/// Observed directed transition between point indices.
+#[derive(Clone, Copy, Debug)]
+pub struct WorkloadEdge {
+    pub from: usize,
+    pub to: usize,
+    pub count: u32,
+}
+/// Integer cost model in caller-defined structural units. Observations
+/// influence ranking only; all regions still require full certification.
+#[derive(Clone, Copy, Debug)]
+pub struct JointWorkload<'a> {
+    pub points: &'a [WorkloadPoint<'a>],
+    pub edges: &'a [WorkloadEdge],
+    pub dispatch_cost: u32,
+    pub switch_cost: u32,
+    pub worst_case_weight: u32,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WorkloadCost {
+    pub core: u128,
+    pub dispatch: u128,
+    pub switches: u128,
+    pub split: u128,
+    /// Maximum core + dispatch cost across *all* leaves.
+    pub worst_case: u128,
+}
+impl WorkloadCost {
+    pub fn total(self, worst_case_weight: u32) -> u128 {
+        self.core
+            + self.dispatch
+            + self.switches
+            + self.split
+            + self.worst_case * u128::from(worst_case_weight)
+    }
+}
+const MAX_WORKLOAD_ROWS: usize = 4096;
+fn contains(domain: &[Interval], inputs: &[f64]) -> bool {
+    domain.len() == inputs.len() && domain.iter().zip(inputs).all(|(i, &v)| i.contains(v))
+}
+impl JointWorkload<'_> {
+    fn valid(self, domain: &[Interval]) -> bool {
+        !self.points.is_empty()
+            && self.points.len() <= MAX_WORKLOAD_ROWS
+            && self.edges.len() <= MAX_WORKLOAD_ROWS
+            && self.points.iter().any(|p| p.visits > 0)
+            && self.points.iter().all(|p| contains(domain, p.inputs))
+            && self
+                .edges
+                .iter()
+                .all(|e| e.from < self.points.len() && e.to < self.points.len())
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JointTransitionError {
     InvalidLimits,
+    InvalidWorkload,
     Transition(TransitionError),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +236,8 @@ pub struct JointTransitionResult {
     /// Published only after exhaustive (or soundly score-pruned) search
     /// and independent final boundary re-certification.
     pub objective: Option<JointObjective>,
+    /// Cost decomposition, only for a successfully certified workload optimum.
+    pub workload_cost: Option<WorkloadCost>,
     pub boundary: Option<BoundaryAnalysis>,
     pub compiled: Option<CompiledTransitions>,
 }
@@ -203,6 +264,7 @@ struct Partial {
     decisions: Vec<Decision>,
     score: u128,
     declared_cost: u64,
+    workload_cost: WorkloadCost,
 }
 impl Partial {
     fn objective(&self) -> JointObjective {
@@ -221,6 +283,8 @@ struct Search<'a, 'b, 'c, 'd> {
     policy: &'a Policy<'b, 'c>,
     request: Request<'d>,
     options: JointTransitionOptions<'d>,
+    workload: Option<JointWorkload<'d>>,
+    visits: Vec<u128>,
     cell_index: HashMap<Vec<(u64, u64)>, usize>,
     cells: Vec<JointCellEvidence>,
     candidates: Vec<Vec<RegionalCandidate>>,
@@ -302,6 +366,17 @@ impl Search<'_, '_, '_, '_> {
         if collection.overflow {
             return Err(Stop::Exhausted(JointExhaustion::CandidateLimit));
         }
+        let visits = if let Some(w) = self.workload {
+            self.spend(w.points.len() * (1 + domain.len()))?;
+            w.points
+                .iter()
+                .filter(|p| contains(domain, p.inputs))
+                .map(|p| u128::from(p.visits))
+                .sum()
+        } else {
+            0
+        };
+        self.visits.push(visits);
         self.stats.cached_candidates += collection.candidates.len();
         self.candidates.push(collection.candidates);
         self.cell_index.insert(key, id);
@@ -383,7 +458,16 @@ impl Search<'_, '_, '_, '_> {
             self.spend(1)?;
             self.stats.candidate_choices += 1;
             let c = &self.candidates[cell][candidate];
-            let score = partial.score + u128::from(c.score);
+            let mut breakdown = partial.workload_cost;
+            let score = if let Some(w) = self.workload {
+                let dispatch = next.depth as u128 * u128::from(w.dispatch_cost);
+                breakdown.core += self.visits[cell] * u128::from(c.score);
+                breakdown.dispatch += self.visits[cell] * dispatch;
+                breakdown.worst_case = breakdown.worst_case.max(u128::from(c.score) + dispatch);
+                breakdown.total(w.worst_case_weight)
+            } else {
+                partial.score + u128::from(c.score)
+            };
             let cost = partial.declared_cost + c.cost;
             if self.best.as_ref().is_some_and(|best| score > best.score) {
                 self.stats.score_pruned += 1;
@@ -400,6 +484,7 @@ impl Search<'_, '_, '_, '_> {
             if compatible {
                 let mut branch = partial.clone();
                 branch.score = score;
+                branch.workload_cost = breakdown;
                 branch.declared_cost = cost;
                 branch.choices.push(choice);
                 branch.decisions.push(Decision::Leaf);
@@ -419,6 +504,27 @@ impl Search<'_, '_, '_, '_> {
                 self.stats.split_choices += 1;
                 let mut branch = partial.clone();
                 branch.score += u128::from(self.options.split_penalty);
+                if let Some(w) = self.workload {
+                    // Charge each observed edge exactly once, at the LCA of
+                    // its endpoint leaves. Edges staying in a leaf cost zero.
+                    self.spend(w.edges.len() * (1 + 2 * next.domain.len()))?;
+                    let crossings: u128 = w
+                        .edges
+                        .iter()
+                        .filter(|e| {
+                            let a = w.points[e.from].inputs;
+                            let b = w.points[e.to].inputs;
+                            contains(&next.domain, a)
+                                && contains(&next.domain, b)
+                                && ((a[split.axis] <= split.threshold)
+                                    != (b[split.axis] <= split.threshold))
+                        })
+                        .map(|e| u128::from(e.count))
+                        .sum();
+                    branch.workload_cost.switches += crossings * u128::from(w.switch_cost);
+                    branch.workload_cost.split += u128::from(self.options.split_penalty);
+                    branch.score = branch.workload_cost.total(w.worst_case_weight);
+                }
                 branch.decisions.push(Decision::Split(split));
                 branch.pending.push(Pending {
                     domain: right,
@@ -458,6 +564,26 @@ pub fn compile_joint_transitions(
     request: Request<'_>,
     options: JointTransitionOptions<'_>,
 ) -> Result<JointTransitionResult, JointTransitionError> {
+    compile_joint_impl(policy, request, options, None)
+}
+
+/// Jointly optimize the observed weighted core, dispatch and switch costs,
+/// plus split penalty and weighted worst-case structural execution cost.
+pub fn compile_workload_transitions(
+    policy: &Policy<'_, '_>,
+    request: Request<'_>,
+    options: JointTransitionOptions<'_>,
+    workload: JointWorkload<'_>,
+) -> Result<JointTransitionResult, JointTransitionError> {
+    compile_joint_impl(policy, request, options, Some(workload))
+}
+
+fn compile_joint_impl<'a>(
+    policy: &Policy<'_, '_>,
+    request: Request<'a>,
+    options: JointTransitionOptions<'a>,
+    workload: Option<JointWorkload<'a>>,
+) -> Result<JointTransitionResult, JointTransitionError> {
     if !(1..=MAX_CELLS).contains(&options.max_cells)
         || !(1..=MAX_CANDIDATES).contains(&options.max_candidates)
         || !(1..=MAX_COMBINATION_WORK).contains(&options.combination_work_budget)
@@ -468,10 +594,15 @@ pub fn compile_joint_transitions(
         .map_err(|e| JointTransitionError::Transition(TransitionError::Partition(e)))?;
     validate_transition_options(request.goals.len(), options.transitions)
         .map_err(JointTransitionError::Transition)?;
+    if workload.is_some_and(|w| !w.valid(options.partition.domain)) {
+        return Err(JointTransitionError::InvalidWorkload);
+    }
     let mut search = Search {
         policy,
         request,
         options,
+        workload,
+        visits: vec![],
         cell_index: HashMap::new(),
         cells: vec![],
         candidates: vec![],
@@ -488,6 +619,7 @@ pub fn compile_joint_transitions(
         decisions: vec![],
         score: 0,
         declared_cost: 0,
+        workload_cost: WorkloadCost::default(),
     });
     let mut result = JointTransitionResult {
         status: JointTransitionStatus::NoCompatiblePlan,
@@ -496,6 +628,7 @@ pub fn compile_joint_transitions(
         cells: search.cells,
         first_rejection: search.first_rejection,
         objective: None,
+        workload_cost: None,
         boundary: None,
         compiled: None,
     };
@@ -539,6 +672,7 @@ pub fn compile_joint_transitions(
         TransitionStatus::Compiled => {
             result.status = JointTransitionStatus::Compiled;
             result.objective = Some(objective);
+            result.workload_cost = workload.map(|_| best.workload_cost);
             result.compiled = certified.compiled;
         }
         TransitionStatus::BoundaryBudgetExceeded => {
@@ -858,6 +992,189 @@ mod tests {
             })
         );
         assert_eq!(joint.compiled.unwrap().partition().regions().len(), 2);
+        // A weighted observation profile favors specialization when the
+        // switch cost is low, but the same certified root when it is high.
+        let points = [
+            WorkloadPoint {
+                inputs: &[1.0, 0.0, 2.0],
+                visits: 10,
+            },
+            WorkloadPoint {
+                inputs: &[1.0f64.next_up(), 0.0, 2.0],
+                visits: 1,
+            },
+        ];
+        let edges = [
+            WorkloadEdge {
+                from: 0,
+                to: 1,
+                count: 2,
+            },
+            WorkloadEdge {
+                from: 1,
+                to: 0,
+                count: 3,
+            },
+            WorkloadEdge {
+                from: 0,
+                to: 0,
+                count: 500,
+            },
+        ];
+        let workload = JointWorkload {
+            points: &points,
+            edges: &edges,
+            dispatch_cost: 1,
+            switch_cost: 1,
+            worst_case_weight: 2,
+        };
+        let profiled = compile_workload_transitions(&policy, request, options, workload).unwrap();
+        assert_eq!(
+            profiled.workload_cost,
+            Some(WorkloadCost {
+                core: 11,
+                dispatch: 11,
+                switches: 5,
+                split: 0,
+                worst_case: 2,
+            })
+        );
+        assert_eq!(profiled.objective.unwrap().score, 31);
+        assert_eq!(profiled.objective.unwrap().leaves, 2);
+        let expensive_switch = compile_workload_transitions(
+            &policy,
+            request,
+            options,
+            JointWorkload {
+                switch_cost: 4,
+                ..workload
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            expensive_switch.workload_cost,
+            Some(WorkloadCost {
+                core: 33,
+                dispatch: 0,
+                switches: 0,
+                split: 0,
+                worst_case: 3,
+            })
+        );
+        assert_eq!(expensive_switch.objective.unwrap().score, 39);
+        assert_eq!(expensive_switch.objective.unwrap().leaves, 1);
+        // A completely unvisited right region still needs certification
+        // and contributes to the worst-case cost.
+        let unseen = compile_workload_transitions(
+            &policy,
+            request,
+            options,
+            JointWorkload {
+                points: &points[..1],
+                edges: &[],
+                ..workload
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            unseen.workload_cost,
+            Some(WorkloadCost {
+                core: 10,
+                dispatch: 10,
+                switches: 0,
+                split: 0,
+                worst_case: 2,
+            })
+        );
+        assert_eq!(unseen.compiled.unwrap().partition().regions().len(), 2);
+        // Dispatch cost alone can make specialization unprofitable.
+        let dispatch_heavy = compile_workload_transitions(
+            &policy,
+            request,
+            options,
+            JointWorkload {
+                dispatch_cost: 5,
+                ..workload
+            },
+        )
+        .unwrap();
+        assert_eq!(dispatch_heavy.objective.unwrap().leaves, 1);
+        let repeated = compile_workload_transitions(&policy, request, options, workload).unwrap();
+        assert_eq!(repeated.objective, profiled.objective);
+        assert_eq!(
+            repeated.compiled.unwrap().emit_csharp(),
+            profiled.compiled.unwrap().emit_csharp()
+        );
+        let interrupted = compile_workload_transitions(
+            &policy,
+            request,
+            JointTransitionOptions {
+                combination_work_budget: profiled.stats.combination_work - 1,
+                ..options
+            },
+            workload,
+        )
+        .unwrap();
+        assert_eq!(
+            interrupted.exhaustion,
+            Some(JointExhaustion::CombinationWork)
+        );
+        assert!(
+            interrupted.compiled.is_none()
+                && interrupted.objective.is_none()
+                && interrupted.workload_cost.is_none()
+        );
+        for malformed in [
+            JointWorkload {
+                points: &[],
+                ..workload
+            },
+            JointWorkload {
+                points: &[WorkloadPoint {
+                    inputs: &[f64::NAN, 0.0, 2.0],
+                    visits: 1,
+                }],
+                edges: &[],
+                ..workload
+            },
+            JointWorkload {
+                points: &[WorkloadPoint {
+                    inputs: &[3.0, 0.0, 2.0],
+                    visits: 1,
+                }],
+                edges: &[],
+                ..workload
+            },
+            JointWorkload {
+                points: &[WorkloadPoint {
+                    inputs: &[1.0],
+                    visits: 1,
+                }],
+                edges: &[],
+                ..workload
+            },
+            JointWorkload {
+                points: &[WorkloadPoint {
+                    inputs: &[1.0, 0.0, 2.0],
+                    visits: 0,
+                }],
+                edges: &[],
+                ..workload
+            },
+            JointWorkload {
+                edges: &[WorkloadEdge {
+                    from: 0,
+                    to: 2,
+                    count: 1,
+                }],
+                ..workload
+            },
+        ] {
+            assert_eq!(
+                compile_workload_transitions(&policy, request, options, malformed).unwrap_err(),
+                JointTransitionError::InvalidWorkload
+            );
+        }
         // Increasing split cost makes the certified unsplit root optimal.
         let root = compile_joint_transitions(
             &policy,

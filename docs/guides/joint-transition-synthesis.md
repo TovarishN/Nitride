@@ -205,3 +205,97 @@ Use a locally installed net8.0 reference pack (verified on SDK 8.0.410).
 Exports include generated guarded C#, per-region checked DSL and rule
 maps, rejected local and accepted joint face evidence, objective,
 search counters and first pair rejection.
+
+## Workload-aware objective
+
+Use `compile_workload_transitions(policy, request, options, workload)`
+instead of `compile_joint_transitions` to rank the same certified search
+space by a finite observation profile. The original structural API and
+objective are unchanged.
+
+```rust
+use nitride::semantic_pipeline::{JointWorkload, WorkloadPoint, WorkloadEdge};
+
+let points = [
+    WorkloadPoint { inputs: &[0.25, 0.0, 1.0, 4.0, 2.0, 4.0], visits: 100 },
+    WorkloadPoint { inputs: &[0.75, 0.0, 1.0, 4.0, 2.0, 4.0], visits: 20 },
+];
+let edges = [
+    WorkloadEdge { from: 0, to: 1, count: 10 },
+    WorkloadEdge { from: 1, to: 0, count: 10 },
+];
+let workload = JointWorkload {
+    points: &points,
+    edges: &edges,
+    dispatch_cost: 2,
+    switch_cost: 5,
+    worst_case_weight: 3,
+};
+```
+
+Rows use the request input ABI, must be finite and inside the root domain.
+At most 4,096 rows and 4,096 directed edges are admitted. At least one row
+must have nonzero visits. Edges refer to valid row indices. Zero counts,
+duplicate rows and duplicate edges are allowed and additive. Counts are
+independently supplied observations; the API does not require that they
+form a realizable sequence or validate guard acceptance of each edge.
+Malformed observations return InvalidWorkload.
+
+For each leaf let C be its preferred weighted direct-core score, D its
+depth, and V the sum of visits in its box. The first objective component is:
+
+- sum of V times C (weighted core execution);
+- sum of V times D times dispatch_cost (tree comparisons);
+- sum of counts of edges whose endpoints land in different leaves times
+  switch_cost (region switches, not distinct rule identities);
+- split_penalty times internal node count;
+- worst_case_weight times max over **every** leaf of C + D times dispatch_cost.
+
+Declared cost and leaf count still break ties. All objective arithmetic
+uses integer units and u128 accumulation; no floating-point probability
+roundoff enters ranking. The points' visits and transitions' counts should
+use consistent observation windows for meaningful comparisons. Scaling
+counts relative to split and worst-case weights changes the objective.
+
+Each observed edge is charged once at the lowest common ancestor of its
+endpoint leaves; within-leaf edges cost zero. Cell visit counts are cached.
+Profile scans charge combination work proportional to row/edge count and
+input dimension. Every partial score term is nonnegative and the partial
+maximum cannot decrease, so strictly-worse score pruning remains sound.
+An exhausted search still withholds the executable, objective and
+WorkloadCost decomposition.
+
+The preferred core variant remains the lowest eligible weighted structural
+score for its strategy: changing it to a more expensive equivalent core
+cannot improve this nonnegative objective. Unvisited boxes still need
+full certificates and participate in worst-case accounting. Proofs,
+boundary rules, runtime guards and final independent certification are
+unchanged. This is profile-guided **structural** optimization, not measured
+latency or WCET, and does not model guard/fallback overhead, cache behavior,
+instruction-specific timings or transition-state migration. The model
+predicts costs of the supplied visits and region switches, not arbitrary
+future accepted trajectories.
+
+A regression fixture demonstrates that a split with two one-operation
+strategies costs 31 versus 39 for the certified three-operation root
+under a low switch cost. Increasing the switch cost to 4 makes the root
+optimal (split score 46). Higher dispatch cost also selects the root.
+
+The Gravity fixture aggregates its 8,192-call sequence into 128 points
+and 128 directed edges, accounting for the missing final wraparound.
+It independently executes the workload-selected plan and checks costs
+against observed region IDs and switches:
+
+| Component | Score |
+|---|---:|
+| Weighted core | 472,960 |
+| Dispatch | 16,384 |
+| Switches (128 × 5) | 640 |
+| Split | 5 |
+| Worst-case core + dispatch (unweighted) | 77 |
+| Total (worst-case weight 3) | 490,220 |
+
+Both compatible leaves remain necessary, and the selected workload plan
+matches the structural plan bitwise across the same sequence. The example
+exports workload.txt with the model's objective, decomposition and stats.
+These values are model units, not timing measurements.

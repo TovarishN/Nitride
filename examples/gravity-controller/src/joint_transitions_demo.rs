@@ -7,9 +7,10 @@ use nitride::{
     semantic_graph::Graph,
     semantic_optimizer::{Interval, Variant, Weights},
     semantic_pipeline::{
-        CoreLimits, JointTransitionOptions, JointTransitionStatus, OutputLimit, PartitionOptions,
-        TransitionOptions, TransitionRunError, TransitionState, TransitionStatus,
-        compile_joint_transitions, compile_transitioned,
+        CoreLimits, JointTransitionOptions, JointTransitionStatus, JointWorkload, OutputLimit,
+        PartitionOptions, TransitionOptions, TransitionRunError, TransitionState, TransitionStatus,
+        WorkloadCost, WorkloadEdge, WorkloadPoint, compile_joint_transitions, compile_transitioned,
+        compile_workload_transitions,
     },
     synthesis::{Request, Synthesis, constrained::Policy},
 };
@@ -144,10 +145,68 @@ pub(super) fn run(export: Option<&Path>) {
             .iter()
             .any(|s| s.rule.name == "reflect")
     );
+    // Aggregate the exact 8192-call periodic trace, including the final
+    // missing wraparound edge. Counts are ranking evidence, not proofs.
+    let rows: Vec<_> = (0..128).map(sample).collect();
+    let points: Vec<_> = rows
+        .iter()
+        .map(|inputs| WorkloadPoint { inputs, visits: 64 })
+        .collect();
+    let edges: Vec<_> = (0..128)
+        .map(|i| WorkloadEdge {
+            from: i,
+            to: (i + 1) % 128,
+            count: if i == 127 { 63 } else { 64 },
+        })
+        .collect();
+    let workload = JointWorkload {
+        points: &points,
+        edges: &edges,
+        dispatch_cost: 2,
+        switch_cost: 5,
+        worst_case_weight: 3,
+    };
+    let workload_result =
+        compile_workload_transitions(&policy, request, options, workload).unwrap();
+    assert_eq!(workload_result.status, JointTransitionStatus::Compiled);
+    let workload_plan = workload_result.compiled.unwrap();
+    let workload_cost = workload_result.workload_cost.unwrap();
+    let workload_objective = workload_result.objective.unwrap();
+    // Independently count the selected regions and observed transitions using
+    // the executable, rather than the optimizer's tree-search accounting.
+    let scores: Vec<_> = workload_plan
+        .partition()
+        .regions()
+        .iter()
+        .map(|p| {
+            let m = p
+                .variants()
+                .into_iter()
+                .find(|v| v.variant == p.preferred())
+                .unwrap()
+                .metrics;
+            (10 * m.operations + m.checks + m.scratch_slots) as u128
+        })
+        .collect();
+    assert_eq!(scores.len(), 2);
+    let mut measured = WorkloadCost {
+        split: 5,
+        worst_case: *scores.iter().max().unwrap() + 2,
+        ..WorkloadCost::default()
+    };
+    let mut workload_runner = workload_plan.runner();
     let mut graphs = vec![];
     let outdir = export.map(|p| p.join("joint-transitions"));
     if let Some(path) = &outdir {
         std::fs::create_dir_all(path).unwrap();
+        std::fs::write(
+            path.join("workload.txt"),
+            format!(
+                "objective: {workload_objective:?}\ncost: {workload_cost:?}\nstats: {:?}",
+                workload_result.stats
+            ),
+        )
+        .unwrap();
         std::fs::write(
             path.join("NitrideTransitionPlan.cs"),
             compiled.emit_csharp(),
@@ -186,6 +245,15 @@ pub(super) fn run(export: Option<&Path>) {
         if before.is_some_and(|s| s.region != region) {
             switches += 1;
         }
+        let previous = workload_runner.state();
+        let (choice, workload_out) = workload_runner.evaluate(&input).unwrap();
+        assert_eq!(choice.region, region);
+        assert_eq!(workload_out[0].to_bits(), out[0].to_bits());
+        measured.core += scores[choice.region];
+        measured.dispatch += 2;
+        if previous.is_some_and(|s| s.region != choice.region) {
+            measured.switches += 5;
+        }
         let expected = original[region].evaluate(&input).unwrap();
         let reference = checked[region].evaluate(&input).unwrap();
         let spring = input[3] * (input[0] - input[1]);
@@ -208,6 +276,14 @@ pub(super) fn run(export: Option<&Path>) {
         assert_eq!(out[0].to_bits(), torque.to_bits());
     }
     assert_eq!(switches, 128);
+    assert_eq!(measured, workload_cost);
+    assert_eq!(
+        measured.total(workload.worst_case_weight),
+        workload_objective.score
+    );
+    println!(
+        "workload transitions: {workload_objective:?}, {workload_cost:?}; 8192 independently counted executions and {switches} switches"
+    );
     runner.reset();
     runner.evaluate(&row(0.46875)).unwrap();
     assert_eq!(

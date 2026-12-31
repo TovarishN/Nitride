@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Workload-aware joint synthesis experiment (local branch)
+
+- Rank certified partition/strategy assignments by integer visit-weighted core and dispatch cost, observed region switches, structural worst-case cost and split penalty. Full certification and fail-closed budgets remain unchanged. Gravity independently accounts for the workload-selected sequence. [Guide](docs/guides/joint-transition-synthesis.md#workload-aware-objective).
+
 ### Joint strategy and transition synthesis experiment (local branch)
 
 - Enumerate bounded midpoint-axis trees and all eligible ordered regional strategies, pruning incompatible adjacent-face assignments and strictly worse structural scores. Independently certify the selected optimum and withhold the executable on interrupted search. Gravity selects a compatible higher-cost alternative missed by independent optimization. [Guide](docs/guides/joint-transition-synthesis.md).
