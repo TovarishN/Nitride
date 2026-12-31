@@ -13,3 +13,23 @@ Primary checkout preserved. Open Brain unavailable; existing sources authoritati
 Scope: correlations among immutable finite arithmetic values; not an arbitrary
 SMT solver, real-number reassociation or proof of arbitrary physical constraints.
 Runtime guards/fallback remain mandatory.
+
+## Completion ledger
+
+- M1 2ceffdf: sparse affine facts, conservative rounded residuals, opaque
+  fallback, sampled exponent-range and exact identity/independence tests.
+- M2 0b9f61c: shared proof facts, finite cancellation, correlated difference
+  queries and policy certificates, exact min/max specialization with source
+  evidence; 34 facade tests and existing Gravity tests passed.
+- M3 b5c8532: proof-only and joint Gravity fixture certifies desired minus
+  spring torque near [-1, -0.5], exact final torque difference [0, 0],
+  specializes eight to four operations with two scratch slots. 8,192
+  Rust/checked DSL/handwritten cases passed; emitted .NET 8.0.410 build clean
+  (zero warnings/errors) and 8,192 independent C# cases passed.
+- M4: workspace tests 1,051 passed, zero failed, three ignored; cargo fmt
+  clean; all-target/all-feature workspace Clippy passed with warnings
+  denied and existing collapsible_if allowance (Rust 1.101.0).
+  [Guide](../../guides/correlation-aware-proofs.md) records assumptions,
+  proof limitations and reproducible commands.
+
+Local-only verification; primary checkout preserved, no push or merge.

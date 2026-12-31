@@ -45,8 +45,8 @@ numeric predicates.
 
 ## Proof admission
 
-Each candidate keeps bounds for its immutable roles. The shared optimizer
-interval transfer checks the next admitted pure operation for finite
+Each candidate keeps bounds and bounded affine facts for its immutable roles. The shared optimizer
+proof transfer checks the next admitted pure operation for finite
 execution. As soon as all roles of a predicate exist, its bounds must
 certify the range or tolerance. A finite role compared with itself has zero
 difference. If proof is missing, that producer prefix is pruned: later rules
@@ -58,9 +58,10 @@ Rejected proof prefixes have separate counts and first numeric/predicate
 evidence. Numeric failures identify the rule and source span and an unknown
 reason; predicate failures identify the constraint index/span, relevant
 bound (possibly unknown), required interval, and triggering rule if any.
-These are proof failures, not automatically counterexamples. Rectangular
-intervals can lose correlations; no arbitrary relational proof or continuous
-constraint narrowing is performed.
+These are proof failures, not automatically counterexamples. The newer
+[correlation-aware calculus](correlation-aware-proofs.md) preserves bounded
+affine dependencies; no arbitrary relational proof or continuous constraint
+narrowing is performed.
 
 ## Joint objective and bounds
 

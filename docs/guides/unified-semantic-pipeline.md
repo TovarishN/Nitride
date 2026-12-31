@@ -71,7 +71,7 @@ A policy range is certified if the inferred value interval lies completely
 inside the requested range and all numeric operations are finite. A tolerance
 is certified using a correctly rounded subtraction interval contained in
 [-tolerance, tolerance]; a role compared with itself has exact zero
-difference if its value is finite. Other correlations are not inferred.
+difference if its value is finite. [Correlation-aware proofs](correlation-aware-proofs.md) now preserve bounded affine dependencies and rounded difference enclosures.
 Unknown bounds, potential overflow or zero division, or an enclosure too
 wide for the policy are **unproven**, not necessarily false.
 
@@ -175,4 +175,4 @@ done
 
 Exports include selected checked DSL (for testing), generated C#,
 rule-map TSV, certificate/provenance report and expected failing rule.
-Certified alternative search and joint structural objectives are now available in [proof-driven strategy search](proof-driven-search.md). Future work includes richer correlated proofs, dynamic replanning and actual Gravity integration.
+Certified alternative search and joint structural objectives are now available in [proof-driven strategy search](proof-driven-search.md). Bounded [correlation-aware proofs](correlation-aware-proofs.md) are also available. Future work includes richer nonlinear proofs, dynamic replanning and actual Gravity integration.

@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Correlation-aware semantic proof experiment (local branch)
+
+- Bounded sparse affine facts preserve shared finite value dependencies with conservative binary64 roundoff. Shared strategy admission and certificates prove more tolerances, while correlated min/max specialization retains exact signed-zero tie behavior. Gravity validates a correlated torque tolerance and relative clamp with Rust/checked DSL/emitted C# parity. [Guide](docs/guides/correlation-aware-proofs.md).
+
 ### Proof-driven strategy search experiment (local branch)
 
 - Incrementally certify immutable strategy prefixes, continue beyond an unproven sample winner, accept proof-only requests, and distinguish proof rejection from search exhaustion. Joint search ranks certified ordered goal prefixes by optimized structural core counts under optional hard preferred-core limits, with no provisional winner on exhaustion. Gravity passes standalone Rust/DSL/C# differential verification. [Guide](docs/guides/proof-driven-search.md).

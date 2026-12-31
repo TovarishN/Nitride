@@ -13,6 +13,8 @@ suggestions, completed local commits and remaining priorities.
 - [Ordered editor program verification](testing/multi-file-editor.md)
 - [Joint-limit HIR emission example](../examples/joint-limits/README.md)
 - [Gravity runtime compiler plan](superpowers/plans/2026-12-31-gravity-runtime.md)
+- [Correlation-aware proofs guide](guides/correlation-aware-proofs.md)
+- [Correlation-aware proof plan](superpowers/plans/2026-12-31-correlation-aware-proofs.md)
 - [Proof-driven strategy search guide](guides/proof-driven-search.md)
 - [Proof-driven search milestone plan](superpowers/plans/2026-12-31-proof-driven-search.md)
 - [Unified semantic pipeline guide](guides/unified-semantic-pipeline.md)

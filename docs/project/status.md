@@ -61,6 +61,8 @@ The local `codex/unified-semantic-pipeline` branch directly lowers selected poli
 
 The local codex/proof-driven-search branch adds incremental whole-domain proof admission and joint bounded optimized-core ranking, including hard direct-core metric limits and distinct no-certified-plan, no-optimized-plan and exhaustion evidence. Standalone Gravity selects a certified alternative missed by sample-only selection and separately ranks by optimized core rather than declared cost. See the [guide](../guides/proof-driven-search.md). No hosted CI or real simulator integration is claimed.
 
+The local codex/correlation-aware-proofs branch augments interval proofs with bounded sparse affine enclosures, enabling correlation-aware tolerances in certified search and exact min/max operand selection in the optimizer. The standalone Gravity fixture certifies an otherwise unproven torque difference and derives a four-operation direct core from eight operations. See the [guide](../guides/correlation-aware-proofs.md). No hosted CI, measured simulator speedup or real controller validation is claimed.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 

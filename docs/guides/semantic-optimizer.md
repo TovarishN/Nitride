@@ -15,11 +15,13 @@ performed. A zero-containing interval includes both signed zeros. Call
 `prove_ranges(&graph, &domain)` to propagate bounds through the checked
 numeric instructions. The same binary64 operations are applied at interval
 corners. For division, a denominator interval containing zero is unknown.
-Any nonfinite corner or unknown operand yields explicit source-provenanced
-unknown evidence. The proof does not assume reassociation, real-number
-arithmetic, correlation between operands, or absence of overflow outside the
-specified domain. It can therefore be conservative; unknown is not unsafe
-execution or a counterexample.
+The shared [correlation-aware proof](correlation-aware-proofs.md) augments
+rectangular transfers with bounded sparse affine enclosures, including
+roundoff; it can certify some spurious corner overflows as finite. Unproved
+nonfinite operations or unknown operands yield explicit source-provenanced
+unknown evidence. The proof does not assume reassociation, exact real
+arithmetic in the runtime, or finite execution outside the domain. Unknown
+is not unsafe execution or a counterexample.
 
 `proof.proves_output(index, required_interval)` certifies **all** instructions
 are finite and the selected output is contained for every representable input
@@ -54,7 +56,7 @@ limits are 4,096 terms/outputs, with the original 64-input limit.
 |---|---|
 | General | Execute every checked arithmetic instruction in original order; no domain restriction. |
 | DomainPruned | Remove computations with no output dependency, only under the whole-plan finite proof. |
-| DomainSpecialized | Additionally eliminate a min/max when its choice is fixed by the intervals and replacement has identical nominal type. |
+| DomainSpecialized | Additionally eliminate a min/max when its choice is fixed by independent or correlated bounds and replacement has identical nominal type. |
 
 All variants share bit-preserving existing folds/aliases, and allocate only
 live scratch registers. Finite constants and input/reference aliases need no
@@ -141,6 +143,6 @@ dotnet run -c Release --project OptimizerParity.csproj
 
 The export includes code, bounds, metrics, and transformation provenance TSVs
 plus the expected original failure node ID. Actual Gravity simulator
-integration, continuous dynamic constraint solving beyond these interval
-bounds, integration of these alternatives into .npolicy synthesis, and
-portable performance prediction remain future work.
+integration, continuous dynamic constraint solving beyond the bounded proof calculus, and
+portable performance prediction remain future work. The variants are now
+integrated into [policy compilation](unified-semantic-pipeline.md).
