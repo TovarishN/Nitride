@@ -621,6 +621,8 @@ fn finish(
 
 mod batch_execution;
 pub use batch_execution::*;
+mod fusion_execution;
+pub use fusion_execution::*;
 
 mod execution_schedule;
 pub use execution_schedule::*;
@@ -654,6 +656,101 @@ mod tests {
     const POLICY: &str = "policy 1\nbudget work 5 scratch 48 steps 3\nresource error work 1 scratch 8\nresource spring-force work 2 scratch 8\nresource negate work 1 scratch 8\nrange spring -2 2\nwithin spring negative 4\n";
     fn interval(min: f64, max: f64) -> Interval {
         Interval::new(min, max).unwrap()
+    }
+
+    #[test]
+    fn fused_policies_share_staged_roots_without_sharing_guards_or_abi() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let synthesis =
+            Synthesis::parse(&format!("{SLOTS}{RULES}"), &algebra, &[&profile]).unwrap();
+        let policy_a = Policy::parse(POLICY, &synthesis).unwrap();
+        let policy_b = Policy::parse(
+            &POLICY
+                .replace("range spring -2 2", "range spring -4 4")
+                .replace("within spring negative 4", "within spring negative 8"),
+            &synthesis,
+        )
+        .unwrap();
+        let id = |n| synthesis.slot_id(n).unwrap();
+        let domain = [interval(2., 2.), interval(0., 0.), interval(-1., 1.)];
+        let build = |policy: &Policy, goal| {
+            compile(
+                policy,
+                PolicyRequest {
+                    search: Request {
+                        available: &[id("gain"), id("position"), id("target")],
+                        goals: &[id(goal)],
+                        context: &[algebra.id("Ready").unwrap()],
+                        budget: 10000,
+                        max_states: 100,
+                    },
+                    samples: &[],
+                },
+                CompileOptions {
+                    domain: &domain,
+                    weights: Weights {
+                        operations: 10,
+                        checks: 1,
+                        scratch_slots: 1,
+                    },
+                    proof_mode: ProofMode::SearchProven,
+                },
+            )
+            .unwrap()
+            .compiled
+            .unwrap()
+        };
+        let mut a = build(&policy_a, "target");
+        let mut b = build(&policy_b, "negative");
+        assert!(a.preference_allowed(Variant::DomainSpecialized));
+        assert!(b.preference_allowed(Variant::DomainSpecialized));
+        a.preferred = Variant::DomainSpecialized;
+        b.preferred = Variant::DomainSpecialized;
+        let mut fused = FusedPolicyRunner::new(
+            3,
+            &[
+                PolicyFusionMember {
+                    policy: &a,
+                    inputs: &[0, 1, 2],
+                },
+                PolicyFusionMember {
+                    policy: &b,
+                    inputs: &[0, 1, 2],
+                },
+            ],
+        )
+        .unwrap();
+        let mut run_a = a.runner();
+        let mut run_b = b.runner();
+        for row in [
+            [2., 0., -0.],
+            [2., 0., 1.],
+            [2., 0., 1.5],
+            [2., 0., 3.],
+            [f64::NAN, 0., 0.],
+            [2., 0., 0.5],
+        ] {
+            let result = fused.evaluate(&row).unwrap();
+            assert_eq!(result.stats.original_operations, 6);
+            assert_eq!(result.stats.fused_operations, 3);
+            for (i, runner) in [&mut run_a, &mut run_b].into_iter().enumerate() {
+                let bits = |(v, x): (Variant, &[f64])| {
+                    (v, x.iter().map(|x| x.to_bits()).collect::<Vec<_>>())
+                };
+                assert_eq!(
+                    result.member(i).unwrap().map(bits),
+                    runner.evaluate(&row).map(bits)
+                );
+            }
+            if row[2] == 1.5 {
+                assert_eq!(result.stats.fallback_members, 2);
+                assert!(result.member(0).unwrap().is_err());
+                assert!(result.member(1).unwrap().is_ok());
+            }
+        }
+        let result = fused.evaluate(&[2., 0., 1.]).unwrap();
+        assert_eq!(result.stats.evaluated, 3);
     }
 
     #[test]

@@ -290,6 +290,8 @@ mod tests {
 
 mod batch;
 pub use batch::*;
+mod fusion;
+pub use fusion::*;
 
 mod parallel;
 pub use parallel::*;

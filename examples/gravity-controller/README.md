@@ -86,4 +86,4 @@ The [execution schedule synthesis guide](../../docs/guides/execution-schedule-sy
 
 The optional [native parallel mode](../../docs/guides/parallel-execution.md) profiles all three engines on a 128-row Gravity trace; the illustrative launch/barrier prices favor the prior sequential/incremental hybrid.
 
-The [batch/SIMD guide](../../docs/guides/batched-execution.md) describes the independent-instance partition test over 8,192 rows; these are not batched stateful transitions.
+The [batch/SIMD guide](../../docs/guides/batched-execution.md) describes the independent-instance partition test over 8,192 rows; these are not batched stateful transitions. The [fusion guide](../../docs/guides/computational-fusion.md) demonstrates separate certified torque and telemetry policies on shared inputs: 8,192 bitwise-matched pairs with 32,768 separate intrinsic evaluations reduced to 16,384 fused evaluations.

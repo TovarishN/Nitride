@@ -341,6 +341,75 @@ pub(super) fn run(export: Option<&Path>) {
         )
         .unwrap();
     }
+    // Two independently certified output contracts over the same physical
+    // input tuple: torque command and desired torque telemetry. Only the
+    // left region is used here, not mutually exclusive regional strategies.
+    use nitride::semantic_pipeline::{
+        CompileOptions, FusedPolicyRunner, PolicyFusionMember, ProofMode, compile,
+    };
+    let telemetry = compile(
+        &policy,
+        nitride::synthesis::constrained::PolicyRequest {
+            search: Request {
+                goals: &[s.slot_id("desiredTorque").unwrap()],
+                ..request
+            },
+            samples: &[],
+        },
+        CompileOptions {
+            domain: regions[0].certificate().domain(),
+            weights: partition.weights,
+            proof_mode: ProofMode::SearchProven,
+        },
+    )
+    .unwrap()
+    .compiled
+    .unwrap();
+    let mapping = [0, 1, 2, 3, 4, 5];
+    let mut fusion = FusedPolicyRunner::new(
+        6,
+        &[
+            PolicyFusionMember {
+                policy: &regions[0],
+                inputs: &mapping,
+            },
+            PolicyFusionMember {
+                policy: &telemetry,
+                inputs: &mapping,
+            },
+        ],
+    )
+    .unwrap();
+    let mut torque = regions[0].runner();
+    let mut desired = telemetry.runner();
+    let mut original_ops = 0;
+    let mut fused_ops = 0;
+    for i in 0..8192 {
+        let input = row((i % 65) as f64 / 128.0);
+        let output = fusion.evaluate(&input).unwrap();
+        assert_eq!(output.stats.fallback_members, 0);
+        original_ops += output.stats.original_operations;
+        fused_ops += output.stats.evaluated;
+        for (index, reference) in [&mut torque, &mut desired].into_iter().enumerate() {
+            let (variant, expected) = reference.evaluate(&input).unwrap();
+            let (actual_variant, actual) = output.member(index).unwrap().unwrap();
+            assert_eq!(variant, actual_variant);
+            assert_eq!(actual[0].to_bits(), expected[0].to_bits());
+        }
+    }
+    assert_eq!((original_ops, fused_ops), (32_768, 16_384));
+    println!(
+        "Gravity fusion: 8192 pairs of bitwise policy outputs, {original_ops} separate operations -> {fused_ops} fused operations"
+    );
+    if let Some(path) = &outdir {
+        std::fs::write(
+            path.join("fusion.txt"),
+            format!(
+                "pairs: 8192\noriginal_operations: {original_ops}\nfused_operations: {fused_ops}\n"
+            ),
+        )
+        .unwrap();
+    }
     let schedule_options = ScheduleOptions {
         costs: ScheduleCosts {
             intrinsics: IntrinsicCosts::uniform(10),

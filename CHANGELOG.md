@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Guarded computational fusion experiment (local branch)
+
+- Intern exact pure numeric operations across independently certified policy graphs on explicitly mapped inputs. Preserve each member’s output ABI, domain fallback, constraint checks and original failure identity. Gravity verifies 8,192 bitwise output pairs with 50% fewer intrinsic evaluations. [Guide](docs/guides/computational-fusion.md).
+
 ### Guarded independent-instance batch execution experiment (local branch)
 
 - Pack same-candidate computations into structure-of-arrays groups, compare ordered lowered structures by exact constants, and execute portable scalar or runtime-detected native two-lane SIMD kernels with one error/result per row. Policy and partition wrappers preserve original guard checks; Gravity verifies 8,192 independent rows. [Guide](docs/guides/batched-execution.md).
