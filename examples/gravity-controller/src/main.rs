@@ -10,6 +10,7 @@ use nitride::numeric::{InputSpec, OperationSpec, Plan};
 mod constraint_demo;
 mod correlation_demo;
 mod optimizer_demo;
+mod partition_demo;
 mod pipeline_demo;
 mod proof_search_demo;
 mod relation_demo;
@@ -433,6 +434,7 @@ fn main() {
         pipeline_demo::run(Some(&path));
         proof_search_demo::run(Some(&path));
         correlation_demo::run(Some(&path));
+        partition_demo::run(Some(&path));
     }
     benchmark(plan, &program);
     if std::env::var_os("NITRIDE_SCHEDULE_BENCH").is_some() {
@@ -446,6 +448,7 @@ fn main() {
         pipeline_demo::run(None);
         proof_search_demo::run(None);
         correlation_demo::run(None);
+        partition_demo::run(None);
     }
     relation_demo::run();
     let result = constraint_example();
