@@ -13,6 +13,9 @@ suggestions, completed local commits and remaining priorities.
 - [Ordered editor program verification](testing/multi-file-editor.md)
 - [Joint-limit HIR emission example](../examples/joint-limits/README.md)
 - [Gravity runtime compiler plan](superpowers/plans/2026-12-31-gravity-runtime.md)
+- [Semantic graph milestone plan](superpowers/plans/2026-12-31-semantic-graph.md)
+- [Semantic graph, constraints, differentiation and scheduling](guides/semantic-graph.md)
+- [Sparse schedule benchmark](benchmarks/reports/benchmark-2026-12-31-semantic-scheduling.md)
 - [Gravity runtime controller](../examples/gravity-controller/README.md)
 - [Joined semantic snapshot experiment](benchmarks/reports/benchmark-2026-12-31-joined-snapshots.md)
 

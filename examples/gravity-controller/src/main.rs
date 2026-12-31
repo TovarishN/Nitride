@@ -287,6 +287,57 @@ fn constraint_example() -> nitride::constraints::SearchResult {
         .unwrap()
 }
 
+fn schedule_source() -> String {
+    use std::fmt::Write;
+    let mut source = String::new();
+    for i in 0..400 {
+        writeln!(source, "let angle{i}: Angle = error(target, angle({i}));").unwrap();
+    }
+    source.push_str("damper(damping, velocity); angle399;");
+    source
+}
+
+fn schedule_benchmark() {
+    use nitride::numeric::{Schedule, Workload};
+    let source = schedule_source();
+    let (program, _) = compile(&[&source]);
+    let plan = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+    let choice = plan.recommend_schedule(Workload::SingleInput(2));
+    assert_eq!(choice.schedule, Schedule::Sparse);
+    println!("schedule choice={choice:?}");
+    for dense in [false, true] {
+        for repeat in 0..3 {
+            for schedule in if repeat % 2 == 0 {
+                [Schedule::Scan, Schedule::Sparse]
+            } else {
+                [Schedule::Sparse, Schedule::Scan]
+            } {
+                let mut runner = plan.runner_with_schedule(schedule);
+                let mut input = [0.5, 0.25, 0.0, 16.0, 2.0, 8.0];
+                runner.evaluate(&input).unwrap();
+                let before = ALLOCATIONS.load(Ordering::Relaxed);
+                let start = Instant::now();
+                let mut checksum = 0.0;
+                for i in 0..20_000 {
+                    input[2] = (i % 31) as f64 * 0.125;
+                    if dense {
+                        input[0] = (i % 17) as f64 * 0.125;
+                    }
+                    checksum += std::hint::black_box(
+                        runner.evaluate(std::hint::black_box(&input)).unwrap()[0],
+                    );
+                }
+                let elapsed = start.elapsed().as_nanos();
+                let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+                assert_eq!(allocations, 0);
+                println!(
+                    "schedule dense={dense} mode={schedule:?} repeat={repeat} elapsed_ns={elapsed} checksum={checksum} allocations={allocations}"
+                );
+            }
+        }
+    }
+}
+
 fn main() {
     let (program, source) = compile(SOURCES);
     let plan = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
@@ -321,6 +372,9 @@ fn main() {
         std::fs::write(path.join("provenance.tsv"), map).unwrap();
     }
     benchmark(&plan, &program);
+    if std::env::var_os("NITRIDE_SCHEDULE_BENCH").is_some() {
+        schedule_benchmark();
+    }
     let result = constraint_example();
     println!(
         "constraints status={:?} best={:?} feasible={}/{}",
@@ -332,6 +386,65 @@ fn main() {
 mod tests {
     use super::*;
     use nitride::numeric::RunError;
+
+    #[test]
+    fn sparse_schedule_preserves_trace_and_failure_order() {
+        use nitride::numeric::{Schedule, Workload};
+        use nitride::semantic_graph::Graph;
+        let source = schedule_source();
+        let (program, _) = compile(&[&source]);
+        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let plan = graph.plan();
+        assert_eq!(
+            plan.recommend_schedule(Workload::SingleInput(2)).schedule,
+            Schedule::Sparse
+        );
+        assert_eq!(
+            plan.recommend_schedule(Workload::SingleInput(0)).schedule,
+            Schedule::Scan
+        );
+        assert_eq!(
+            plan.recommend_schedule(Workload::MixedOrDense).schedule,
+            Schedule::Scan
+        );
+        let mut scan = plan.runner();
+        let mut sparse = plan.runner_with_schedule(Schedule::Sparse);
+        let mut reference = graph.evaluator();
+        let mut input = [0.5, 0.25, 0.0, 16.0, 2.0, 8.0];
+        for i in 0..128 {
+            input[2] = if i % 13 == 0 { -0.0 } else { i as f64 };
+            if i % 7 == 0 {
+                input[0] += 1.0;
+            }
+            if i == 64 {
+                input[2] = f64::MAX;
+            }
+            if i == 80 {
+                input[2] = f64::NAN;
+            }
+            let a = scan.evaluate(&input);
+            let b = sparse.evaluate(&input);
+            let c = reference.evaluate(&input);
+            match (a, b, c) {
+                (Ok(a), Ok(b), Ok(c)) => {
+                    for ((x, y), &id) in a.iter().zip(b).zip(plan.outputs()) {
+                        assert_eq!(x.to_bits(), y.to_bits());
+                        assert_eq!(x.to_bits(), c[id].to_bits());
+                    }
+                    let (a, af) = scan.trace().unwrap();
+                    let (b, bf) = sparse.trace().unwrap();
+                    assert_eq!(af, bf);
+                    assert!(a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits()));
+                }
+                (Err(a), Err(b), Err(c)) => {
+                    assert_eq!(a, b);
+                    assert_eq!(a, c);
+                    assert!(sparse.trace().is_none());
+                }
+                _ => panic!("schedule parity failure"),
+            }
+        }
+    }
 
     #[test]
     fn autodiff_slopes_and_kinks() {

@@ -50,3 +50,22 @@ Gravity edits). Treat any external access failure as an explicit limitation.
   invalid IDs and finite primal/derivative guards. Seven tests passed.
   Derivative units are output/input; no general dimensional type algebra
   or formal differentiability proof is claimed.
+- **M5 — passed.** Guarded plan scheduling recommends sorted dependency
+  lists only for sufficiently sparse single-input updates. Warm sparse
+  and dense fallback runs preserve output bits, all trace bits and finite
+  failure order versus the existing scan and original graph evaluator.
+  The local 1,604-slot fixture measured 25.68x sparse speedup, 0.993x
+  dense ratio and zero hot-path allocations. No default change.
+  [Raw measurements](../../benchmarks/reports/benchmark-2026-12-31-semantic-scheduling.md).
+
+## Final acceptance
+
+- Rust formatting check passed.
+- Affected crates (nitride, controller, core, codegen, prepare):
+  450 passing tests, no failures or ignores.
+- Workspace all-target/all-feature Clippy passed with warnings denied,
+  retaining the pre-existing collapsible-if lint exception.
+- Actual Gravity simulation integration remains an external gate.
+  No Gravity repository edits, push, merge or release were performed.
+- Final regenerated C# + real MotorIntent build: zero warnings/errors;
+  the 4,800-substep fixture passed again with zero allocations.

@@ -346,6 +346,55 @@ impl Plan {
         &self.outputs
     }
     pub fn runner(&self) -> Runner<'_> {
+        self.runner_with_schedule(Schedule::Scan)
+    }
+
+    /// Estimate visited node count for a warm single-slot update. The
+    /// conservative threshold accounts for trace reset and indirect reads;
+    /// this is a work estimate, not a latency prediction.
+    pub fn recommend_schedule(&self, workload: Workload) -> ScheduleChoice {
+        let n = self.nodes.len();
+        let affected = match workload {
+            Workload::SingleInput(slot) if slot < self.input_count => self
+                .nodes
+                .iter()
+                .filter(|node| node.dependencies & (1u64 << slot) != 0)
+                .count(),
+            _ => n,
+        };
+        let schedule = if n >= 64 && affected <= n / 8 {
+            Schedule::Sparse
+        } else {
+            Schedule::Scan
+        };
+        ScheduleChoice {
+            schedule,
+            scan_nodes: n,
+            affected_nodes: affected,
+        }
+    }
+
+    pub fn runner_with_schedule(&self, schedule: Schedule) -> Runner<'_> {
+        // Only sparse slots receive index lists. Across at most 64 inputs,
+        // this bounds schedule storage to eight indices per plan node.
+        let sparse = if schedule == Schedule::Sparse {
+            (0..self.input_count)
+                .map(|slot| {
+                    let choice = self.recommend_schedule(Workload::SingleInput(slot));
+                    (choice.schedule == Schedule::Sparse).then(|| {
+                        self.nodes
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, node)| {
+                                (node.dependencies & (1u64 << slot) != 0).then_some(i)
+                            })
+                            .collect()
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         Runner {
             plan: self,
             previous: vec![0; self.input_count],
@@ -353,6 +402,7 @@ impl Plan {
             computed: vec![false; self.nodes.len()],
             outputs: vec![0.0; self.outputs.len()],
             valid: false,
+            sparse,
         }
     }
 
@@ -419,6 +469,40 @@ impl Plan {
     }
 }
 
+/// Execution schedule for the same checked, folded numeric plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Schedule {
+    Scan,
+    Sparse,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Workload {
+    SingleInput(usize),
+    MixedOrDense,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScheduleChoice {
+    pub schedule: Schedule,
+    pub scan_nodes: usize,
+    pub affected_nodes: usize,
+}
+
+fn execute_node(node: &Node, i: usize, input: &[f64], values: &mut [f64]) -> Result<(), RunError> {
+    let value = match node.instruction {
+        Instruction::Constant(value) => value,
+        Instruction::Input(slot) => input[slot],
+        Instruction::Alias(source) => values[source],
+        Instruction::Compute(op, a, b) => op.apply(values[a], values[b]),
+    };
+    if !value.is_finite() {
+        return Err(RunError::NonfiniteNode(i));
+    }
+    values[i] = value;
+    Ok(())
+}
+
 pub struct Runner<'p> {
     plan: &'p Plan,
     previous: Vec<u64>,
@@ -426,6 +510,7 @@ pub struct Runner<'p> {
     computed: Vec<bool>,
     outputs: Vec<f64>,
     valid: bool,
+    sparse: Vec<Option<Vec<usize>>>,
 }
 impl Runner<'_> {
     /// No heap allocations after runner creation. Any failure invalidates
@@ -447,20 +532,28 @@ impl Runner<'_> {
             }
             *previous = bits;
         }
-        for (i, node) in self.plan.nodes.iter().enumerate() {
-            let compute = !reuse || changed & node.dependencies != 0;
-            self.computed[i] = compute;
-            if compute {
-                let value = match node.instruction {
-                    Instruction::Constant(value) => value,
-                    Instruction::Input(slot) => input[slot],
-                    Instruction::Alias(source) => self.values[source],
-                    Instruction::Compute(op, a, b) => op.apply(self.values[a], self.values[b]),
-                };
-                if !value.is_finite() {
-                    return Err(RunError::NonfiniteNode(i));
+        let sparse = if reuse && changed.count_ones() == 1 {
+            self.sparse
+                .get(changed.trailing_zeros() as usize)
+                .and_then(Option::as_ref)
+        } else {
+            None
+        };
+        if let Some(indices) = sparse {
+            self.computed.fill(false);
+            // Postorder preserves both dependency evaluation and first
+            // finite-domain failure, including otherwise unused terms.
+            for &i in indices {
+                self.computed[i] = true;
+                execute_node(&self.plan.nodes[i], i, input, &mut self.values)?;
+            }
+        } else {
+            for (i, node) in self.plan.nodes.iter().enumerate() {
+                let compute = !reuse || changed & node.dependencies != 0;
+                self.computed[i] = compute;
+                if compute {
+                    execute_node(node, i, input, &mut self.values)?;
                 }
-                self.values[i] = value;
             }
         }
         for (output, &id) in self.outputs.iter_mut().zip(&self.plan.outputs) {

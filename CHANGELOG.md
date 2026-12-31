@@ -7,6 +7,11 @@ their linked reports.
 
 ## Unreleased
 
+### Semantic engineering experiment (local branch)
+
+- Checked numeric semantic graph retains original operations, nominal types, dependencies and provenance. Typed constraint composition, bounded grid optimization and forward-mode differentiation operate over it. Explicit sparse scheduling preserves trace/failure semantics; local synthetic graph benchmark shows a 25.68x sparse-update speedup, not a simulator speedup. [Guide](docs/guides/semantic-graph.md).
+- Opt-in generated controller adapter compiles against Gravity MotorIntent and passes a standalone physics fixture; full simulator integration is not yet verified.
+
 ### Gravity controller experiment (local branch)
 
 - Explicit `host input` catalog values require an embedding provider. Pure numeric min/max handlers have defined tie behavior.

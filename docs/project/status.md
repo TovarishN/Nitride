@@ -45,6 +45,8 @@ verification and open items. PR #105 was merged at `d9a5795` with all five hoste
 
 The local `codex/gravity-runtime-plans` branch adds explicit runtime input providers, a bounded numeric execution plan, dependency-aware cached Rust/C# execution and a direct checked C# emitter. See the [Gravity controller](../../examples/gravity-controller/README.md) and its [benchmark](../benchmarks/reports/benchmark-2026-12-31-gravity-controller.md).
 
+The local `codex/semantic-graph` branch adds a checked numeric semantic graph, typed constraints and bounded grid search, automatic differentiation, and guarded sparse execution scheduling. See the [milestone plan](../superpowers/plans/2026-12-31-semantic-graph.md), [guide](../guides/semantic-graph.md), and [schedule benchmark](../benchmarks/reports/benchmark-2026-12-31-semantic-scheduling.md). The Gravity MotorIntent fixture passes; full simulator integration remains unverified.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 

@@ -61,3 +61,25 @@ coincide. `SelectedBranch` follows the numeric tie rule (second operand)
 and marks the returned slope as selected at a tie, not necessarily a
 mathematical derivative. Nonfinite primal and derivative errors remain
 distinct; derivative errors include a node ID and source span.
+
+## Guarded scheduling and backend selection
+
+The numeric plan already folds finite constants and reuses identical
+pure computations without removing their HIR slots. The graph retains
+the original terms. No algebraic reassociation or approximate rewrite
+is performed. `Plan::recommend_schedule(Workload::SingleInput(slot))`
+estimates the affected node count compared with a full scan. For at
+least 64 nodes and an affected fraction no greater than 1/8, it
+recommends `Schedule::Sparse`; otherwise it recommends `Scan`.
+`MixedOrDense` recommends scan. The threshold is empirical guidance,
+not an optimality guarantee.
+
+`runner_with_schedule` prepares sorted affected-node lists for
+qualifying slots. It uses them only for warm, single-slot changes;
+cold starts, failures and other changes fall back to the original scan.
+This preserves bitwise values, trace flags and the first numerical
+failure. Steady-state runs allocate nothing, but still reset trace
+flags and copy outputs. The default `runner()` is unchanged. The
+generated C# backend still has the existing cached/direct modes.
+
+[Measured schedule comparison](../benchmarks/reports/benchmark-2026-12-31-semantic-scheduling.md).
