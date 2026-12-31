@@ -40,3 +40,6 @@ pub mod relations;
 
 /// Experimental role-aware multi-input numeric synthesis.
 pub mod synthesis;
+
+/// Conservative proofs and domain-specialized numeric optimization.
+pub mod semantic_optimizer;
