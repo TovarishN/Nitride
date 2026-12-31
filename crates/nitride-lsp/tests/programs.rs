@@ -175,3 +175,46 @@ fn invalid_closed_configuration_is_reported() {
             .is_empty()
     );
 }
+
+#[test]
+fn references_project_local_utf16_ranges_and_respect_shadowing() {
+    let (dir, first, second) = setup("program-references");
+    let first_text = "let x : Scalar = 6;\r\nx + 1;";
+    let second_text = "/*😀*/ x + x;\r\nlet x : Scalar = 7;\r\nx;";
+    let at = |id, method, include| {
+        request(
+            id,
+            method,
+            json!({
+                "textDocument":{"uri":uri(&second)},
+                "position":{"line":0,"character":7},
+                "context":{"includeDeclaration":include}
+            }),
+        )
+    };
+    let messages = Session::run(
+        &dir,
+        vec![
+            open(&first, first_text),
+            open(&second, second_text),
+            at(10, "textDocument/references", true),
+            at(11, "textDocument/references", false),
+            at(12, "textDocument/documentHighlight", true),
+        ],
+    );
+    let range = |line, start| json!({"start":{"line":line,"character":start},"end":{"line":line,"character":start+1}});
+    let refs = vec![
+        json!({"uri":uri(&first),"range":range(0,4)}),
+        json!({"uri":uri(&first),"range":range(1,0)}),
+        json!({"uri":uri(&second),"range":range(0,7)}),
+        json!({"uri":uri(&second),"range":range(0,11)}),
+    ];
+    assert_eq!(response(&messages, 10)["result"], json!(refs));
+    assert_eq!(response(&messages, 11)["result"], json!(refs[1..]));
+    assert_eq!(
+        response(&messages, 12)["result"],
+        json!([
+            {"range":range(0,7),"kind":2}, {"range":range(0,11),"kind":2}
+        ])
+    );
+}

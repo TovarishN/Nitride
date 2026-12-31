@@ -5,6 +5,7 @@ use crate::{
 };
 use nitride_codegen::ProgramSource;
 use nitride_core::*;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -372,13 +373,19 @@ impl Group {
         &self,
         span: [u32; 2],
         uri_of: &dyn Fn(&Path) -> String,
+        locations: &mut HashMap<usize, (crate::lines::LineIndex, String)>,
     ) -> Option<serde_json::Value> {
         let (file, local) = self.source.locate(span)?;
         let [start, end] = self.source.range(file)?;
-        let lines = crate::lines::LineIndex::new(&self.source.text()[start as usize..end as usize]);
-        Some(
-            serde_json::json!({"uri":uri_of(&self.files[file]),"range":crate::server::range(&lines,local)}),
-        )
+        // A references request can return thousands of locations in a member.
+        // Construct its UTF-16 line table and URI at most once per request.
+        let (lines, uri) = locations.entry(file).or_insert_with(|| {
+            (
+                crate::lines::LineIndex::new(&self.source.text()[start as usize..end as usize]),
+                uri_of(&self.files[file]),
+            )
+        });
+        Some(serde_json::json!({"uri":uri,"range":crate::server::range(lines,local)}))
     }
 
     pub(crate) fn request(
@@ -398,6 +405,7 @@ impl Group {
         );
         let global = base + offset;
         let index = &self.joined.index;
+        let mut locations = HashMap::new();
         match method {
             "textDocument/completion" => Some(crate::completion::items_with_definitions(
                 analysis,
@@ -424,7 +432,8 @@ impl Group {
                     return Some(Value::Null);
                 };
                 let definition = &index.definitions[target];
-                let Some(location) = self.location(definition.name_span, uri_of) else {
+                let Some(location) = self.location(definition.name_span, uri_of, &mut locations)
+                else {
                     return Some(Value::Null);
                 };
                 if !links {
@@ -452,7 +461,7 @@ impl Group {
                         let (file,local) = self.source.locate(span)?;
                         (file == self.member).then(|| json!({"range":crate::server::range(&analysis.lines,local),"kind":if declaration {3} else {2}}))
                     } else if include || !declaration {
-                        self.location(span,uri_of)
+                        self.location(span,uri_of,&mut locations)
                     } else { None }
                 }).collect();
                 Some(json!(items))
