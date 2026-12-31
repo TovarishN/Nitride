@@ -92,9 +92,13 @@ pub struct AnalysisTimings {
     pub syntax_projection_ns: u128,
     pub semantic_ns: u128,
     pub editor_ns: u128,
+    pub index_ns: u128,
+    pub hints_ns: u128,
+    pub group_reused: bool,
 }
 
 pub struct Analysis {
+    pub(crate) group: Option<Box<crate::program::Group>>,
     pub timings: AnalysisTimings,
     pub snapshot: Option<nitride_codegen::RuntimeSnapshot>,
     pub lines: LineIndex,
@@ -218,6 +222,9 @@ pub fn analyze_incremental(
     if cancellation_requested() {
         return None;
     }
+    if let Some(group) = crate::program::analyze(registry, path, text, open) {
+        return Some(group);
+    }
     if path.extension().is_some_and(|e| e == "ncatalog") {
         return Some(catalog(registry, path, text, open));
     }
@@ -250,6 +257,7 @@ pub fn analyze_incremental(
         match select(registry, path, signature) {
             Ok(state) => program(state, text, source, previous, registry.value_evaluator),
             Err(message) => Analysis {
+                group: None,
                 timings: AnalysisTimings::default(),
                 snapshot: None,
                 problems: vec![Problem {
@@ -319,8 +327,9 @@ fn select<'r>(
 }
 
 /// An analysis of `text` with nothing in it.
-fn empty(text: &str) -> Analysis {
+pub(crate) fn empty(text: &str) -> Analysis {
     Analysis {
+        group: None,
         timings: AnalysisTimings::default(),
         snapshot: None,
         lines: LineIndex::new(text),
@@ -352,6 +361,7 @@ fn program(
             .first()
             .map_or_else(|| "it did not prepare".to_owned(), |e| e.to_string());
         return Analysis {
+            group: None,
             timings: AnalysisTimings::default(),
             snapshot: None,
             lines,
@@ -424,16 +434,18 @@ fn program(
         &parsed.diagnostics,
         checked,
         value_evaluator,
+        true,
     )
 }
 
-fn program_analysis(
+pub(crate) fn program_analysis(
     loaded: Arc<Loaded>,
     text: &str,
     tree: &SyntaxTree<'_>,
     syntax_diagnostics: &[Diagnostic],
     checked: RecoveredAnalysis<'_>,
     value_evaluator: Option<crate::ValueEvaluator>,
+    evaluate: bool,
 ) -> Analysis {
     let language = loaded.language.language();
     let lines = LineIndex::new(text);
@@ -456,27 +468,36 @@ fn program_analysis(
     // Syntax-only languages report recovery diagnostics; typed ones also check.
     checked.diagnostics.iter().for_each(&mut add);
     let declarations = declared_names(&loaded, tree);
+    let hint_start = std::time::Instant::now();
     let (values, runtime_diagnostics) = checked
         .program
         .as_ref()
-        .filter(|_| problems.iter().all(|p| p.severity != 1))
+        .filter(|_| evaluate && problems.iter().all(|p| p.severity != 1))
         .map(|program| crate::values::compute(program, &loaded, text, value_evaluator))
         .unwrap_or_default();
+    let hints_ns = hint_start.elapsed().as_nanos();
     problems.extend(runtime_diagnostics.into_iter().map(|diagnostic| Problem {
         span: diagnostic.span,
         severity: 1,
         message: diagnostic.message,
         code: diagnostic.code.map(String::from),
     }));
+    let index_start = std::time::Instant::now();
     let index = match &checked.program {
         Some(program) => SymbolIndex::typed(&declarations, program),
         None => SymbolIndex::by_name(&declarations, &loaded.prepared, tree, language),
     }
     .with_operations(tree, language);
+    let index_ns = index_start.elapsed().as_nanos();
     let repairs = fixes(tree);
     let tree = Tree::new(Grammar::Workspace(loaded.clone()), tree);
     Analysis {
-        timings: AnalysisTimings::default(),
+        group: None,
+        timings: AnalysisTimings {
+            index_ns,
+            hints_ns,
+            ..Default::default()
+        },
         snapshot: None,
         lines,
         tree: Some(tree),
@@ -573,6 +594,7 @@ fn grammar(
     })
     .unwrap_or_default();
     Analysis {
+        group: None,
         timings: AnalysisTimings::default(),
         snapshot: None,
         lines,
@@ -668,6 +690,7 @@ fn project(
         }
     };
     Analysis {
+        group: None,
         timings: AnalysisTimings::default(),
         snapshot: None,
         lines,
@@ -718,6 +741,7 @@ fn catalog(
         text: text.to_owned(),
     };
     Analysis {
+        group: None,
         timings: AnalysisTimings::default(),
         snapshot: None,
         lines,
@@ -795,6 +819,7 @@ fn binding(
         }
     }
     Analysis {
+        group: None,
         timings: AnalysisTimings::default(),
         snapshot: None,
         lines,

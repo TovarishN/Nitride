@@ -1,0 +1,6 @@
+language JointLimits {
+  extensions .joint;
+  grammar JointLimits.ngr;
+  catalog JointLimits.ncatalog;
+  start JointLimits.Program;
+}

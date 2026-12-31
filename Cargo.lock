@@ -622,6 +622,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nitride-joint-limits"
+version = "0.5.0"
+dependencies = [
+ "nitride",
+ "nitride-codegen",
+]
+
+[[package]]
 name = "nitride-lsp"
 version = "0.5.0"
 dependencies = [

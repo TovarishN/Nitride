@@ -174,20 +174,22 @@ impl SymbolIndex {
     /// declared name, and its HIR carries types.
     pub fn typed(declared: &[DeclaredName], program: &Program<'_>) -> Self {
         let mut index = Self::definitions(declared);
-        for definition in &mut index.definitions {
-            definition.ty = program
-                .statements
-                .iter()
-                .find(|s| s.symbol == Some(definition.name_span[0]))
-                .and_then(|s| program.nodes.get(s.value as usize))
+        let mut statements = std::collections::HashMap::new();
+        for statement in &program.statements {
+            if let Some(symbol) = statement.symbol {
+                statements.entry(symbol).or_insert(statement.value);
+            }
+        }
+        let mut definitions = std::collections::HashMap::new();
+        for (i, definition) in index.definitions.iter_mut().enumerate() {
+            definitions.entry(definition.name_span[0]).or_insert(i);
+            definition.ty = statements
+                .get(&definition.name_span[0])
+                .and_then(|&node| program.nodes.get(node as usize))
                 .map(|n| n.ty.to_owned());
         }
         for binding in &program.bindings {
-            if let Some(target) = index
-                .definitions
-                .iter()
-                .position(|d| d.name_span[0] == binding.symbol)
-            {
+            if let Some(&target) = definitions.get(&binding.symbol) {
                 index.references.push(Use {
                     span: binding.span,
                     target,

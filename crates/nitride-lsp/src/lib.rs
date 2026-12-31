@@ -15,6 +15,7 @@ pub mod lines;
 pub mod manifest;
 pub mod navigation;
 mod palette;
+mod program;
 mod project_actions;
 mod project_assist;
 pub mod registry;

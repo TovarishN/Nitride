@@ -110,6 +110,8 @@ fn writes_both_extensions() {
     let written = generate(&root, &engine(), &[]).unwrap();
     assert_eq!(written, [out.join("vscode"), out.join("zed")]);
 
+    let client = read(out.join("vscode/src/extension.ts"));
+    assert!(client.contains("createFileSystemWatcher('**/*')"));
     let package: Value = serde_json::from_str(&read(out.join("vscode/package.json"))).unwrap();
     assert_eq!(package["name"], "engine-lang");
     assert_eq!(package["displayName"], "Engine \"Test\"");

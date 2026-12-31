@@ -1,0 +1,158 @@
+{
+  "rows": [
+    {
+      "bytes_target": 1048576,
+      "files": 1,
+      "scenario": "literal",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 299.700833,
+        "after": 47.321167
+      },
+      "latency_ratio": 0.1578946795920317,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          397017088,
+          403406848,
+          403554304,
+          403898368,
+          403226624
+        ],
+        "after": [
+          357711872,
+          357646336,
+          403783680,
+          357974016,
+          358006784
+        ]
+      },
+      "peak_median_ratio": 0.8873771423929819,
+      "peak_max_ratio": 0.9997160473795229,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-independent-1m.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 1,
+      "scenario": "rename",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 459.126583,
+        "after": 210.849292
+      },
+      "latency_ratio": 0.4592400000502694,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          524779520,
+          523747328,
+          519585792,
+          519569408,
+          519897088
+        ],
+        "after": [
+          477511680,
+          513540096,
+          524976128,
+          477724672,
+          525352960
+        ]
+      },
+      "peak_median_ratio": 0.9877725954872053,
+      "peak_max_ratio": 1.0010927255697784,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-independent-1m.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 1,
+      "scenario": "type",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 452.280417,
+        "after": 213.319916
+      },
+      "latency_ratio": 0.4716541065716759,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          528121856,
+          528515072,
+          530087936,
+          528236544,
+          527826944
+        ],
+        "after": [
+          529481728,
+          526204928,
+          478593024,
+          530317312,
+          493436928
+        ]
+      },
+      "peak_median_ratio": 0.9961539654477218,
+      "peak_max_ratio": 1.0004327131112072,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-independent-1m.json"
+    },
+    {
+      "bytes_target": 1048576,
+      "files": 1,
+      "scenario": "shadow",
+      "grouped": false,
+      "target": false,
+      "pairs": 5,
+      "edits_per_side": 100,
+      "exact_parity": true,
+      "unrelated_publications": 0,
+      "p95_ms": {
+        "before": 464.981792,
+        "after": 212.522625
+      },
+      "latency_ratio": 0.4570558001548586,
+      "latency_pass": true,
+      "peak_rss_bytes": {
+        "before": [
+          528777216,
+          528728064,
+          529088512,
+          528809984,
+          528842752
+        ],
+        "after": [
+          530022400,
+          478642176,
+          528285696,
+          529154048,
+          478904320
+        ]
+      },
+      "peak_median_ratio": 0.9990085512455075,
+      "peak_max_ratio": 1.0017650884092528,
+      "peak_median_pass": true,
+      "peak_max_pass": true,
+      "source": "program-final-independent-1m.json"
+    }
+  ],
+  "max_peak_gate_pass": true,
+  "median_peak_gate_pass": true
+}

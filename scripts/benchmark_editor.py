@@ -14,7 +14,7 @@ from benchmark_checkpoint import ROOT, command, sha, source_identity
 from workloads import damaged, grammar
 
 PHASES = ('incremental_ns', 'fresh_ns', 'parse_update_ns', 'materialize_ns',
-          'semantic_ns', 'editor_ns')
+          'semantic_ns', 'editor_ns', 'index_ns', 'hints_ns')
 
 
 def portable(size):

@@ -1,10 +1,24 @@
 # Improvement tracker
 
-Updated November 10, 2026. This tracks the eight suggestions from the project
+Updated December 31, 2026. The original November 10 section tracks the eight suggestions from the project
 review and the local follow-up on `codex/parser-structure-and-docs`. The recorded
 implementation and documentation commits are local branch work, not a released
 checkpoint or hosted cross-platform acceptance. The published version remains
 0.4.0; [current status](status.md) separates merged development from local work.
+
+## December 31 follow-up
+
+The original eight suggestions below remain a historical record. Main at
+`dc0ea95` already contains incremental semantic decision reuse, Zed extension
+support, composition and a CLI workbench. The [December improvement plan](../superpowers/plans/2026-12-31-nitride-improvements.md)
+tracks the next local branch `codex/nitride-improvements`:
+
+| Work | Current evidence |
+|---|---|
+| Ordered typed editor programs | Shared source map and fresh cross-file diagnostics/navigation; installed editor acceptance unavailable in isolated launch attempts; manual check remains open. [Verification](../testing/multi-file-editor.md). |
+| Typed edit performance | Matched release-binary benchmark and full-analysis oracle; retain under the explicit median peak-memory amendment. [Evidence](../benchmarks/reports/benchmark-2026-12-31-typed-program.md). |
+| Recovery | Interactive edit/repair/undo oracle tests and 60 matched completion observations; no additional recovery-search change; the already measured task interning subsequently merged into main in PR #103. [Evidence](../benchmarks/reports/benchmark-2026-12-31-recovery-edits.md). |
+| HIR emission | [Joint-limit example](../../examples/joint-limits/README.md) with independent execution, nominal types and checked source origins. |
 
 ## Original suggestions
 

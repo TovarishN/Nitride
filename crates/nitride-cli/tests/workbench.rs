@@ -87,3 +87,27 @@ fn debugger_stops_before_a_breakpoint_and_preserves_prior_values() {
     assert_eq!(events[4]["stopped"], true);
     assert_eq!(events[4]["values"], json!([42.0]));
 }
+
+#[test]
+fn empty_and_crlf_files_keep_local_diagnostic_spans() {
+    let (one, two) = sources("locations", "", "// 😀\r\nmissing;");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_nitride"))
+            .arg("run")
+            .arg(project())
+            .args([&one, &two])
+            .output()
+            .unwrap()
+    };
+    let result = run();
+    assert_eq!(result.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(error["path"], json!(two));
+    assert_eq!(error["span"], json!([9, 16]));
+    assert_eq!(error["line"], 2);
+    std::fs::write(&two, "42;").unwrap();
+    let result = run();
+    assert!(result.status.success());
+    let value: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(value["values"], json!([42.0]));
+}

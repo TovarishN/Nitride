@@ -7,6 +7,12 @@ Start with [current status](project/status.md) for what is implemented and verif
 The [improvement tracker](project/improvement-tracker.md) records the review
 suggestions, completed local commits and remaining priorities.
 
+- [December 31 improvement plan](superpowers/plans/2026-12-31-nitride-improvements.md)
+- [Interactive recovery edit benchmark](benchmarks/reports/benchmark-2026-12-31-recovery-edits.md)
+- [Typed program edit benchmark](benchmarks/reports/benchmark-2026-12-31-typed-program.md)
+- [Ordered editor program verification](testing/multi-file-editor.md)
+- [Joint-limit HIR emission example](../examples/joint-limits/README.md)
+
 ## Directory map
 
 | Directory | Contents |

@@ -60,9 +60,22 @@ nitride debug nitride.nproj definitions.calc main.calc
 Each file must parse independently, and the language's start rule must accept
 the files joined with newlines. The engine then binds and checks them together
 using the language's usual scope and declaration ordering. Keep each statement
-expression in one file. The listed paths define the dependency order. The
-editor continues to analyze each document independently. Multi-file CLI errors
-identify the file and its local byte span.
+expression in one file. The listed paths define the dependency order. Multi-file CLI errors identify the file and its local byte span.
+
+For a typed program in the editor, add an optional `nitride.program.json`
+next to the selected workspace manifest, for example:
+
+```json
+{"files":["definitions.calc","main.calc"]}
+```
+
+Files must exist within the workspace and use the same typed language. Order
+is significant. Open buffers override disk contents; unlisted files retain
+independent analysis. Cross-file definition, hover, references and completion
+use the ordered declaration environment. A syntactically damaged member
+reports its local repairs and is excluded from the joined semantic check
+until its syntax is restored. Grouped value hints and rename are disabled
+while the shared execution and rename contracts are developed.
 
 `debug` writes one JSON event per line and pauses before the first statement.
 Enter `step` to execute one statement, `continue` to run to a breakpoint,

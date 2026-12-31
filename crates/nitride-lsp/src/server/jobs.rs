@@ -68,6 +68,65 @@ impl<W: Write> Server<W> {
             workspace: self.jobs.workspace,
         })
     }
+    pub(super) fn changed_program(&mut self, uri: &str) -> io::Result<()> {
+        let Some(path) = uri::to_path(uri) else {
+            return Ok(());
+        };
+        let Some(config) = crate::program::config_path(&self.registry) else {
+            return Ok(());
+        };
+        let config_uri = crate::uri::from_path(&config);
+        if !config.exists()
+            && !self.documents.contains_key(&config_uri)
+            && !self.analyses.values().any(|a| a.group.is_some())
+            && !crate::registry::same_file(&config, &path)
+        {
+            return Ok(());
+        }
+        let buffers = self.buffers();
+        let config_changed = crate::program::config_path(&self.registry)
+            .is_some_and(|config| crate::registry::same_file(&config, &path));
+        let members =
+            crate::program::members(&self.registry, &|p| buffers.get(p)).unwrap_or_default();
+        if !config_changed
+            && !self.analyses.values().any(|a| {
+                a.group
+                    .as_ref()
+                    .is_some_and(|g| g.files.iter().any(|f| crate::registry::same_file(f, &path)))
+            })
+            && !members
+                .iter()
+                .any(|member| crate::registry::same_file(member, &path))
+        {
+            return Ok(());
+        }
+        let affected: Vec<_> = self
+            .documents
+            .keys()
+            .filter(|candidate| {
+                if *candidate == uri {
+                    return config_changed;
+                }
+                let candidate_path = document_path(candidate);
+                members
+                    .iter()
+                    .any(|member| crate::registry::same_file(member, &candidate_path))
+                    || ((config_changed || members.is_empty())
+                        && self
+                            .analyses
+                            .get(*candidate)
+                            .is_some_and(|a| a.group.is_some()))
+            })
+            .cloned()
+            .collect();
+        for affected in affected {
+            self.pending.insert(affected.clone());
+            self.changed_document(&affected)?;
+            self.schedule_document(&affected);
+        }
+        Ok(())
+    }
+
     pub(super) fn changed_document(&mut self, uri: &str) -> io::Result<()> {
         self.navigation_grammars.clear();
         self.cancel_projections(CONTENT_MODIFIED, "document changed", |_, target| {
@@ -341,6 +400,19 @@ impl<W: Write> Server<W> {
         }
         if self.stamp(&done.uri) != Some(done.stamp) {
             return Ok(());
+        }
+        if let Outcome::Analyzed(Some(result)) = &done.outcome {
+            let buffers = self.buffers();
+            if result
+                .group
+                .as_ref()
+                .is_some_and(|group| !group.current(&|p| buffers.get(p)))
+            {
+                self.pending.insert(done.uri.clone());
+                self.schedule_document(&done.uri);
+                self.expedite(Some(&done.uri))?;
+                return Ok(());
+            }
         }
         match done.outcome {
             Outcome::Analyzed(result) => {
