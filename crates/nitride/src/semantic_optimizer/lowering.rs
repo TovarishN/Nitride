@@ -384,4 +384,79 @@ mod tests {
         let o = Optimizer { proof, candidates };
         assert_eq!(o.pareto(), [Variant::General, Variant::DomainSpecialized]);
     }
+    #[test]
+    fn guarded_execution_preserves_zero_ties_and_fallback_errors() {
+        let nodes = [
+            node(Instruction::Input(0)),
+            node(Instruction::Input(1)),
+            node(Instruction::Compute(Intrinsic::Min, 0, 1)),
+            node(Instruction::Compute(Intrinsic::Mul, 0, 1)),
+        ];
+        let proof = RangeProof {
+            domain: vec![interval(0.0, 0.0), interval(-0.0, 0.0)],
+            bounds: vec![Some(interval(0.0, 0.0)); 4],
+            outputs: vec![2],
+            unknown: vec![],
+        };
+        let candidates = [
+            Variant::General,
+            Variant::DomainPruned,
+            Variant::DomainSpecialized,
+        ]
+        .into_iter()
+        .map(|k| lower(&nodes, &[2], &proof, k))
+        .collect();
+        let o = Optimizer { proof, candidates };
+        let mut dispatch = o.dispatcher(Variant::DomainSpecialized).unwrap();
+        let (kind, output) = dispatch.evaluate(&[0.0, -0.0]).unwrap();
+        assert_eq!(kind, Variant::DomainSpecialized);
+        assert_eq!(output[0].to_bits(), (-0.0f64).to_bits());
+        let (kind, output) = dispatch.evaluate(&[-1.0, 2.0]).unwrap();
+        assert_eq!(kind, Variant::General);
+        assert_eq!(output, &[-1.0]);
+        assert_eq!(
+            dispatch.evaluate(&[f64::MAX, 2.0]).unwrap_err(),
+            ExecuteError::Numeric(crate::numeric::RunError::NonfiniteNode(3))
+        );
+        assert_eq!(
+            dispatch.evaluate(&[f64::NAN, 1.0]).unwrap_err(),
+            ExecuteError::Numeric(crate::numeric::RunError::NonfiniteInput(0))
+        );
+        assert_eq!(
+            o.candidate(Variant::DomainSpecialized)
+                .unwrap()
+                .runner()
+                .evaluate(&[1.0, 0.0])
+                .unwrap_err(),
+            ExecuteError::OutsideDomain(0)
+        );
+        assert_eq!(
+            o.choose(Weights {
+                operations: 10,
+                checks: 0,
+                scratch_slots: 1
+            }),
+            Variant::DomainSpecialized
+        );
+        assert_eq!(
+            o.choose(Weights {
+                operations: 0,
+                checks: 10,
+                scratch_slots: 0
+            }),
+            Variant::General
+        );
+        let calibration = o.calibrate(&[&[0.0, -0.0], &[-0.0, 0.0]], 3).unwrap();
+        assert_eq!(calibration.samples(), 2);
+        assert_eq!(calibration.measurements().len(), 3);
+        assert!(o.candidate(calibration.fastest()).is_some());
+        assert_eq!(
+            o.calibrate(&[&[1.0, 0.0]], 3).unwrap_err(),
+            CalibrationError::OutsideDomain { sample: 0 }
+        );
+        let cs = o.emit_csharp(Variant::DomainSpecialized).unwrap();
+        assert!(cs.contains("EvaluatePreferred"));
+        assert!(cs.contains("nonfinite node 3"));
+        assert!(cs.contains("0x8000000000000000UL"));
+    }
 }
