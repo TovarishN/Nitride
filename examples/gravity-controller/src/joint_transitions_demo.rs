@@ -1,0 +1,268 @@
+//! Joint strategy compatibility avoids the cheaper discontinuous PD switch.
+//! The deliberately admitted reflected spring is an illustrative envelope
+//! strategy, not equivalent to PD and not a real robot controller.
+use super::{INPUTS, compile as compile_dsl, profile, synthesis_demo::render_plan};
+use nitride::{
+    relations::Algebra,
+    semantic_graph::Graph,
+    semantic_optimizer::{Interval, Variant, Weights},
+    semantic_pipeline::{
+        CoreLimits, JointTransitionOptions, JointTransitionStatus, OutputLimit, PartitionOptions,
+        TransitionOptions, TransitionRunError, TransitionState, TransitionStatus,
+        compile_joint_transitions, compile_transitioned,
+    },
+    synthesis::{Request, Synthesis, constrained::Policy},
+};
+use std::path::Path;
+fn interval(a: f64, b: f64) -> Interval {
+    Interval::new(a, b).unwrap()
+}
+fn row(target: f64) -> [f64; 6] {
+    [target, 0.0, 1.0, 4.0, 2.0, 4.0]
+}
+fn sample(i: usize) -> [f64; 6] {
+    let phase = i % 128;
+    let target = if phase <= 64 {
+        phase as f64 / 64.0
+    } else {
+        (128 - phase) as f64 / 64.0
+    };
+    [
+        target,
+        if i % 2 == 0 { 0.0 } else { -0.0 },
+        1.0,
+        4.0,
+        2.0,
+        4.0,
+    ]
+}
+pub(super) fn run(export: Option<&Path>) {
+    let algebra = Algebra::parse(
+        include_str!("../synthesis/Controller.nrel"),
+        &[&super::language::LANGUAGE],
+    )
+    .unwrap();
+    let profile = profile();
+    let base = include_str!("../synthesis/Controller.nsynth").replace(
+        "rule error",
+        "slot negativeSpring GravityController.Torque\nrule error",
+    );
+    let source = format!(
+        "{base}{}\nrule negate-spring GravityController.NegTorque springTorque -> negativeSpring cost 1\nrule reflect GravityController.SubTorque negativeSpring negativeLimit -> desiredTorque cost 3\n",
+        include_str!("../constraints/Approximate.nsynth")
+    );
+    let s = Synthesis::parse(&source, &algebra, &[&profile]).unwrap();
+    let policy_source = include_str!("../constraints/Strict.npolicy")
+        .replace("range desiredTorque -3 3", "range desiredTorque 0 2")
+        .replace(
+            "within torque desiredTorque 2",
+            "within torque desiredTorque 0",
+        );
+    let policy=Policy::parse(&format!("{policy_source}\nresource negate-spring work 1 scratch 8\nresource reflect work 1 scratch 8\n"),&s).unwrap();
+    let inputs: Vec<_> = INPUTS.iter().map(|i| s.slot_id(i.name).unwrap()).collect();
+    let goals = [s.slot_id("torque").unwrap()];
+    let context = [algebra.id("ValidTorqueLimit").unwrap()];
+    let request = Request {
+        available: &inputs,
+        goals: &goals,
+        context: &context,
+        budget: 200_000,
+        max_states: 4096,
+    };
+    let domain = [
+        interval(0.0, 1.0),
+        interval(0.0, 0.0),
+        interval(1.0, 1.0),
+        interval(4.0, 4.0),
+        interval(2.0, 2.0),
+        interval(4.0, 4.0),
+    ];
+    let partition = PartitionOptions {
+        domain: &domain,
+        axes: &[0],
+        weights: Weights {
+            operations: 10,
+            checks: 1,
+            scratch_slots: 1,
+        },
+        limits: CoreLimits {
+            operations: Some(5),
+            ..CoreLimits::default()
+        },
+        max_depth: 1,
+        max_leaves: 2,
+        work_budget: 600_000,
+    };
+    let transitions = TransitionOptions {
+        boundary_limits: &[OutputLimit {
+            output: 0,
+            max_delta: 1e-12,
+        }],
+        step_limits: &[OutputLimit {
+            output: 0,
+            max_delta: 0.25,
+        }],
+        adjacent_only: true,
+        min_dwell: 2,
+        boundary_work_budget: 1000,
+    };
+    let local = compile_transitioned(&policy, request, partition, transitions).unwrap();
+    assert_eq!(local.status, TransitionStatus::BoundaryUnproven);
+    let incompatible = local.boundary.unwrap();
+    let jump = incompatible.faces[0].outputs[0].difference.unwrap();
+    assert!(jump.max() < -1.99);
+    let options = JointTransitionOptions {
+        partition,
+        transitions,
+        max_cells: 8,
+        max_candidates: 512,
+        combination_work_budget: 200_000,
+        split_penalty: 5,
+    };
+    let result = compile_joint_transitions(&policy, request, options).unwrap();
+    assert_eq!(result.status, JointTransitionStatus::Compiled);
+    assert_eq!(result.cells.len(), 3);
+    assert!(result.stats.rejected_pairs > 0);
+    let objective = result.objective.unwrap();
+    assert_eq!(objective.declared_cost, 16);
+    assert_eq!(objective.leaves, 2);
+    let compiled = result.compiled.unwrap();
+    let boundary = compiled.boundary();
+    let difference = boundary.faces[0].outputs[0].difference.unwrap();
+    assert_eq!(
+        difference,
+        interval(-4.440892098500626e-16, -4.440892098500626e-16)
+    );
+    let regions = compiled.partition().regions();
+    assert_eq!(regions[0].selected_policy().plan().cost(), 6);
+    assert_eq!(regions[1].selected_policy().plan().cost(), 10);
+    assert!(
+        regions[1]
+            .selected_policy()
+            .plan()
+            .steps()
+            .iter()
+            .any(|s| s.rule.name == "reflect")
+    );
+    let mut graphs = vec![];
+    let outdir = export.map(|p| p.join("joint-transitions"));
+    if let Some(path) = &outdir {
+        std::fs::create_dir_all(path).unwrap();
+        std::fs::write(
+            path.join("NitrideTransitionPlan.cs"),
+            compiled.emit_csharp(),
+        )
+        .unwrap();
+        std::fs::write(path.join("joint.txt"),format!("local failure:\n{incompatible:#?}\nobjective:{objective:#?}\nstats:{:#?}\ncells:{:#?}\nboundary:{boundary:#?}\nfirst rejection:{:#?}",result.stats,result.cells,result.first_rejection)).unwrap();
+    }
+    for (region, plan) in regions.iter().enumerate() {
+        let metrics = plan.variants();
+        assert_eq!(
+            metrics[2].metrics.operations,
+            if region == 0 { 2 } else { 5 }
+        );
+        let (dsl, map) = render_plan(plan.selected_policy().plan());
+        let (program, _) = compile_dsl(&[&dsl]);
+        graphs.push(Graph::compile_profile(&program, INPUTS, &profile).unwrap());
+        if let Some(path) = &outdir {
+            std::fs::write(path.join(format!("selected-{region}.control")), dsl).unwrap();
+            std::fs::write(path.join(format!("plan-{region}.tsv")), map).unwrap();
+        }
+    }
+    let mut checked: Vec<_> = graphs.iter().map(Graph::evaluator).collect();
+    let mut original: Vec<_> = regions
+        .iter()
+        .map(|p| p.selected_policy().runner())
+        .collect();
+    let mut runner = compiled.runner();
+    let mut switches = 0;
+    for i in 0..8192 {
+        let input = sample(i);
+        let region = usize::from(input[0] > 0.5);
+        let before = runner.state();
+        let (selected, out) = runner.evaluate(&input).unwrap();
+        assert_eq!(selected.region, region);
+        assert_eq!(selected.variant, Variant::DomainSpecialized);
+        if before.is_some_and(|s| s.region != region) {
+            switches += 1;
+        }
+        let expected = original[region].evaluate(&input).unwrap();
+        let reference = checked[region].evaluate(&input).unwrap();
+        let spring = input[3] * (input[0] - input[1]);
+        let desired = if region == 0 {
+            spring
+        } else {
+            -spring - (-input[5])
+        };
+        let upper = if input[5] < desired {
+            input[5]
+        } else {
+            desired
+        };
+        let torque = if -input[5] > upper { -input[5] } else { upper };
+        assert_eq!(out[0].to_bits(), expected[0].to_bits());
+        assert_eq!(
+            out[0].to_bits(),
+            reference[graphs[region].outputs()[0]].to_bits()
+        );
+        assert_eq!(out[0].to_bits(), torque.to_bits());
+    }
+    assert_eq!(switches, 128);
+    runner.reset();
+    runner.evaluate(&row(0.46875)).unwrap();
+    assert_eq!(
+        runner.evaluate(&row(0.53125)).unwrap_err(),
+        TransitionRunError::Dwell {
+            from: 0,
+            to: 1,
+            accepted: 1,
+            required: 2
+        }
+    );
+    runner.evaluate(&row(0.484375)).unwrap();
+    runner.evaluate(&row(0.515625)).unwrap();
+    let state = runner.state();
+    assert_eq!(
+        runner.evaluate(&row(0.484375)).unwrap_err(),
+        TransitionRunError::Dwell {
+            from: 1,
+            to: 0,
+            accepted: 1,
+            required: 2
+        }
+    );
+    assert_eq!(
+        runner.evaluate(&row(0.9)).unwrap_err(),
+        TransitionRunError::StepDelta { output: 0 }
+    );
+    assert!(matches!(
+        runner.evaluate(&row(1.1)),
+        Err(TransitionRunError::Partition(_))
+    ));
+    assert_eq!(runner.state(), state);
+    assert_eq!(runner.last_output().unwrap(), [1.9375]);
+    runner.evaluate(&row(0.53125)).unwrap();
+    runner.evaluate(&row(0.46875)).unwrap();
+    assert_eq!(
+        runner.state(),
+        Some(TransitionState {
+            region: 0,
+            accepted_dwell: 1
+        })
+    );
+    runner.reset();
+    assert_eq!(runner.evaluate(&row(0.5)).unwrap().1, [2.0]);
+    runner.evaluate(&row(0.5)).unwrap();
+    assert_eq!(
+        runner.evaluate(&row(0.5f64.next_up())).unwrap().1,
+        [1.9999999999999996]
+    );
+    println!(
+        "joint transitions: local {jump:?} rejected; joint {difference:?}; objective {objective:?}, stats {:?}; 8192 Rust/DSL/handwritten rows, {switches} switches",
+        result.stats
+    );
+}
+#[test]
+fn joint_synthesis_finds_compatible_reflected_alternative() {
+    run(None);
+}
