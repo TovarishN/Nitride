@@ -1,6 +1,7 @@
 //! Any project, prepared at run time: its program runs with the engine's
 //! handlers and the WebAssembly components its bindings name, and its
 //! interface examples run against those components.
+use nitride_codegen::ProgramSource;
 use nitride_core::host::{Example, ExampleExpr, Expected};
 use nitride_core::*;
 use serde_json::{Value, json};
@@ -109,22 +110,16 @@ pub fn parse_project(manifest: &Path, sources: &[String]) -> Result<Vec<Value>, 
 /// effects outside `granted` are denied.
 pub fn run_project(manifest: &Path, source: &str, granted: &[String]) -> Result<Value, String> {
     let loaded = load(manifest)?;
-    run_source(&loaded, manifest, source, granted, &[], None)
+    run_source(&loaded, manifest, source, granted, None, &[], None)
 }
 
-struct ProgramFile<'a> {
-    path: &'a str,
-    start: u32,
-    end: u32,
-    line_breaks: Vec<u32>,
-}
-
-impl ProgramFile<'_> {
-    fn location(&self, span: [u32; 2]) -> Value {
-        let local = span.map(|at| at.clamp(self.start, self.end) - self.start);
-        let line = self.line_breaks.partition_point(|&at| at < local[0]) + 1;
-        json!({"path":self.path,"span":local,"line":line})
-    }
+fn local_location(path: &str, text: &str, span: [u32; 2]) -> Value {
+    let line = text.as_bytes()[..span[0] as usize]
+        .iter()
+        .filter(|&&b| b == b'\n')
+        .count()
+        + 1;
+    json!({"path":path,"span":span,"line":line})
 }
 
 /// Runs explicitly ordered program files in a single declaration environment.
@@ -140,8 +135,7 @@ pub fn run_project_files(
     }
     let loaded = load(manifest)?;
     let language = loaded.language.language();
-    let mut source = String::new();
-    let mut files = Vec::new();
+    let mut parts = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for path in paths {
         let canonical = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
@@ -149,39 +143,28 @@ pub fn run_project_files(
             return Err(format!("{path}: duplicate program file"));
         }
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-        let start = u32::try_from(source.len()).map_err(|_| "program source is too large")?;
-        let end = source
-            .len()
-            .checked_add(text.len())
-            .and_then(|n| u32::try_from(n).ok())
-            .filter(|&n| n < u32::MAX)
-            .ok_or("program source is too large")?;
-        let file = ProgramFile {
-            path,
-            start,
-            end,
-            line_breaks: text.match_indices('\n').map(|(i, _)| i as u32).collect(),
-        };
         if paths.len() > 1 {
             let options = ParseOptions {
                 strict_comments: true,
                 ..ParseOptions::default()
             };
             if let Err(e) = parse_with_options(language, &text, Limits::default(), options) {
-                return Ok(observation_error(
-                    file.location(e.span.map(|at| at + start)),
-                    e,
-                ));
+                let span = e.span.map(|at| at.min(text.len() as u32));
+                return Ok(observation_error(local_location(path, &text, span), e));
             }
         }
-        files.push(file);
-        source.push_str(&text);
-        // A trailing line comment must end before the next file.
-        if files.len() < paths.len() {
-            source.push('\n');
-        }
+        parts.push(text);
     }
-    run_source(&loaded, manifest, &source, granted, &files, event)
+    let source = ProgramSource::join(&parts.iter().map(String::as_str).collect::<Vec<_>>())?;
+    run_source(
+        &loaded,
+        manifest,
+        source.text(),
+        granted,
+        Some(&source),
+        paths,
+        event,
+    )
 }
 
 fn observation_error(mut location: Value, e: Diagnostic) -> Value {
@@ -199,18 +182,21 @@ fn run_source(
     manifest: &Path,
     source: &str,
     granted: &[String],
-    files: &[ProgramFile<'_>],
+    program_source: Option<&ProgramSource>,
+    paths: &[String],
     mut event: Option<&mut dyn FnMut(Value) -> ControlFlow<()>>,
 ) -> Result<Value, String> {
     let language = loaded.language.language();
-    let file_at = |start| {
-        files
-            .partition_point(|file| file.start <= start)
-            .checked_sub(1)
-            .map(|index| &files[index])
-    };
     let locate = |span: [u32; 2]| {
-        file_at(span[0]).map_or_else(|| json!({"span":span}), |file| file.location(span))
+        let Some(map) = program_source else {
+            return json!({"span": span});
+        };
+        let Some(file) = map.file_at(span[0]) else {
+            return json!({"span": span});
+        };
+        let [start, end] = map.range(file).unwrap();
+        let local = span.map(|at| at.clamp(start, end) - start);
+        local_location(&paths[file], &source[start as usize..end as usize], local)
     };
     let error = |e: Diagnostic| observation_error(locate(e.span), e);
     let tree = match parse(language, source, Limits::default()) {
@@ -221,10 +207,10 @@ fn run_source(
         Ok(program) => program,
         Err(e) => return Ok(error(e.into_iter().next().unwrap())),
     };
-    if files.len() > 1 {
+    if paths.len() > 1 {
         for statement in &program.statements {
             let span = program.nodes[statement.value as usize].span;
-            if file_at(span[0]).is_some_and(|file| span[1] > file.end) {
+            if program_source.is_some_and(|map| map.locate(span).is_none()) {
                 return Ok(error(Diagnostic::new(
                     "program",
                     span,
