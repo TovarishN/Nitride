@@ -1,0 +1,26 @@
+catalog module GravityController
+{
+  type Angle;
+  type AngularVelocity;
+  type Torque;
+  type Stiffness;
+  type Damping;
+  type Duration;
+  builtin value target : Angle = host input;
+  builtin value position : Angle = host input;
+  builtin value velocity : AngularVelocity = host input;
+  builtin value stiffness : Stiffness = host input;
+  builtin value damping : Damping = host input;
+  builtin value limit : Torque = host input;
+  operation Angle(Scalar) : Angle = host identity;
+  operation Duration(Scalar) : Duration = host identity;
+  operation NegTorque(Torque) : Torque = host neg;
+  operation AngleError(Angle, Angle) : Angle = host sub;
+  operation Spring(Stiffness, Angle) : Torque = host mul;
+  operation Damper(Damping, AngularVelocity) : Torque = host mul;
+  operation SubTorque(Torque, Torque) : Torque = host sub;
+  operation Upper(Torque, Torque) : Torque = host min;
+  operation Lower(Torque, Torque) : Torque = host max;
+  let Let(Value);
+  show Show(Value);
+}

@@ -20,3 +20,6 @@ pub use engine::{Engine, Error, Phase};
 pub mod build;
 #[cfg(feature = "observe")]
 pub mod observe;
+
+/// Experimental numeric execution and emission backend.
+pub mod numeric;

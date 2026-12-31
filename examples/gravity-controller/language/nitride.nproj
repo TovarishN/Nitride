@@ -1,0 +1,6 @@
+language GravityController {
+  extensions .control;
+  grammar Gravity.ngr;
+  catalog Gravity.ncatalog;
+  start GravityController.Program;
+}

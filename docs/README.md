@@ -12,6 +12,8 @@ suggestions, completed local commits and remaining priorities.
 - [Typed program edit benchmark](benchmarks/reports/benchmark-2026-12-31-typed-program.md)
 - [Ordered editor program verification](testing/multi-file-editor.md)
 - [Joint-limit HIR emission example](../examples/joint-limits/README.md)
+- [Gravity runtime compiler plan](superpowers/plans/2026-12-31-gravity-runtime.md)
+- [Gravity runtime controller](../examples/gravity-controller/README.md)
 
 ## Directory map
 

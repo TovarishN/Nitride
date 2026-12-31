@@ -1,0 +1,15 @@
+tests version 1 {
+  project "nitride.nproj";
+  test "typed controller" {
+    source <[lower(negate(limit), upper(limit, subtract(spring(stiffness, error(target, position)), damper(damping, velocity))));]>;
+    expect compile accept;
+  }
+  test "reject duration in angle error" {
+    source <[error(duration(1), position);]>;
+    expect compile reject;
+  }
+  test "reject wrong gain" {
+    source <[spring(damping, error(target, position));]>;
+    expect compile reject;
+  }
+}

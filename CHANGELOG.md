@@ -7,7 +7,12 @@ their linked reports.
 
 ## Unreleased
 
-### December 31 local improvement branch (not merged or released)
+### Gravity controller experiment (local branch)
+
+- Explicit `host input` catalog values require an embedding provider. Pure numeric min/max handlers have defined tie behavior.
+- Experimental typed numeric plans support finite inputs, dependency-aware caching, constant folding, common-subexpression reuse, trace origins and checked C# emission. [Gravity controller](examples/gravity-controller/README.md).
+
+### December 31 improvements (merged in PR #105, not released)
 
 - Ordered typed programs use optional `nitride.program.json` in editor
   workspaces, with shared CLI source mapping, dependency-aware diagnostics,

@@ -174,7 +174,7 @@ pub fn fixture_values_for(language: &'static Language<'static>, today: f64) -> V
         let constant = match host::value(value.handler).map(|h| h.read) {
             Some(host::Read::Constant(number)) => number,
             Some(host::Read::Today) => today,
-            None => continue,
+            Some(host::Read::Input) | None => continue,
         };
         values.push(HostValue::new(
             value.kind,

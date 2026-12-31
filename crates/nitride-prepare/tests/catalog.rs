@@ -166,11 +166,11 @@ fn resolution_errors_carry_the_catalog_span() {
         ),
         (
             "operation F() : Scalar = host random;",
-            "unknown operation handler 'random'; expected one of zero, identity, neg, add, sub, mul, div, pow, iso-date",
+            "unknown operation handler 'random'; expected one of zero, identity, neg, add, sub, mul, div, pow, min, max, iso-date",
         ),
         (
             "builtin value pi : Scalar = host random;",
-            "unknown value handler 'random'; expected one of pi, e, tau, today",
+            "unknown value handler 'random'; expected one of pi, e, tau, today, input",
         ),
         (
             "check Day is iso-date else X1 \"m\";",

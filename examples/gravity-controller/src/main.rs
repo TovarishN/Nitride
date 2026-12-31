@@ -1,0 +1,398 @@
+extern crate nitride as nitride_core;
+#[allow(dead_code)]
+mod language {
+    include!(concat!(env!("OUT_DIR"), "/controller.rs"));
+}
+
+use nitride::numeric::{InputSpec, Intrinsic, OperationSpec, Plan};
+use nitride::{Engine, HostBinding, HostValue, Limits, Program};
+use nitride_codegen::ProgramSource;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+struct Counter;
+static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+unsafe impl GlobalAlloc for Counter {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        unsafe { System.realloc(ptr, layout, size) }
+    }
+}
+#[global_allocator]
+static ALLOCATOR: Counter = Counter;
+
+const SOURCES: &[&str] = &[
+    include_str!("../language/config.control"),
+    include_str!("../language/control.control"),
+];
+const TYPES: &[&str] = &[
+    "Core.Scalar",
+    "GravityController.Angle",
+    "GravityController.AngularVelocity",
+    "GravityController.Stiffness",
+    "GravityController.Damping",
+    "GravityController.Torque",
+    "GravityController.Duration",
+];
+const INPUTS: &[InputSpec<'static>] = &[
+    InputSpec {
+        kind: "value",
+        name: "target",
+        ty: TYPES[1],
+        handler: "input",
+    },
+    InputSpec {
+        kind: "value",
+        name: "position",
+        ty: TYPES[1],
+        handler: "input",
+    },
+    InputSpec {
+        kind: "value",
+        name: "velocity",
+        ty: TYPES[2],
+        handler: "input",
+    },
+    InputSpec {
+        kind: "value",
+        name: "stiffness",
+        ty: TYPES[3],
+        handler: "input",
+    },
+    InputSpec {
+        kind: "value",
+        name: "damping",
+        ty: TYPES[4],
+        handler: "input",
+    },
+    InputSpec {
+        kind: "value",
+        name: "limit",
+        ty: TYPES[5],
+        handler: "input",
+    },
+];
+
+fn specs() -> Vec<OperationSpec<'static>> {
+    use Intrinsic::*;
+    let contracts = [
+        (
+            "Angle",
+            &["Core.Scalar"][..],
+            TYPES[1],
+            "identity",
+            Identity,
+        ),
+        (
+            "Duration",
+            &["Core.Scalar"][..],
+            TYPES[6],
+            "identity",
+            Identity,
+        ),
+        ("NegTorque", &[TYPES[5]][..], TYPES[5], "neg", Neg),
+        (
+            "AngleError",
+            &[TYPES[1], TYPES[1]][..],
+            TYPES[1],
+            "sub",
+            Sub,
+        ),
+        ("Spring", &[TYPES[3], TYPES[1]][..], TYPES[5], "mul", Mul),
+        ("Damper", &[TYPES[4], TYPES[2]][..], TYPES[5], "mul", Mul),
+        ("SubTorque", &[TYPES[5], TYPES[5]][..], TYPES[5], "sub", Sub),
+        ("Upper", &[TYPES[5], TYPES[5]][..], TYPES[5], "min", Min),
+        ("Lower", &[TYPES[5], TYPES[5]][..], TYPES[5], "max", Max),
+    ];
+    contracts
+        .iter()
+        .map(|(name, inputs, result, handler, intrinsic)| {
+            let id = format!("GravityController.{name}");
+            let signature = *language::LANGUAGE
+                .operations
+                .iter()
+                .find(|s| s.id == id)
+                .unwrap();
+            assert_eq!(signature.inputs, *inputs);
+            assert_eq!(signature.result, *result);
+            OperationSpec {
+                signature,
+                handler,
+                intrinsic: *intrinsic,
+            }
+        })
+        .collect()
+}
+
+fn compile(sources: &[&str]) -> (Program<'static>, ProgramSource) {
+    let source = ProgramSource::join(sources).unwrap();
+    let engine = Engine::new(&language::LANGUAGE);
+    for part in sources {
+        engine.parse(part).unwrap();
+    }
+    let program = engine.compile(source.text()).unwrap();
+    (program, source)
+}
+
+fn interpret(program: &Program<'static>, inputs: [f64; 6]) -> f64 {
+    // Independent host implementation, intentionally not Intrinsic::apply.
+    let bindings: Vec<_> = program
+        .language
+        .operations
+        .iter()
+        .zip(program.language.handlers)
+        .map(|(sig, handler)| {
+            let handler = *handler;
+            HostBinding::new(*sig, move |v| {
+                Ok(match handler {
+                    "identity" => v[0],
+                    "neg" => -v[0],
+                    "sub" => v[0] - v[1],
+                    "mul" => v[0] * v[1],
+                    "min" => {
+                        if v[0] < v[1] {
+                            v[0]
+                        } else {
+                            v[1]
+                        }
+                    }
+                    "max" => {
+                        if v[0] > v[1] {
+                            v[0]
+                        } else {
+                            v[1]
+                        }
+                    }
+                    _ => panic!("unknown handler"),
+                })
+            })
+        })
+        .collect();
+    let values: Vec<_> = INPUTS
+        .iter()
+        .zip(inputs)
+        .map(|(i, v)| HostValue::new(i.kind, i.name, i.ty, move || Ok(v)))
+        .collect();
+    nitride::execute_with_values(program, &bindings, &values, Limits::default())
+        .unwrap()
+        .values[0]
+        .number()
+        .unwrap()
+}
+
+fn sample(step: usize) -> [f64; 6] {
+    [
+        (step / 80 % 17) as f64 * 0.125,
+        (step % 31) as f64 * 0.0625 - 1.0,
+        (step % 11) as f64 * 0.125 - 0.5,
+        16.0 + (step / 10000 % 3) as f64,
+        2.0,
+        8.0,
+    ]
+}
+
+fn handwritten(input: [f64; 6]) -> f64 {
+    let desired = input[3] * (input[0] - input[1]) - input[4] * input[2];
+    let upper = if input[5] < desired {
+        input[5]
+    } else {
+        desired
+    };
+    if -input[5] > upper { -input[5] } else { upper }
+}
+
+fn benchmark(plan: &Plan, program: &Program<'static>) {
+    let mut runner = plan.runner();
+    let mut checksum = 0.0;
+    for step in 0..1024 {
+        let inputs = sample(step);
+        assert_eq!(
+            runner.evaluate(&inputs).unwrap()[0].to_bits(),
+            interpret(program, inputs).to_bits()
+        );
+    }
+    for step in 0..1_000_000 {
+        let input = sample(step);
+        assert_eq!(
+            runner.evaluate(&input).unwrap()[0].to_bits(),
+            handwritten(input).to_bits()
+        );
+    }
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let start = Instant::now();
+    for step in 0..1_000_000 {
+        checksum += std::hint::black_box(
+            runner
+                .evaluate(&std::hint::black_box(sample(step)))
+                .unwrap()[0],
+        );
+    }
+    let elapsed = start.elapsed();
+    let allocations = ALLOCATIONS.load(Ordering::Relaxed) - before;
+    assert_eq!(allocations, 0);
+    println!(
+        "rust steps=1000000 checksum={checksum:.17} elapsed_ns={} allocations={allocations}",
+        elapsed.as_nanos()
+    );
+}
+
+fn main() {
+    let (program, source) = compile(SOURCES);
+    let plan = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+    if let Some(path) = std::env::args_os().nth(1) {
+        let path = std::path::PathBuf::from(path);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("NitrideNumericPlan.cs"), plan.emit_csharp()).unwrap();
+        let mut map = String::from("node\ttype\tdependencies\torigin\tstart\tend\n");
+        use std::fmt::Write;
+        for (i, node) in plan.nodes().iter().enumerate() {
+            for &(span, rewrite) in &node.origins {
+                let (file, local) = if rewrite {
+                    ("rewrite".to_owned(), span)
+                } else {
+                    let (file, local) = source.locate(span).unwrap();
+                    (
+                        ["config.control", "control.control"][file].to_owned(),
+                        local,
+                    )
+                };
+                writeln!(
+                    map,
+                    "{i}\t{}\t{:016x}\t{file}\t{}\t{}",
+                    node.ty, node.dependencies, local[0], local[1]
+                )
+                .unwrap();
+            }
+        }
+        std::fs::write(path.join("provenance.tsv"), map).unwrap();
+    }
+    benchmark(&plan, &program);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nitride::numeric::RunError;
+
+    #[test]
+    fn typed_units_and_cross_file_source() {
+        let engine = Engine::new(&language::LANGUAGE);
+        for invalid in [
+            "error(duration(1), position);",
+            "spring(damping, target);",
+            "upper(position, limit);",
+        ] {
+            assert!(engine.compile(invalid).is_err(), "{invalid}");
+        }
+        let (program, map) = compile(SOURCES);
+        let plan = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        assert_eq!(
+            map.locate(plan.nodes()[plan.outputs()[0]].span).unwrap().0,
+            1
+        );
+        assert!(plan.nodes().iter().all(|n| !n.origins.is_empty()));
+        assert!(plan.nodes().iter().any(|n| n.dependencies == 1 << 5));
+    }
+
+    #[test]
+    fn runtime_parity_cache_and_failures() {
+        let (program, _) = compile(SOURCES);
+        let plan = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let mut runner = plan.runner();
+        for step in 0..1024 {
+            let input = sample(step);
+            assert_eq!(
+                runner.evaluate(&input).unwrap()[0].to_bits(),
+                interpret(&program, input).to_bits()
+            );
+            let _ = runner.evaluate(&input).unwrap();
+            assert!(runner.trace().unwrap().1.iter().all(|v| !v));
+        }
+        let mut input = [0.5, 0.25, 0.0, 16.0, 2.0, 8.0];
+        assert_eq!(runner.evaluate(&input).unwrap(), &[4.0]);
+        input[1] = -1.0;
+        assert_eq!(runner.evaluate(&input).unwrap(), &[8.0]);
+        let (_, flags) = runner.trace().unwrap();
+        assert!(
+            flags
+                .iter()
+                .zip(plan.nodes())
+                .all(|(flag, node)| *flag == (node.dependencies & 2 != 0))
+        );
+        input[1] = f64::NAN;
+        assert_eq!(runner.evaluate(&input), Err(RunError::NonfiniteInput(1)));
+        assert!(runner.trace().is_none());
+        input[1] = -1.0;
+        assert_eq!(runner.evaluate(&input).unwrap(), &[8.0]);
+        assert!(runner.trace().unwrap().1.iter().all(|flag| *flag));
+        input[3] = f64::MAX;
+        assert!(matches!(
+            runner.evaluate(&input),
+            Err(RunError::NonfiniteNode(_))
+        ));
+        input[3] = 16.0;
+        assert_eq!(runner.evaluate(&input).unwrap(), &[8.0]);
+    }
+
+    #[test]
+    fn input_contract_and_signed_zero() {
+        let (mut program, _) = compile(&["target;"]);
+        let default_values = nitride::host::host_values(program.language, 0.0);
+        assert!(
+            default_values.is_empty(),
+            "fixture must never fabricate runtime inputs"
+        );
+        assert!(nitride::preflight(&program, &[]).is_err());
+        let plan = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let mut runner = plan.runner();
+        let mut input = [0.0; 6];
+        assert_eq!(
+            runner.evaluate(&input).unwrap()[0].to_bits(),
+            0.0f64.to_bits()
+        );
+        input[0] = -0.0;
+        assert_eq!(
+            runner.evaluate(&input).unwrap()[0].to_bits(),
+            (-0.0f64).to_bits()
+        );
+        assert!(runner.trace().unwrap().1[0]);
+        assert_eq!(runner.evaluate(&[]), Err(RunError::InputCount));
+        assert!(runner.trace().is_none());
+        program.statements[0].value = u32::MAX;
+        assert!(Plan::compile(&program, INPUTS, &specs(), TYPES).is_err());
+    }
+
+    #[test]
+    fn fold_and_cse_and_closed_contract() {
+        let (program, _) =
+            compile(&["angle(1); angle(1); error(target, position); error(target, position);"]);
+        let plan = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        assert_eq!(
+            plan.nodes().iter().filter(|n| n.is_computation()).count(),
+            1
+        );
+        assert_eq!(plan.nodes().iter().filter(|n| n.is_constant()).count(), 2);
+        let input = sample(0);
+        let mut runner = plan.runner();
+        assert_eq!(runner.evaluate(&input).unwrap(), &[1.0, 1.0, 1.0, 1.0]);
+        let mut wrong = specs();
+        wrong
+            .iter_mut()
+            .find(|op| op.signature.id.ends_with(".AngleError"))
+            .unwrap()
+            .handler = "other";
+        assert!(Plan::compile(&program, INPUTS, &wrong, TYPES).is_err());
+        assert!(Plan::compile(&program, INPUTS, &[], TYPES).is_err());
+        let mut wrong_inputs = INPUTS.to_vec();
+        wrong_inputs[0].handler = "other";
+        assert!(Plan::compile(&program, &wrong_inputs, &specs(), TYPES).is_err());
+    }
+}

@@ -1,0 +1,78 @@
+{
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "architecture": "arm64",
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "dotnet_sdk": "8.0.410",
+  "samples": [
+    {
+      "name": "rust",
+      "steps": 1000000,
+      "checksum": 5973374.0,
+      "elapsed_ns": 25939583,
+      "allocated": 0
+    },
+    {
+      "name": "csharp generated",
+      "steps": 1000000,
+      "checksum": 5973374.0,
+      "elapsed_ns": 99518791,
+      "allocated": 0
+    },
+    {
+      "name": "csharp direct",
+      "steps": 1000000,
+      "checksum": 5973374.0,
+      "elapsed_ns": 8087459,
+      "allocated": 0
+    },
+    {
+      "name": "csharp handwritten",
+      "steps": 1000000,
+      "checksum": 5973374.0,
+      "elapsed_ns": 5271458,
+      "allocated": 0
+    },
+    {
+      "name": "csharp generated",
+      "steps": 1000000,
+      "checksum": 5973374.0,
+      "elapsed_ns": 20563125,
+      "allocated": 0
+    },
+    {
+      "name": "csharp direct",
+      "steps": 1000000,
+      "checksum": 5973374.0,
+      "elapsed_ns": 8106625,
+      "allocated": 0
+    },
+    {
+      "name": "csharp handwritten",
+      "steps": 1000000,
+      "checksum": 5973374.0,
+      "elapsed_ns": 5263417,
+      "allocated": 0
+    },
+    {
+      "name": "csharp generated",
+      "steps": 1000000,
+      "checksum": 5973374.0,
+      "elapsed_ns": 20563375,
+      "allocated": 0
+    },
+    {
+      "name": "csharp direct",
+      "steps": 1000000,
+      "checksum": 5973374.0,
+      "elapsed_ns": 7894750,
+      "allocated": 0
+    },
+    {
+      "name": "csharp handwritten",
+      "steps": 1000000,
+      "checksum": 5973374.0,
+      "elapsed_ns": 5259875,
+      "allocated": 0
+    }
+  ]
+}
