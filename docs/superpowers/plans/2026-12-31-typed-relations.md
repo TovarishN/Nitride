@@ -28,3 +28,10 @@ production Gravity/CAD edits, or new IDE support. Each milestone reported after 
   compatibility only through one asserted edge plus equivalence,
   no conversion/compatibility inference from unrelated facts. Three focused
   tests passed, including bad endpoint and budget exhaustion.
+- M3 passed: deterministic positive-cost Dijkstra over exact unary
+  catalog conversions, optional last-step capability proof, static context
+  implication and transitive explicit operation prerequisites. Reports
+  first missing prerequisite per blocked conversion, witness of supplied
+  capability and global edge budget. Tests select cost 5 with calibrated
+  context, cost 9 with only basic context, no path without context, and
+  reject implicit equivalence coercion. Four focused tests passed.
