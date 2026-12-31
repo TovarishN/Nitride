@@ -176,3 +176,5 @@ done
 Exports include selected checked DSL (for testing), generated C#,
 rule-map TSV, certificate/provenance report and expected failing rule.
 Certified alternative search and joint structural objectives are now available in [proof-driven strategy search](proof-driven-search.md). Bounded [correlation-aware proofs](correlation-aware-proofs.md) are also available. Future work includes richer nonlinear proofs, dynamic replanning and actual Gravity integration.
+
+The [adaptive certified domains API](adaptive-certified-domains.md) composes certified strategies across disjoint input boxes; its partition-level entry point explicitly rejects outside-root inputs rather than choosing an arbitrary region fallback.

@@ -63,6 +63,8 @@ The local codex/proof-driven-search branch adds incremental whole-domain proof a
 
 The local codex/correlation-aware-proofs branch augments interval proofs with bounded sparse affine enclosures, enabling correlation-aware tolerances in certified search and exact min/max operand selection in the optimizer. The standalone Gravity fixture certifies an otherwise unproven torque difference and derives a four-operation direct core from eight operations. See the [guide](../guides/correlation-aware-proofs.md). No hosted CI, measured simulator speedup or real controller validation is claimed.
 
+The local codex/adaptive-certified-domains branch adds bounded deterministic domain partitioning, proof-only regional joint compilation and complete-coverage Rust/C# dispatch. The standalone Gravity fixture certifies two different strategies over disjoint target ranges where no single strategy covers the root. See the [guide](../guides/adaptive-certified-domains.md); strategy continuity, real controller validation and hosted CI are not claimed.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 

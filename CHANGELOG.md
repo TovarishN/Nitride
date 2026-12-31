@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Adaptive certified domains experiment (local branch)
+
+- Bounded proof-only regional joint compilation subdivides a failed domain into disjoint binary64 boxes, retains per-cell proof/ranking evidence, and emits guarded Rust and C# dispatch only when the complete root is certified. Outside-root inputs are explicitly rejected. Gravity verifies two distinct region strategies where no single strategy is certifiable. [Guide](docs/guides/adaptive-certified-domains.md).
+
 ### Correlation-aware semantic proof experiment (local branch)
 
 - Bounded sparse affine facts preserve shared finite value dependencies with conservative binary64 roundoff. Shared strategy admission and certificates prove more tolerances, while correlated min/max specialization retains exact signed-zero tie behavior. Gravity validates a correlated torque tolerance and relative clamp with Rust/checked DSL/emitted C# parity. [Guide](docs/guides/correlation-aware-proofs.md).

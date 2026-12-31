@@ -155,3 +155,5 @@ Outputs include checked DSL, guarded C#, domain certificate and rule map;
 the joint export includes ranking statistics. This is standalone parity
 evidence, not hosted CI, installed-editor validation or live Gravity
 integration.
+
+For domains where a single strategy cannot be certified, [adaptive certified domains](adaptive-certified-domains.md) now offers bounded regional joint compilation with complete-coverage dispatch.
