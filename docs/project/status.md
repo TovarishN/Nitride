@@ -57,6 +57,8 @@ The local `codex/constraint-aware-synthesis` branch adds versioned .npolicy reso
 
 The local `codex/semantic-optimizer` branch adds conservative finite interval proofs, automatic domain-pruned and range-specialized output-only plans, liveness-based scratch registers, static Pareto selection, workload-local timing calibration and guarded Rust/C# fallback. The standalone Gravity fixture derives a 4-operation variant from an 8-operation checked plan and preserves fallback failures. See the [guide](../guides/semantic-optimizer.md). This is not a live simulator or portable performance guarantee.
 
+The local `codex/unified-semantic-pipeline` branch directly lowers selected policy-certified typed DAGs into the semantic optimizer, reports finite/range/tolerance domain certificates, selects equivalent variants and emits guarded Rust/C# execution with private constraint roots and original failure provenance. The standalone Gravity strict/fast/wide fixtures verify end-to-end parity and both in-domain and fallback guard enforcement. See the [guide](../guides/unified-semantic-pipeline.md). Strategy search and optimization remain staged, not a joint global optimized search.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 

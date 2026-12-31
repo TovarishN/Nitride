@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Unified semantic pipeline experiment (local branch)
+
+- Directly lower selected .nsynth/.npolicy strategies into the shared optimizer, retaining hidden constraint roots, capability witnesses and rule/source identities. A single compile API distinguishes search exhaustion, no plan and unproven selected strategies; guarded Rust and C# dispatch enforce the same policy before publishing public outputs. Gravity verifies strict/fast/wider-domain behavior end-to-end. [Guide](docs/guides/unified-semantic-pipeline.md).
+
 ### Domain-certified semantic optimization experiment (local branch)
 
 - Conservative finite binary64 interval proofs enable output-only dead computation elimination and exact range-selected min/max branches. Generated alternatives use live scratch registers, Pareto/weighted selection, workload-local empirical calibration and checked domain dispatch with general fallback. Gravity differential fixtures verify output bits and original failure identity. [Guide](docs/guides/semantic-optimizer.md).

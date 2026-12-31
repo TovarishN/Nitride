@@ -65,3 +65,5 @@ The [multi-input synthesis guide](../../docs/guides/multi-input-synthesis.md) ex
 The [constraint-aware synthesis guide](../../docs/guides/constraint-aware-synthesis.md) describes the separate `constraints/` fixture, which selects full PD or an explicitly approximate spring-only strategy under illustrative resource and numeric constraints. These are not measured runtime budgets or real robot controller validation.
 
 The [semantic optimizer guide](../../docs/guides/semantic-optimizer.md) describes the separate `optimizer/` fixture: interval-certified pruning and clamp elimination derive a four-operation variant, while guarded fallback preserves the original checked program outside the domain.
+
+The [unified semantic pipeline guide](../../docs/guides/unified-semantic-pipeline.md) explains the separate `pipeline/` fixture: select a policy strategy, derive optimized variants directly from the typed DAG, certify domain constraints, and emit guarded code that keeps constraint-only roles private.

@@ -13,6 +13,8 @@ suggestions, completed local commits and remaining priorities.
 - [Ordered editor program verification](testing/multi-file-editor.md)
 - [Joint-limit HIR emission example](../examples/joint-limits/README.md)
 - [Gravity runtime compiler plan](superpowers/plans/2026-12-31-gravity-runtime.md)
+- [Unified semantic pipeline guide](guides/unified-semantic-pipeline.md)
+- [Unified pipeline milestone plan](superpowers/plans/2026-12-31-unified-semantic-pipeline.md)
 - [Domain-certified semantic optimization guide](guides/semantic-optimizer.md)
 - [Semantic optimizer milestone plan](superpowers/plans/2026-12-31-semantic-optimizer.md)
 - [Constraint-aware synthesis guide](guides/constraint-aware-synthesis.md)

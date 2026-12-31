@@ -669,4 +669,69 @@ mod tests {
         let cal = compiled.calibrate(&[&[2.0, 0.0, 0.0]], 3).unwrap();
         assert!(compiled.runner_with_variant(cal.fastest()).is_some());
     }
+    #[test]
+    fn zero_step_plan_and_self_tolerance_are_exact_at_finite_extremes() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let synthesis =
+            Synthesis::parse(&format!("{SLOTS}{RULES}"), &algebra, &[&profile]).unwrap();
+        let target = synthesis.slot_id("target").unwrap();
+        let source = POLICY.replace(
+            "range spring -2 2\nwithin spring negative 4\n",
+            "within target target 0\n",
+        );
+        let policy = Policy::parse(&source, &synthesis).unwrap();
+        let search = Request {
+            available: &[target],
+            goals: &[target],
+            context: &[],
+            budget: 10000,
+            max_states: 100,
+        };
+        let request = PolicyRequest {
+            search,
+            samples: &[&[f64::MAX]],
+        };
+        let domain = [interval(-f64::MAX, f64::MAX)];
+        let options = CompileOptions {
+            domain: &domain,
+            weights: Weights {
+                operations: 10,
+                checks: 1,
+                scratch_slots: 1,
+            },
+            proof_mode: ProofMode::RequireProven,
+        };
+        let compiled = compile(&policy, request, options)
+            .unwrap()
+            .compiled
+            .unwrap();
+        assert_eq!(compiled.selected_policy().plan().cost(), 0);
+        assert!(compiled.certificate().all_proven());
+        assert_eq!(
+            compiled.certificate().predicates()[0].bound,
+            Some(interval(0.0, 0.0))
+        );
+        assert_eq!(compiled.staged_roles(), [target]);
+        let mut runner = compiled.runner();
+        for x in [f64::MAX, -f64::MAX, -0.0, 0.0, f64::from_bits(1)] {
+            let (_, result) = runner.evaluate(&[x]).unwrap();
+            assert_eq!(result[0].to_bits(), x.to_bits());
+        }
+        let no_constraints =
+            Policy::parse(&source.replace("within target target 0\n", ""), &synthesis).unwrap();
+        let compiled = compile(
+            &no_constraints,
+            PolicyRequest {
+                samples: &[],
+                ..request
+            },
+            options,
+        )
+        .unwrap()
+        .compiled
+        .unwrap();
+        assert!(compiled.certificate().all_proven());
+        assert_eq!(compiled.selected_policy().sample_count(), 0);
+    }
 }
