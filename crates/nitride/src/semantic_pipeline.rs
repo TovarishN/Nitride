@@ -980,6 +980,32 @@ mod tests {
                 span: synthesis.rules()[1].span
             })
         );
+        let mut incremental = compiled.incremental_runner();
+        let mut normal = compiled.runner();
+        let accepted = [1., 0., 1.]; // general fallback
+        let (v, _, out) = incremental.evaluate(&accepted).unwrap();
+        assert_eq!((v, out), normal.evaluate(&accepted).unwrap());
+        for input in [
+            &[2., 0., 2.][..],
+            &[f64::MAX, 0., 2.],
+            &[f64::NAN, 0., 0.],
+            &[],
+        ] {
+            assert_eq!(
+                incremental.evaluate(input).unwrap_err(),
+                normal.evaluate(input).unwrap_err()
+            );
+        }
+        // No cache warming by rejected general-fallback policy/numeric calls.
+        let (v, stats, out) = incremental.evaluate(&accepted).unwrap();
+        assert_eq!(stats.evaluated, 0);
+        assert_eq!((v, out), normal.evaluate(&accepted).unwrap());
+        for input in [[2., 0., -0.], [2., 0., 0.], [1., 0., 1.]] {
+            let (v, _, out) = incremental.evaluate(&input).unwrap();
+            let (expected, raw) = normal.evaluate(&input).unwrap();
+            assert_eq!(v, expected);
+            assert_eq!(out[0].to_bits(), raw[0].to_bits());
+        }
         let cs = compiled
             .emit_csharp_with_variant(Variant::DomainSpecialized)
             .unwrap();

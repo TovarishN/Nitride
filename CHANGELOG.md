@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Semantic execution plans experiment (local branch)
+
+- Decode lowered register reuse into immutable result dependencies, levels and lifetimes. Add guarded incremental Rust evaluation with bitwise change propagation and transactional per-region caches. Gravity avoids 4,411 intrinsic evaluations across 8,192 bitwise-matched calls. [Guide](docs/guides/semantic-execution-plan.md).
+
 ### Target-aware certified synthesis experiment (local branch)
 
 - Rank all eligible scalar core variants and certified strategy DAGs by caller-priced intrinsic, logical read/write, check and peak scratch costs, optionally combined with workload-aware joint partition and transition search. Add native advisory calibration and Gravity target-plan parity. [Guide](docs/guides/target-aware-synthesis.md).

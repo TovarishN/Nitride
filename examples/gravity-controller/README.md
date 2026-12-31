@@ -79,3 +79,5 @@ The [certified region transitions guide](../../docs/guides/certified-region-tran
 The [joint strategy/transition synthesis guide](../../docs/guides/joint-transition-synthesis.md) describes the joint-transitions fixture: local optimal strategies fail a boundary constraint despite an available reflected-spring alternative, and joint synthesis automatically chooses the compatible pair. The reflected approximation is illustrative, not a real signed PD controller. The workload-aware extension aggregates the same 8,192 calls and independently verifies its predicted visit, dispatch and switch costs, in model units rather than measured latency.
 
 The [target-aware synthesis guide](../../docs/guides/target-aware-synthesis.md) describes the nonuniform core cost profile and the additional target-plan C# export in the joint transition example. The example uses illustrative model prices, not measured hardware timings.
+
+The [semantic execution-plan guide](../../docs/guides/semantic-execution-plan.md) describes the incremental guarded Rust runner, its 8,192-call differential fixture, avoided arithmetic counts and transaction-safe cache behavior.

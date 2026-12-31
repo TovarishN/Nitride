@@ -1,7 +1,8 @@
 //! Boundary contracts for disjoint certified numerical regions. This proves
 //! adjacent representable row pairs, not real-number continuity or arbitrary
 //! stateful controller stability.
-use super::{CompiledPartition, Interval, Lowered};
+use super::{CompiledPartition, IncrementalPartitionRunner, Interval, Lowered};
+use crate::semantic_optimizer::RecomputeStats;
 use crate::{
     numeric::{Instruction, Intrinsic},
     semantic_optimizer::{UnknownReason, correlation::Fact},
@@ -469,6 +470,14 @@ impl CompiledTransitions {
             .get(a)
             .is_some_and(|mask| b < self.adjacency.len() && mask & (1u64 << b) != 0)
     }
+    pub fn incremental_runner(&self) -> IncrementalTransitionRunner<'_> {
+        IncrementalTransitionRunner {
+            compiled: self,
+            runner: self.partition.incremental_runner(),
+            state: None,
+            last: vec![0.0; self.partition.output_count()],
+        }
+    }
     pub fn runner(&self) -> TransitionRunner<'_> {
         TransitionRunner {
             compiled: self,
@@ -565,44 +574,86 @@ impl TransitionRunner<'_> {
             .runner
             .evaluate(input)
             .map_err(TransitionRunError::Partition)?;
-        if let Some(state) = self.state {
-            if state.region != selected.region {
-                if self.compiled.adjacent_only
-                    && !self.compiled.adjacent(state.region, selected.region)
-                {
-                    return Err(TransitionRunError::NonAdjacent {
-                        from: state.region,
-                        to: selected.region,
-                    });
-                }
-                if state.accepted_dwell < self.compiled.min_dwell {
-                    return Err(TransitionRunError::Dwell {
-                        from: state.region,
-                        to: selected.region,
-                        accepted: state.accepted_dwell,
-                        required: self.compiled.min_dwell,
-                    });
-                }
+        let next = next_state(self.compiled, self.state, &self.last, selected, output)?;
+        self.last.copy_from_slice(output);
+        self.state = Some(next);
+        Ok((selected, self.last.as_slice()))
+    }
+}
+
+fn next_state(
+    compiled: &CompiledTransitions,
+    previous: Option<TransitionState>,
+    last: &[f64],
+    selected: RegionSelection,
+    output: &[f64],
+) -> Result<TransitionState, TransitionRunError> {
+    if let Some(state) = previous {
+        if state.region != selected.region {
+            if compiled.adjacent_only && !compiled.adjacent(state.region, selected.region) {
+                return Err(TransitionRunError::NonAdjacent {
+                    from: state.region,
+                    to: selected.region,
+                });
             }
-            for limit in &self.compiled.step_limits {
-                let difference = (output[limit.output] - self.last[limit.output]).abs();
-                if !difference.is_finite() || difference > limit.max_delta {
-                    return Err(TransitionRunError::StepDelta {
-                        output: limit.output,
-                    });
-                }
+            if state.accepted_dwell < compiled.min_dwell {
+                return Err(TransitionRunError::Dwell {
+                    from: state.region,
+                    to: selected.region,
+                    accepted: state.accepted_dwell,
+                    required: compiled.min_dwell,
+                });
             }
         }
-        let accepted_dwell = self
-            .state
-            .filter(|s| s.region == selected.region)
-            .map_or(1, |s| s.accepted_dwell.saturating_add(1));
+        for limit in &compiled.step_limits {
+            let difference = (output[limit.output] - last[limit.output]).abs();
+            if !difference.is_finite() || difference > limit.max_delta {
+                return Err(TransitionRunError::StepDelta {
+                    output: limit.output,
+                });
+            }
+        }
+    }
+    let accepted_dwell = previous
+        .filter(|s| s.region == selected.region)
+        .map_or(1, |s| s.accepted_dwell.saturating_add(1));
+    Ok(TransitionState {
+        region: selected.region,
+        accepted_dwell,
+    })
+}
+
+pub struct IncrementalTransitionRunner<'a> {
+    compiled: &'a CompiledTransitions,
+    runner: IncrementalPartitionRunner<'a>,
+    state: Option<TransitionState>,
+    last: Vec<f64>,
+}
+impl IncrementalTransitionRunner<'_> {
+    pub fn state(&self) -> Option<TransitionState> {
+        self.state
+    }
+    pub fn last_output(&self) -> Option<&[f64]> {
+        self.state.map(|_| self.last.as_slice())
+    }
+    pub fn reset(&mut self) {
+        self.state = None;
+        self.runner.reset();
+    }
+    pub fn evaluate(
+        &mut self,
+        input: &[f64],
+    ) -> Result<(RegionSelection, RecomputeStats, &[f64]), TransitionRunError> {
+        let (selected, output) = self
+            .runner
+            .prepare(input)
+            .map_err(TransitionRunError::Partition)?;
+        let next = next_state(self.compiled, self.state, &self.last, selected, output)?;
+        // Commit the regional cache only after the sequence contract accepts.
+        let (stats, output) = self.runner.commit(selected, input);
         self.last.copy_from_slice(output);
-        self.state = Some(TransitionState {
-            region: selected.region,
-            accepted_dwell,
-        });
-        Ok((selected, self.last.as_slice()))
+        self.state = Some(next);
+        Ok((selected, stats, &self.last))
     }
 }
 
@@ -894,6 +945,18 @@ mod tests {
                 run.evaluate(&row(region as f64 + 0.5)).unwrap().0.region,
                 region
             );
+        }
+        let mut incremental = plan.incremental_runner();
+        incremental.evaluate(&row(0.5)).unwrap();
+        assert_eq!(
+            incremental.evaluate(&row(3.5)).unwrap_err(),
+            TransitionRunError::NonAdjacent { from: 0, to: 3 }
+        );
+        assert_eq!(incremental.state().unwrap().region, 0);
+        for region in 1..4 {
+            let (choice, stats, _) = incremental.evaluate(&row(region as f64 + 0.5)).unwrap();
+            assert_eq!(choice.region, region);
+            assert_eq!(stats.evaluated, 1); // rejected jump did not warm region 3
         }
         let failure = compile_transitioned(
             &policy,

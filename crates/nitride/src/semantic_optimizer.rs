@@ -288,6 +288,9 @@ mod tests {
     }
 }
 
+mod execution_plan;
+pub use execution_plan::*;
+
 mod target_cost;
 pub use target_cost::*;
 

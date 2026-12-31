@@ -4,7 +4,8 @@ use super::*;
 use crate::{
     numeric::RunError as NumericError,
     semantic_optimizer::{
-        Calibration, CalibrationError, Dispatcher, ExecuteError, validate_calibration_shape,
+        Calibration, CalibrationError, Dispatcher, ExecuteError, ExecutionPlanInfo,
+        IncrementalDispatcher, RecomputeStats, validate_calibration_shape,
     },
     synthesis::{RunError, constrained::PolicyRunError},
 };
@@ -43,18 +44,55 @@ impl PipelineRunner<'_> {
             .dispatcher
             .evaluate(input)
             .map_err(|error| map_error(compiled, input.len(), error))?;
-        for (index, c) in compiled.policy.constraints().iter().enumerate() {
-            if !c
-                .predicate
-                .holds_with(|slot| staged[compiled.stage_index[slot.0].expect("constraint root")])
-            {
-                return Err(PolicyRunError::Constraint {
-                    index,
-                    span: c.span,
-                });
-            }
-        }
+        validate_policy(compiled, staged)?;
         Ok((variant, &staged[..compiled.policy.plan().outputs().len()]))
+    }
+}
+fn validate_policy(compiled: &CompiledPolicy, staged: &[f64]) -> Result<(), PolicyRunError> {
+    for (index, c) in compiled.policy.constraints().iter().enumerate() {
+        if !c
+            .predicate
+            .holds_with(|slot| staged[compiled.stage_index[slot.0].expect("constraint root")])
+        {
+            return Err(PolicyRunError::Constraint {
+                index,
+                span: c.span,
+            });
+        }
+    }
+    Ok(())
+}
+
+pub struct IncrementalPipelineRunner<'a> {
+    compiled: &'a CompiledPolicy,
+    dispatcher: IncrementalDispatcher,
+}
+impl IncrementalPipelineRunner<'_> {
+    pub(super) fn prepare(&mut self, input: &[f64]) -> Result<(Variant, &[f64]), PolicyRunError> {
+        let (variant, staged) = self
+            .dispatcher
+            .prepare(input)
+            .map_err(|error| map_error(self.compiled, input.len(), error))?;
+        validate_policy(self.compiled, staged)?;
+        Ok((
+            variant,
+            &staged[..self.compiled.policy.plan().outputs().len()],
+        ))
+    }
+    pub(super) fn commit(&mut self, variant: Variant, input: &[f64]) -> (RecomputeStats, &[f64]) {
+        let (stats, out) = self.dispatcher.commit(variant, input);
+        (stats, &out[..self.compiled.policy.plan().outputs().len()])
+    }
+    pub fn evaluate(
+        &mut self,
+        input: &[f64],
+    ) -> Result<(Variant, RecomputeStats, &[f64]), PolicyRunError> {
+        let (variant, _) = self.prepare(input)?;
+        let (stats, out) = self.commit(variant, input);
+        Ok((variant, stats, out))
+    }
+    pub fn reset(&mut self) {
+        self.dispatcher.reset();
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +104,21 @@ pub enum PipelineCalibrationError {
     },
 }
 impl CompiledPolicy {
+    /// Inspect the direct core, including private staged constraint roots.
+    pub fn execution_plan(&self, variant: Variant) -> Option<ExecutionPlanInfo> {
+        self.optimizer
+            .candidate(variant)
+            .map(|c| c.execution_plan().describe())
+    }
+    pub fn incremental_runner(&self) -> IncrementalPipelineRunner<'_> {
+        IncrementalPipelineRunner {
+            compiled: self,
+            dispatcher: self
+                .optimizer
+                .incremental_dispatcher(self.preferred)
+                .expect("selected variant"),
+        }
+    }
     pub fn runner(&self) -> PipelineRunner<'_> {
         self.runner_with_variant(self.preferred)
             .expect("selected variant")

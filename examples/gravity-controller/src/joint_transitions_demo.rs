@@ -284,6 +284,9 @@ pub(super) fn run(export: Option<&Path>) {
         .map(|p| p.selected_policy().runner())
         .collect();
     let mut runner = compiled.runner();
+    let mut incremental = compiled.incremental_runner();
+    let mut evaluated = 0;
+    let mut reused = 0;
     let mut switches = 0;
     for i in 0..8192 {
         let input = sample(i);
@@ -292,6 +295,11 @@ pub(super) fn run(export: Option<&Path>) {
         let (selected, out) = runner.evaluate(&input).unwrap();
         assert_eq!(selected.region, region);
         assert_eq!(selected.variant, Variant::DomainSpecialized);
+        let (inc_choice, stats, inc_out) = incremental.evaluate(&input).unwrap();
+        assert_eq!(inc_choice, selected);
+        assert_eq!(inc_out[0].to_bits(), out[0].to_bits());
+        evaluated += stats.evaluated;
+        reused += stats.reused;
         if before.is_some_and(|s| s.region != region) {
             switches += 1;
         }
@@ -333,8 +341,48 @@ pub(super) fn run(export: Option<&Path>) {
             reference[graphs[region].outputs()[0]].to_bits()
         );
         assert_eq!(out[0].to_bits(), torque.to_bits());
+        assert_eq!(incremental.state(), runner.state());
     }
     assert_eq!(switches, 128);
+    assert!(reused > 0);
+    assert_eq!(evaluated + reused, 28_480);
+    if let Some(path) = &outdir {
+        let descriptions: Vec<_> = regions
+            .iter()
+            .map(|p| p.execution_plan(p.preferred()).unwrap())
+            .collect();
+        std::fs::write(
+            path.join("execution-plan.txt"),
+            format!("evaluated: {evaluated}\nreused: {reused}\nplans: {descriptions:#?}"),
+        )
+        .unwrap();
+    }
+    println!(
+        "incremental transitions: {evaluated} intrinsic evaluations, {reused} reused, 8192 bitwise rows"
+    );
+    incremental.reset();
+    incremental.evaluate(&row(0.46875)).unwrap();
+    let before = incremental.state();
+    assert!(matches!(
+        incremental.evaluate(&row(0.53125)),
+        Err(TransitionRunError::Dwell { .. })
+    ));
+    assert_eq!(incremental.state(), before);
+    incremental.evaluate(&row(0.484375)).unwrap();
+    // The failed dwell call did not warm the right region.
+    let (_, stats, out) = incremental.evaluate(&row(0.515625)).unwrap();
+    assert_eq!(stats.evaluated, 5);
+    assert_eq!(out, [1.9375]);
+    assert!(matches!(
+        incremental.evaluate(&row(0.9)),
+        Err(TransitionRunError::StepDelta { .. })
+    ));
+    let (_, stats, out) = incremental.evaluate(&row(0.515625)).unwrap();
+    assert_eq!(stats.evaluated, 0);
+    assert_eq!(out, [1.9375]);
+    incremental.reset();
+    assert_eq!(incremental.evaluate(&row(0.515625)).unwrap().1.evaluated, 5);
+
     assert_eq!(measured, workload_cost);
     assert_eq!(target_measured, target_breakdown);
     assert_eq!(

@@ -70,11 +70,11 @@ const MAX_DEPTH: usize = 32;
 const MAX_WORK: usize = 10_000_000;
 
 use super::{
-    CompileError, CompileStatus, CompiledPolicy, CoreLimits, JointOptions, PipelineRunner,
-    compile_joint,
+    CompileError, CompileStatus, CompiledPolicy, CoreLimits, IncrementalPipelineRunner,
+    JointOptions, PipelineRunner, compile_joint,
 };
 use crate::{
-    semantic_optimizer::{Variant, Weights},
+    semantic_optimizer::{RecomputeStats, Variant, Weights},
     synthesis::{
         Request, SearchLimit, SlotId,
         constrained::{Policy, PolicyRequest, PolicyRunError, ProofRejections, RankingStats},
@@ -287,6 +287,16 @@ impl CompiledPartition {
         code.push_str("}\n");
         code
     }
+    pub fn incremental_runner(&self) -> IncrementalPartitionRunner<'_> {
+        IncrementalPartitionRunner {
+            compiled: self,
+            runners: self
+                .regions
+                .iter()
+                .map(CompiledPolicy::incremental_runner)
+                .collect(),
+        }
+    }
     pub fn runner(&self) -> PartitionRunner<'_> {
         PartitionRunner {
             compiled: self,
@@ -326,7 +336,17 @@ impl PartitionRunner<'_> {
         &mut self,
         input: &[f64],
     ) -> Result<(RegionSelection, &[f64]), PartitionRunError> {
-        let plan = self.compiled;
+        let region = self.compiled.select_region(input)?;
+        let (variant, out) = self.runners[region]
+            .evaluate(input)
+            .map_err(|error| PartitionRunError::Region { region, error })?;
+        Ok((RegionSelection { region, variant }, out))
+    }
+}
+
+impl CompiledPartition {
+    fn select_region(&self, input: &[f64]) -> Result<usize, PartitionRunError> {
+        let plan = self;
         if input.len() != plan.inputs.len() {
             return Err(PartitionRunError::InputCount {
                 expected: plan.inputs.len(),
@@ -343,11 +363,44 @@ impl PartitionRunner<'_> {
                 return Err(PartitionRunError::OutsideDomain { slot });
             }
         }
-        let region = plan.tree.select(input);
+        Ok(plan.tree.select(input))
+    }
+}
+
+pub struct IncrementalPartitionRunner<'a> {
+    compiled: &'a CompiledPartition,
+    runners: Vec<IncrementalPipelineRunner<'a>>,
+}
+impl IncrementalPartitionRunner<'_> {
+    pub(super) fn prepare(
+        &mut self,
+        input: &[f64],
+    ) -> Result<(RegionSelection, &[f64]), PartitionRunError> {
+        let region = self.compiled.select_region(input)?;
         let (variant, out) = self.runners[region]
-            .evaluate(input)
+            .prepare(input)
             .map_err(|error| PartitionRunError::Region { region, error })?;
         Ok((RegionSelection { region, variant }, out))
+    }
+    pub(super) fn commit(
+        &mut self,
+        selected: RegionSelection,
+        input: &[f64],
+    ) -> (RecomputeStats, &[f64]) {
+        self.runners[selected.region].commit(selected.variant, input)
+    }
+    pub fn evaluate(
+        &mut self,
+        input: &[f64],
+    ) -> Result<(RegionSelection, RecomputeStats, &[f64]), PartitionRunError> {
+        let (selected, _) = self.prepare(input)?;
+        let (stats, out) = self.commit(selected, input);
+        Ok((selected, stats, out))
+    }
+    pub fn reset(&mut self) {
+        for runner in &mut self.runners {
+            runner.reset();
+        }
     }
 }
 
