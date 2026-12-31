@@ -4,6 +4,7 @@
 use crate::{
     numeric::{Intrinsic, RunError},
     semantic_graph::{Evaluator, Graph, Term, TermId},
+    semantic_profile::Differentiation,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +22,7 @@ pub enum Error {
     UnknownInput(usize),
     Evaluation(RunError),
     Nonsmooth { term: TermId, span: [u32; 2] },
+    Disabled { term: TermId, span: [u32; 2] },
     Nonfinite { term: TermId, span: [u32; 2] },
 }
 
@@ -76,6 +78,12 @@ impl<'a> Differentiator<'a> {
             let node = &nodes[i];
             if !self.live[i] || node.dependencies & mask == 0 {
                 continue;
+            }
+            if node.differentiation == Differentiation::Disabled {
+                return Err(Error::Disabled {
+                    term: i,
+                    span: node.span,
+                });
             }
             if let Term::Operation {
                 intrinsic: op @ (Intrinsic::Min | Intrinsic::Max),

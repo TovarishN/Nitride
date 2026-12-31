@@ -18,6 +18,8 @@ pub struct SemanticProfile<'g> {
     types: Vec<&'g str>,
     operations: Vec<OperationSpec<'g>>,
     differentiation: Vec<Differentiation>,
+    capabilities: Vec<String>,
+    tags: Vec<Vec<String>>,
 }
 
 fn intrinsic(name: &str) -> Option<Intrinsic> {
@@ -49,6 +51,8 @@ impl<'g> SemanticProfile<'g> {
             types: vec![],
             operations: vec![],
             differentiation: vec![],
+            capabilities: vec![],
+            tags: vec![],
         };
         let mut offset = 0;
         let mut header = false;
@@ -129,6 +133,27 @@ impl<'g> SemanticProfile<'g> {
                         intrinsic: op,
                     });
                     result.differentiation.push(differentiation);
+                    result.tags.push(vec![]);
+                }
+                ["capability", name] => {
+                    if !valid_name(name) || result.capabilities.iter().any(|c| c == name) {
+                        return Err(fail("invalid or duplicate capability name"));
+                    }
+                    result.capabilities.push((*name).to_owned());
+                }
+                ["has", id, name] => {
+                    let i = result
+                        .operations
+                        .iter()
+                        .position(|op| op.signature.id == *id)
+                        .ok_or_else(|| fail("membership requires declared operation"))?;
+                    if !result.capabilities.iter().any(|c| c == name) {
+                        return Err(fail("unknown capability"));
+                    }
+                    if result.tags[i].iter().any(|c| c == name) {
+                        return Err(fail("duplicate capability membership"));
+                    }
+                    result.tags[i].push((*name).to_owned());
                 }
                 _ => return Err(fail("unknown semantic profile declaration")),
             }
@@ -143,6 +168,36 @@ impl<'g> SemanticProfile<'g> {
         Ok(result)
     }
 
+    /// Revalidate the full declared contract against the program's catalog,
+    /// even for unused declarations. No trust is placed in a source hash.
+    pub(crate) fn validate_language(&self, language: &Language<'_>) -> Result<(), Vec<Diagnostic>> {
+        let valid = self.types.iter().all(|t| language.types.contains(t))
+            && self.operations.iter().all(|op| {
+                language.operations.iter().enumerate().any(|(i, s)| {
+                    *s == op.signature && language.handlers.get(i) == Some(&op.handler)
+                })
+            });
+        if !valid {
+            return Err(vec![Diagnostic::new(
+                "semantic-profile",
+                [0, 0],
+                "profile does not match program catalog",
+            )]);
+        }
+        Ok(())
+    }
+
+    pub fn capabilities(&self) -> &[String] {
+        &self.capabilities
+    }
+
+    pub fn tags(&self, id: &str) -> Option<&[String]> {
+        self.operations
+            .iter()
+            .position(|op| op.signature.id == id)
+            .map(|i| self.tags[i].as_slice())
+    }
+
     pub fn numeric_types(&self) -> &[&'g str] {
         &self.types
     }
@@ -155,4 +210,11 @@ impl<'g> SemanticProfile<'g> {
             .position(|op| op.signature.id == id)
             .map(|i| self.differentiation[i])
     }
+}
+
+// Domain capability identifiers are separate from engine-defined eligibility.
+fn valid_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }

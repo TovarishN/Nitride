@@ -4,6 +4,7 @@
 use crate::{
     Diagnostic, HirKind, Program,
     numeric::{InputSpec, Intrinsic, OperationSpec, Plan, RunError},
+    semantic_profile::{Differentiation, SemanticProfile},
 };
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -70,6 +71,10 @@ pub struct Node {
     /// Joined-source or rewrite-template byte spans. The bool marks rewrite
     /// template coordinates; the embedding maps joined spans to files.
     pub origins: Vec<([u32; 2], bool)>,
+    /// Effective derivative contract; author profiles may disable it.
+    pub differentiation: Differentiation,
+    /// Author-asserted operation tags (not inferred through dependencies).
+    pub tags: Vec<String>,
 }
 
 /// One checked graph and its corresponding optimized numeric plan.
@@ -152,12 +157,19 @@ impl Graph {
                         "dependency or nominal type mismatch in numeric lowering",
                     )]);
                 }
+                let differentiation = if term.capability() == Capability::Piecewise {
+                    Differentiation::Piecewise
+                } else {
+                    Differentiation::Smooth
+                };
                 nodes.push(Node {
                     term,
                     ty: node.ty.to_owned(),
                     dependencies: deps,
                     span: node.span,
                     origins: planned.origins.clone(),
+                    differentiation,
+                    tags: vec![],
                 });
             }
             let root = statement.value as usize;
@@ -183,6 +195,37 @@ impl Graph {
             outputs,
             plan,
         })
+    }
+
+    /// Compile using the full declarative contract. Graph metadata is owned
+    /// and remains valid after the profile source is dropped.
+    pub fn compile_profile(
+        program: &Program<'_>,
+        inputs: &[InputSpec<'_>],
+        profile: &SemanticProfile<'_>,
+    ) -> Result<Self, Vec<Diagnostic>> {
+        profile.validate_language(program.language)?;
+        let mut graph = Self::compile(
+            program,
+            inputs,
+            profile.operations(),
+            profile.numeric_types(),
+        )?;
+        for node in &mut graph.nodes {
+            if let Term::Operation { id, .. } = &node.term {
+                node.differentiation = profile.differentiation(id).expect("checked operation");
+                node.tags = profile.tags(id).expect("checked operation").to_vec();
+            }
+        }
+        Ok(graph)
+    }
+
+    /// Direct operation membership, in original graph order.
+    pub fn with_tag<'a>(&'a self, tag: &'a str) -> impl Iterator<Item = TermId> + 'a {
+        self.nodes
+            .iter()
+            .enumerate()
+            .filter_map(move |(i, n)| n.tags.iter().any(|t| t == tag).then_some(i))
     }
 
     pub fn nodes(&self) -> &[Node] {

@@ -21,3 +21,7 @@ not mathematical proof. Preserve existing APIs and default optimizer behavior.
   Controller intrinsic registration now comes from its profile rather than
   Rust operation tables. Nine tests passed, including rejection of stale signatures,
   handler/arity mismatch, duplicate types and invalid smoothness declarations.
+- M2 passed: author-defined tag vocabulary and membership on checked graph,
+  direct query in original graph order, catalog revalidation, and derivative
+  eligibility enforced on active dependency paths. Disabled operations still
+  evaluate primally; independent/inactive partials proceed. Ten tests passed.

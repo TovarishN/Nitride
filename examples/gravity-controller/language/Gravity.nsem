@@ -18,3 +18,14 @@ operation GravityController.AddAngle GravityController.Angle GravityController.A
 operation GravityController.DivideAngle GravityController.Angle Core.Scalar -> GravityController.Angle = div smooth
 operation GravityController.Upper GravityController.Torque GravityController.Torque -> GravityController.Torque = min piecewise
 operation GravityController.Lower GravityController.Torque GravityController.Torque -> GravityController.Torque = max piecewise
+# Domain vocabulary; these memberships are inspectable author assertions.
+capability actuator-effort
+capability angle-transform
+capability saturation
+has GravityController.Spring actuator-effort
+has GravityController.Damper actuator-effort
+has GravityController.AngleError angle-transform
+has GravityController.AddAngle angle-transform
+has GravityController.DivideAngle angle-transform
+has GravityController.Upper saturation
+has GravityController.Lower saturation

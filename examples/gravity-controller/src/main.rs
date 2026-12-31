@@ -214,7 +214,7 @@ fn constraint_example() -> nitride::constraints::SearchResult {
     use nitride::constraints::{Constraints, GridSearch, Relation};
     use nitride::semantic_graph::Graph;
     let (program, _) = compile(&[include_str!("../language/constraints.control")]);
-    let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+    let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
     let [position, min, max, torque, limit] = graph.outputs() else {
         panic!("unexpected constraint expression count");
     };
@@ -302,7 +302,7 @@ fn main() {
         std::fs::create_dir_all(&path).unwrap();
         std::fs::write(path.join("NitrideNumericPlan.cs"), plan.emit_csharp()).unwrap();
         let graph =
-            nitride::semantic_graph::Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+            nitride::semantic_graph::Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         std::fs::write(path.join("semantic-graph.dot"), graph.dot()).unwrap();
         let mut map = String::from("node\ttype\tdependencies\torigin\tstart\tend\n");
         use std::fmt::Write;
@@ -381,12 +381,67 @@ mod tests {
     }
 
     #[test]
+    fn declarative_capabilities_query_and_enforce_derivative_policy() {
+        use nitride::{
+            autodiff::{Differentiator, Error, TiePolicy},
+            semantic_graph::Graph,
+            semantic_profile::{Differentiation, SemanticProfile},
+        };
+        let (program, _) = compile(SOURCES);
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
+        let forces: Vec<_> = graph.with_tag("actuator-effort").collect();
+        assert_eq!(forces.len(), 2);
+        assert!(forces.iter().all(|&id| graph.nodes()[id].ty == TYPES[5]));
+        assert_eq!(graph.with_tag("nonexistent").count(), 0);
+        let source = include_str!("../language/Gravity.nsem");
+        for bad in [
+            "has GravityController.Spring unknown",
+            "capability actuator-effort",
+            "has GravityController.Spring actuator-effort",
+            "has GravityController.Unknown actuator-effort",
+        ] {
+            assert!(
+                SemanticProfile::parse(&format!("{source}\n{bad}"), &language::LANGUAGE).is_err()
+            );
+        }
+        let source = source.replace("mul smooth", "mul disabled");
+        let p = SemanticProfile::parse(&source, &language::LANGUAGE).unwrap();
+        let graph = Graph::compile_profile(&program, INPUTS, &p).unwrap();
+        assert!(
+            graph
+                .with_tag("actuator-effort")
+                .all(|id| graph.nodes()[id].differentiation == Differentiation::Disabled)
+        );
+        let out = graph.outputs()[0];
+        let mut diff = Differentiator::new(&graph);
+        let input = [0.5, 0.25, 0.0, 16.0, 2.0, 8.0];
+        assert!(matches!(
+            diff.partial(out, 0, &input, TiePolicy::Reject),
+            Err(Error::Disabled { .. })
+        ));
+        // A disabled term does not prevent independent or inactive derivatives.
+        let saturated = [2.0, 0.0, 0.0, 16.0, 2.0, 8.0];
+        assert_eq!(
+            diff.partial(out, 0, &saturated, TiePolicy::Reject)
+                .unwrap()
+                .slope,
+            0.0
+        );
+        assert_eq!(
+            diff.partial(out, 5, &input, TiePolicy::Reject)
+                .unwrap()
+                .slope,
+            0.0
+        );
+    }
+
+    #[test]
     fn sparse_schedule_preserves_trace_and_failure_order() {
         use nitride::numeric::{Schedule, Workload};
         use nitride::semantic_graph::Graph;
         let source = schedule_source();
         let (program, _) = compile(&[&source]);
-        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         let plan = graph.plan();
         assert_eq!(
             plan.recommend_schedule(Workload::SingleInput(2)).schedule,
@@ -444,7 +499,7 @@ mod tests {
         use nitride::autodiff::{Differentiator, Error, TiePolicy};
         use nitride::semantic_graph::Graph;
         let (program, _) = compile(SOURCES);
-        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         let out = graph.outputs()[0];
         let mut diff = Differentiator::new(&graph);
         let mut reference = graph.evaluator();
@@ -490,7 +545,7 @@ mod tests {
         let (program, _) = compile(&[
             "divide(add(target, position), 2); upper(limit, lower(negate(limit), spring(stiffness, target)));",
         ]);
-        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         let mut diff = Differentiator::new(&graph);
         assert_eq!(
             diff.partial(graph.outputs()[0], 0, &tie, TiePolicy::Reject)
@@ -500,7 +555,7 @@ mod tests {
         );
         let (program, _) =
             compile(&["upper(negate(limit), lower(limit, spring(stiffness, target)));"]);
-        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         assert_eq!(
             Differentiator::new(&graph)
                 .partial(graph.outputs()[0], 0, &tie, TiePolicy::Reject)
@@ -510,14 +565,14 @@ mod tests {
         );
         let (program, _) =
             compile(&["subtract(spring(stiffness, target), negate(spring(stiffness, target)));"]);
-        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         let zero = [0.0, 0.0, 0.0, f64::MAX, 2.0, 8.0];
         assert!(matches!(
             Differentiator::new(&graph).partial(graph.outputs()[0], 0, &zero, TiePolicy::Reject),
             Err(Error::Nonfinite { .. })
         ));
         let (program, _) = compile(&["divide(target, 0);"]);
-        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         assert!(matches!(
             Differentiator::new(&graph).partial(graph.outputs()[0], 0, &tie, TiePolicy::Reject),
             Err(Error::Evaluation(_))
@@ -536,7 +591,7 @@ mod tests {
         assert_eq!(result.invalid_samples, 0);
         assert!(result.evidence.unwrap().holds);
         let (program, _) = compile(&[include_str!("../language/constraints.control")]);
-        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         let [position, min, max, torque, limit] = graph.outputs() else {
             panic!()
         };
@@ -657,7 +712,7 @@ mod tests {
     fn semantic_graph_has_original_operations_and_dependency_queries() {
         use nitride::semantic_graph::{Capability, Graph, Term};
         let (program, map) = compile(SOURCES);
-        let graph = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         assert_eq!(graph.inputs()[0].name, "target");
         assert_eq!(graph.nodes().len(), program.nodes.len());
         let output = graph.outputs()[0];
@@ -682,7 +737,7 @@ mod tests {
                 .any(|&id| matches!(graph.nodes()[id].term, Term::Input(5)))
         );
         assert_eq!(graph.affected(64).count(), 0);
-        let graph2 = Graph::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+        let graph2 = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
         assert_eq!(graph.dot(), graph2.dot());
         assert!(graph.dot().contains("GravityController.Spring"));
         let mut reference = graph.evaluator();
@@ -696,7 +751,7 @@ mod tests {
             );
         }
         let (constant_program, _) = compile(&["angle(1); angle(1);"]);
-        let constant = Graph::compile(&constant_program, INPUTS, &specs(), TYPES).unwrap();
+        let constant = Graph::compile_profile(&constant_program, INPUTS, &profile()).unwrap();
         assert_eq!(
             constant
                 .nodes()
