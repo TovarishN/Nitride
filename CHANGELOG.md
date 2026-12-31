@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Certified execution schedule synthesis experiment (local branch)
+
+- Replay accepted workloads with ordinary and incremental guarded engines and select mixed per-region schedules under an explicit mutable-buffer payload constraint. Rank intrinsic-specific costs, change scans and payload prices with bounded global search. Gravity selects a sequential/incremental hybrid and verifies bitwise parity and rollback. [Guide](docs/guides/execution-schedule-synthesis.md).
+
 ### Semantic execution plans experiment (local branch)
 
 - Decode lowered register reuse into immutable result dependencies, levels and lifetimes. Add guarded incremental Rust evaluation with bitwise change propagation and transactional per-region caches. Gravity avoids 4,411 intrinsic evaluations across 8,192 bitwise-matched calls. [Guide](docs/guides/semantic-execution-plan.md).

@@ -81,3 +81,5 @@ The [joint strategy/transition synthesis guide](../../docs/guides/joint-transiti
 The [target-aware synthesis guide](../../docs/guides/target-aware-synthesis.md) describes the nonuniform core cost profile and the additional target-plan C# export in the joint transition example. The example uses illustrative model prices, not measured hardware timings.
 
 The [semantic execution-plan guide](../../docs/guides/semantic-execution-plan.md) describes the incremental guarded Rust runner, its 8,192-call differential fixture, avoided arithmetic counts and transaction-safe cache behavior.
+
+The [execution schedule synthesis guide](../../docs/guides/execution-schedule-synthesis.md) demonstrates selecting a mixed sequential/incremental schedule and changing the selection using memory-payload and scan prices. Comparisons are model units rather than measured latency.

@@ -581,7 +581,7 @@ impl TransitionRunner<'_> {
     }
 }
 
-fn next_state(
+pub(super) fn next_state(
     compiled: &CompiledTransitions,
     previous: Option<TransitionState>,
     last: &[f64],

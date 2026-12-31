@@ -145,3 +145,7 @@ Final workspace verification: 1,072 tests passed, zero failed, three
 ignored; formatting and all-target, all-feature Clippy passed (with the
 existing collapsible_if allowance). The release-mode Gravity example
 produced a nonempty execution-plan.txt export.
+
+The [execution schedule synthesis guide](execution-schedule-synthesis.md)
+describes choosing sequential or incremental execution per certified region
+under a shared modeled mutable-buffer budget.

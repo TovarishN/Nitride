@@ -7,8 +7,9 @@ use nitride::{
     semantic_graph::Graph,
     semantic_optimizer::{Interval, IntrinsicCosts, TargetCosts, Variant, Weights},
     semantic_pipeline::{
-        CoreLimits, JointTransitionOptions, JointTransitionStatus, JointWorkload, OutputLimit,
-        PartitionOptions, TransitionOptions, TransitionRunError, TransitionState, TransitionStatus,
+        CoreLimits, ExecutionMode, JointTransitionOptions, JointTransitionStatus, JointWorkload,
+        OutputLimit, PartitionOptions, ScheduleCosts, ScheduleError, ScheduleOptions,
+        ScheduleStatus, TransitionOptions, TransitionRunError, TransitionState, TransitionStatus,
         WorkloadCost, WorkloadEdge, WorkloadPoint, compile_joint_transitions,
         compile_target_transitions, compile_transitioned, compile_workload_transitions,
     },
@@ -283,6 +284,118 @@ pub(super) fn run(export: Option<&Path>) {
         .iter()
         .map(|p| p.selected_policy().runner())
         .collect();
+    let trace_rows: Vec<_> = (0..8192).map(sample).collect();
+    let trace: Vec<&[f64]> = trace_rows.iter().map(|r| r.as_slice()).collect();
+    let schedule_options = ScheduleOptions {
+        costs: ScheduleCosts {
+            intrinsics: IntrinsicCosts::uniform(10),
+            scan: 1,
+            input_compare: 0,
+            buffer_byte: 0,
+        },
+        max_value_buffer_bytes: 4096,
+        profile_work_budget: 1_000_000,
+        search_work_budget: 1000,
+    };
+    let schedule_report = compiled
+        .synthesize_schedule(&trace, schedule_options)
+        .unwrap();
+    assert_eq!(schedule_report.status, ScheduleStatus::Compiled);
+    let schedule = schedule_report.selected.as_ref().unwrap();
+    assert_eq!(
+        schedule.modes(),
+        [ExecutionMode::Sequential, ExecutionMode::Incremental]
+    );
+    let high_scan = compiled
+        .synthesize_schedule(
+            &trace,
+            ScheduleOptions {
+                costs: ScheduleCosts {
+                    scan: 20,
+                    ..schedule_options.costs
+                },
+                ..schedule_options
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        high_scan.selected.unwrap().modes(),
+        [ExecutionMode::Sequential; 2]
+    );
+    let free_scan = compiled
+        .synthesize_schedule(
+            &trace,
+            ScheduleOptions {
+                costs: ScheduleCosts {
+                    scan: 0,
+                    ..schedule_options.costs
+                },
+                ..schedule_options
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        free_scan.selected.unwrap().modes(),
+        [ExecutionMode::Incremental; 2]
+    );
+    let all_sequential_bytes = 8 + schedule_report
+        .regions
+        .iter()
+        .map(|e| e.sequential.value_buffer_bytes)
+        .sum::<usize>();
+    let limited = compiled
+        .synthesize_schedule(
+            &trace,
+            ScheduleOptions {
+                max_value_buffer_bytes: all_sequential_bytes,
+                ..schedule_options
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        limited.selected.unwrap().modes(),
+        [ExecutionMode::Sequential; 2]
+    );
+    let impossible = compiled
+        .synthesize_schedule(
+            &trace,
+            ScheduleOptions {
+                max_value_buffer_bytes: all_sequential_bytes - 1,
+                ..schedule_options
+            },
+        )
+        .unwrap();
+    assert_eq!(impossible.status, ScheduleStatus::NoFeasibleSchedule);
+    assert!(impossible.selected.is_none());
+    let interrupted = compiled
+        .synthesize_schedule(
+            &trace,
+            ScheduleOptions {
+                search_work_budget: 1,
+                ..schedule_options
+            },
+        )
+        .unwrap();
+    assert_eq!(interrupted.status, ScheduleStatus::SearchBudgetExceeded);
+    assert!(interrupted.selected.is_none());
+    let incomplete = compiled
+        .synthesize_schedule(
+            &trace,
+            ScheduleOptions {
+                profile_work_budget: 1,
+                ..schedule_options
+            },
+        )
+        .unwrap();
+    assert_eq!(incomplete.status, ScheduleStatus::ProfileBudgetExceeded);
+    assert!(incomplete.selected.is_none() && incomplete.regions.is_empty());
+    assert!(matches!(
+        compiled.synthesize_schedule(&[&row(1.1)], schedule_options),
+        Err(ScheduleError::TraceRejected { row: 0, .. })
+    ));
+    let mut mixed = schedule.runner();
+    let mut mixed_evaluated = 0;
+    let mut mixed_reused = 0;
     let mut runner = compiled.runner();
     let mut incremental = compiled.incremental_runner();
     let mut evaluated = 0;
@@ -295,6 +408,11 @@ pub(super) fn run(export: Option<&Path>) {
         let (selected, out) = runner.evaluate(&input).unwrap();
         assert_eq!(selected.region, region);
         assert_eq!(selected.variant, Variant::DomainSpecialized);
+        let (mixed_choice, step, mixed_out) = mixed.evaluate(&input).unwrap();
+        assert_eq!(mixed_choice, selected);
+        assert_eq!(mixed_out[0].to_bits(), out[0].to_bits());
+        mixed_evaluated += step.evaluated;
+        mixed_reused += step.reused;
         let (inc_choice, stats, inc_out) = incremental.evaluate(&input).unwrap();
         assert_eq!(inc_choice, selected);
         assert_eq!(inc_out[0].to_bits(), out[0].to_bits());
@@ -342,10 +460,53 @@ pub(super) fn run(export: Option<&Path>) {
         );
         assert_eq!(out[0].to_bits(), torque.to_bits());
         assert_eq!(incremental.state(), runner.state());
+        assert_eq!(mixed.state(), runner.state());
     }
     assert_eq!(switches, 128);
     assert!(reused > 0);
     assert_eq!(evaluated + reused, 28_480);
+    assert_eq!(mixed_evaluated + mixed_reused, 28_480);
+    assert_eq!(
+        mixed_evaluated,
+        schedule_report.regions[0].sequential.evaluated
+            + schedule_report.regions[1].incremental.evaluated
+    );
+    assert_eq!(mixed_reused, schedule_report.regions[1].incremental.reused);
+    println!(
+        "mixed execution schedule: {:?}, objective {:?}, {mixed_evaluated} evaluated, {mixed_reused} reused, all-sequential buffer {all_sequential_bytes}, profile regions {:?}",
+        schedule.modes(),
+        schedule.objective(),
+        schedule_report.regions
+    );
+    mixed.reset();
+    mixed.evaluate(&row(0.46875)).unwrap();
+    let before = mixed.state();
+    assert!(matches!(
+        mixed.evaluate(&row(0.53125)),
+        Err(TransitionRunError::Dwell { .. })
+    ));
+    assert_eq!(mixed.state(), before);
+    mixed.evaluate(&row(0.484375)).unwrap();
+    assert_eq!(mixed.evaluate(&row(0.515625)).unwrap().1.evaluated, 5);
+    assert!(matches!(
+        mixed.evaluate(&row(0.9)),
+        Err(TransitionRunError::StepDelta { .. })
+    ));
+    assert_eq!(mixed.evaluate(&row(0.515625)).unwrap().1.evaluated, 0);
+    if let Some(path) = &outdir {
+        std::fs::write(
+            path.join("execution-schedule.txt"),
+            format!(
+                "modes: {:?}\nobjective: {:?}\nregions: {:#?}\nprofile work: {}\nsearch work: {}",
+                schedule.modes(),
+                schedule.objective(),
+                schedule_report.regions,
+                schedule_report.profile_work,
+                schedule_report.search_work
+            ),
+        )
+        .unwrap();
+    }
     if let Some(path) = &outdir {
         let descriptions: Vec<_> = regions
             .iter()

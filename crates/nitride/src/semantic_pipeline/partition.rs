@@ -345,7 +345,7 @@ impl PartitionRunner<'_> {
 }
 
 impl CompiledPartition {
-    fn select_region(&self, input: &[f64]) -> Result<usize, PartitionRunError> {
+    pub(super) fn select_region(&self, input: &[f64]) -> Result<usize, PartitionRunError> {
         let plan = self;
         if input.len() != plan.inputs.len() {
             return Err(PartitionRunError::InputCount {

@@ -2,7 +2,7 @@
 //! Register allocation is decoded into immutable value versions. Layers
 //! describe parallelizable work; execution remains sequential to preserve
 //! original failure ordering and bitwise behavior.
-use super::{Candidate, ExecuteError, Interval, Optimizer, Value, Variant};
+use super::{Candidate, ExecuteError, Interval, IntrinsicCosts, Optimizer, Value, Variant};
 use crate::numeric::{Intrinsic, RunError};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -157,11 +157,55 @@ impl ExecutionPlan {
         }
     }
 }
+/// Counts of actual evaluated intrinsic operations (not cache lookups).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IntrinsicCounts([usize; 8]);
+impl IntrinsicCounts {
+    const OPS: [Intrinsic; 8] = [
+        Intrinsic::Identity,
+        Intrinsic::Neg,
+        Intrinsic::Add,
+        Intrinsic::Sub,
+        Intrinsic::Mul,
+        Intrinsic::Div,
+        Intrinsic::Min,
+        Intrinsic::Max,
+    ];
+    fn index(op: Intrinsic) -> usize {
+        match op {
+            Intrinsic::Identity => 0,
+            Intrinsic::Neg => 1,
+            Intrinsic::Add => 2,
+            Intrinsic::Sub => 3,
+            Intrinsic::Mul => 4,
+            Intrinsic::Div => 5,
+            Intrinsic::Min => 6,
+            Intrinsic::Max => 7,
+        }
+    }
+    pub(crate) fn record(&mut self, op: Intrinsic) {
+        self.0[Self::index(op)] += 1;
+    }
+    pub fn count(self, op: Intrinsic) -> usize {
+        self.0[Self::index(op)]
+    }
+    pub fn total(self) -> usize {
+        self.0.iter().sum()
+    }
+    pub fn cost(self, prices: IntrinsicCosts) -> u128 {
+        Self::OPS
+            .iter()
+            .zip(self.0)
+            .map(|(&op, n)| n as u128 * u128::from(prices.cost(op)))
+            .sum()
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RecomputeStats {
     pub evaluated: usize,
     pub reused: usize,
     pub changed_results: usize,
+    pub intrinsics: IntrinsicCounts,
 }
 /// Persistent per-operation values, plus staging for atomic acceptance.
 /// Cache cost is O(operations + inputs + outputs), not original scratch size.
@@ -236,6 +280,7 @@ impl IncrementalRunner {
                     return Err(ExecuteError::Numeric(RunError::NonfiniteNode(op.term)));
                 }
                 stats.evaluated += 1;
+                stats.intrinsics.record(op.intrinsic);
                 self.staged_values[i] = x;
                 self.changed[i] = self.cold || x.to_bits() != self.values[i].to_bits();
                 stats.changed_results += usize::from(self.changed[i]);
