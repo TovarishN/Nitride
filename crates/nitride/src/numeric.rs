@@ -65,7 +65,7 @@ impl Intrinsic {
         }
     }
 
-    fn emit(self, a: &str, b: &str) -> String {
+    pub(crate) fn emit(self, a: &str, b: &str) -> String {
         match self {
             Self::Identity => a.to_owned(),
             Self::Neg => format!("-{a}"),

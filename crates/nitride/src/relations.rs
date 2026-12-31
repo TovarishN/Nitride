@@ -594,12 +594,12 @@ pub struct CompositionResult {
     pub examined: usize,
 }
 
-struct Work {
-    budget: usize,
-    examined: usize,
+pub(crate) struct Work {
+    pub(crate) budget: usize,
+    pub(crate) examined: usize,
 }
 impl Work {
-    fn spend(&mut self) -> Result<(), ()> {
+    pub(crate) fn spend(&mut self) -> Result<(), ()> {
         if self.examined == self.budget {
             return Err(());
         }
@@ -608,7 +608,7 @@ impl Work {
     }
 }
 
-enum Gate {
+pub(crate) enum Gate {
     Ready(Vec<RequirementWitness>),
     Blocked {
         missing: EntityId,
@@ -669,7 +669,7 @@ impl Algebra {
         })
     }
 
-    fn available_origins(
+    pub(crate) fn available_origins(
         &self,
         supplied: &[EntityId],
         work: &mut Work,
@@ -710,7 +710,7 @@ impl Algebra {
         Ok(origins)
     }
 
-    fn gate(
+    pub(crate) fn gate(
         &self,
         operation: EntityId,
         origins: &[Option<EntityId>],

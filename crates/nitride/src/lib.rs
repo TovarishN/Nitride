@@ -37,3 +37,6 @@ pub mod semantic_profile;
 
 /// Experimental typed catalog relation algebra.
 pub mod relations;
+
+/// Experimental role-aware multi-input numeric synthesis.
+pub mod synthesis;
