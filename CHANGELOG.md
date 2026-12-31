@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Multi-input typed synthesis experiment (local branch)
+
+- Versioned .nsynth declarations specify named typed roles and certified operation mappings. A bounded deterministic search selects joint least-cost multi-output programs with shared intermediates, explicit static prerequisites and distinct exhaustion results. Reusable finite evaluation and checked C# emission pass the standalone Gravity controller differential fixture. [Guide](docs/guides/multi-input-synthesis.md).
+
 ### Typed relation algebra experiment (local branch)
 
 - Catalog-grounded .nrel declarations connect typed concepts and operations with explicit capabilities. Bounded proof queries, conflict diagnostics and costed unary composition preserve typed endpoints, prerequisites and source evidence. A cross-catalog parametric design angle fixture drives the Gravity controller through a selected conversion chain. [Guide](docs/guides/typed-relations.md).

@@ -1,0 +1,20 @@
+relations 1
+type GravityController.Angle
+type GravityController.AngularVelocity
+type GravityController.Stiffness
+type GravityController.Damping
+type GravityController.Torque
+operation GravityController.AngleError GravityController.Angle GravityController.Angle -> GravityController.Angle
+operation GravityController.Spring GravityController.Stiffness GravityController.Angle -> GravityController.Torque
+operation GravityController.Damper GravityController.Damping GravityController.AngularVelocity -> GravityController.Torque
+operation GravityController.SubTorque GravityController.Torque GravityController.Torque -> GravityController.Torque
+operation GravityController.NegTorque GravityController.Torque -> GravityController.Torque
+operation GravityController.Upper GravityController.Torque GravityController.Torque -> GravityController.Torque
+operation GravityController.Lower GravityController.Torque GravityController.Torque -> GravityController.Torque
+capability Effort
+capability BoundedTorque
+capability ValidTorqueLimit
+relation spring-effort implements GravityController.Spring Effort
+relation damper-effort implements GravityController.Damper Effort
+relation bounded implements GravityController.Lower BoundedTorque
+relation valid-limit depends BoundedTorque ValidTorqueLimit

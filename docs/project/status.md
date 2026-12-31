@@ -51,6 +51,8 @@ The local `codex/declarative-semantics` branch adds author-certified .nsem profi
 
 The runtime, semantic graph and declarative semantics branches were merged in [PR #106](https://github.com/TovarishN/Nitride/pull/106) at `2f55bbc` with all five hosted checks passing. The local `codex/typed-relation-algebra` branch adds typed .nrel declarations, bounded relationship inference, conflict evidence and costed unary composition with static prerequisites. A generated parametric CAD fixture selects a checked angle conversion and feeds the Gravity controller; it is not a CAD kernel or full simulator integration. See the [guide](../guides/typed-relations.md) and [milestones](../superpowers/plans/2026-12-31-typed-relations.md).
 
+The local `codex/multi-input-synthesis` branch adds .nsynth named roles, exact finite operation admission, bounded least-cost multi-output planning, static capability prerequisites, reusable numeric evaluation and checked C# emission. The standalone Gravity fixture produces two outputs from six inputs and matches checked DSL and handwritten formulas across 4,096 Rust and 4,096 C# cases. See the [guide](../guides/multi-input-synthesis.md). No hosted CI or real simulator integration is claimed.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 

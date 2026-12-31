@@ -15,3 +15,18 @@ automatic arbitrary algorithm invention, numeric constraints in search,
 reassignment, side effects, arbitrary host invocation, or n-ary handlers outside
 the finite intrinsic subset. Multiple inputs work through ordered unary/binary
 operations; larger graphs emerge by composition. Costs are declared, not timings.
+
+## Completion ledger
+
+- M1: `5455ed8` — exact declarations and negative contracts passed.
+- M2: `8656661` — deterministic minimum cost, shared DAG, context proof,
+  no-plan and both exhaustion modes passed.
+- M3: `74f8b4a` — reusable runner, checked direct C# emission, finite error
+  provenance and recovery tests passed.
+- M4: standalone Gravity fixture produces two outputs from six inputs, seven
+  operations, declared cost nine and 17 visited states. 4,096 Rust/DSL/handwritten
+  differential cases and 4,096 .NET 8.0.410 C# cases matched bit-for-bit,
+  including signed zero; overlapping C# buffers and unchanged outputs on
+  failure verified. Full offline workspace: 1,023 passed, 0 failed, 3 ignored.
+  Formatting, diff check and all-feature/all-target Clippy (Rust 1.101.0,
+  existing collapsible_if allowance) passed. Local commits only, no hosted CI.

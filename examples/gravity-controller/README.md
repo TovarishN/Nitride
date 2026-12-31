@@ -59,3 +59,5 @@ The [typed relation algebra guide](../../docs/guides/typed-relations.md) explain
 separate parametric CAD-to-Gravity angle composition fixture in `cad/`.
 The same run prints its selected static-context paths and independently
 checked controller torque; no actual CAD kernel or simulator modifications.
+
+The [multi-input synthesis guide](../../docs/guides/multi-input-synthesis.md) explains the separate `synthesis/` fixture: six named inputs, two outputs, seven selected operations and bitwise Rust/checked DSL/emitted C# differential verification.

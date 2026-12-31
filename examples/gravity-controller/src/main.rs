@@ -8,6 +8,7 @@ mod language {
 use nitride::numeric::Intrinsic;
 use nitride::numeric::{InputSpec, OperationSpec, Plan};
 mod relation_demo;
+mod synthesis_demo;
 use nitride::{Engine, HostBinding, HostValue, Limits, Program};
 use nitride_codegen::ProgramSource;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -421,6 +422,7 @@ fn main() {
         }
         std::fs::write(path.join("provenance.tsv"), map).unwrap();
         rewrite_fixture(Some(&path));
+        synthesis_demo::run(Some(&path));
     }
     benchmark(plan, &program);
     if std::env::var_os("NITRIDE_SCHEDULE_BENCH").is_some() {
@@ -428,6 +430,7 @@ fn main() {
     }
     if std::env::args_os().nth(1).is_none() {
         rewrite_fixture(None);
+        synthesis_demo::run(None);
     }
     relation_demo::run();
     let result = constraint_example();
@@ -557,6 +560,7 @@ mod tests {
     #[test]
     fn all_guarded_templates_differential() {
         rewrite_fixture(None);
+        synthesis_demo::run(None);
     }
 
     #[test]
