@@ -140,6 +140,44 @@ fn program_completion_replaces_the_name_after_the_cursor_too() {
 }
 
 #[test]
+fn guarded_token_keywords_are_offered_while_typing() {
+    let dir = scratch("complete-contextual-keyword");
+    let grammar = dir.join("Modifiers.ngr");
+    std::fs::write(
+        &grammar,
+        r#"
+syntax module Modifiers
+{
+  token IdPart = ['a'..'z'];
+  token Partial = "@"? (['p'] / "\\u0070") ['a'] ['r'] ['t'] ['i'] ['a'] ['l'] !IdPart;
+  token Ordinary = "static" !IdPart;
+  syntax Start = "public" (Partial / Ordinary)? "class" Name:IdPart+;
+}
+"#,
+    )
+    .unwrap();
+    manifest(
+        &dir,
+        "nitride.nproj",
+        "Modifiers",
+        ".mods",
+        &[grammar],
+        "Modifiers.Start",
+        None,
+    );
+    let document = dir.join("x.mods");
+    let found = labels(&complete(&dir, &document, "public par"));
+    assert_eq!(found, ["partial"]);
+    let found = labels(&complete(&dir, &document, "public sta"));
+    assert_eq!(found, ["static"]);
+    assert!(labels(&complete(&dir, &document, "public class par")).is_empty());
+    assert_eq!(
+        labels(&complete(&dir, &document, "? public par")),
+        ["partial"]
+    );
+}
+
+#[test]
 fn completion_mid_edit() {
     let dir = calls("complete-mid-edit");
     for text in ["sum(", "let a=1;\nsu", "let ", ""] {

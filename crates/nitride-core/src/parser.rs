@@ -58,6 +58,24 @@ pub fn keyword_candidates<'g>(
     prefix: &str,
     limits: Limits,
 ) -> Option<Vec<&'g str>> {
+    let candidates = keyword_candidates_with_tokens(language, prefix, limits)?;
+    Some(candidates.literals.into_iter().collect())
+}
+
+/// The word literals and outermost lexical rules reached at the cursor.
+#[derive(Default)]
+pub struct KeywordCandidates<'g> {
+    pub literals: std::collections::BTreeSet<&'g str>,
+    pub tokens: std::collections::BTreeSet<u16>,
+}
+
+/// Include token identities so clients can recover spellings assembled from
+/// character classes and escapes without suggesting fragments of those tokens.
+pub fn keyword_candidates_with_tokens<'g>(
+    language: &'g Language<'g>,
+    prefix: &str,
+    limits: Limits,
+) -> Option<KeywordCandidates<'g>> {
     let preprocessed = crate::preprocess::for_trivia(language.trivia, prefix, &[]);
     let prefix = match &preprocessed {
         Some(source) if !source.diagnostics.is_empty() => return None,
@@ -78,8 +96,7 @@ pub fn keyword_candidates<'g>(
     parser.keywords = Some(Default::default());
     parser.rule(language.start, 0, 0).ok()?;
     parser.trivia().ok()?;
-    (parser.furthest.max(parser.position) == prefix.len())
-        .then(|| parser.keywords.unwrap().into_iter().collect())
+    (parser.furthest.max(parser.position) == prefix.len()).then(|| parser.keywords.unwrap())
 }
 
 /// `parse_with_options` of text a trivia policy already preprocessed.
@@ -304,7 +321,7 @@ struct Parser<'g, 'a> {
     label_ids: std::collections::HashMap<(usize, usize), u16>,
     source: &'a str,
     options: ParseOptions,
-    keywords: Option<std::collections::BTreeSet<&'g str>>,
+    keywords: Option<KeywordCandidates<'g>>,
     limits: Limits,
     position: usize,
     furthest: usize,
@@ -852,10 +869,15 @@ impl<'g> Parser<'g, '_> {
         let start = self.position;
         if start == self.source.len()
             && self.in_token == 1
-            && let Expr::Literal(text) = rule.expr
-            && !rule.except.contains(&text)
+            && let Some(keywords) = &mut self.keywords
         {
-            self.suggest_keyword(text);
+            if let Expr::Literal(text) = rule.expr {
+                if !rule.except.contains(&text) {
+                    self.suggest_keyword(text);
+                }
+            } else {
+                keywords.tokens.insert(id);
+            }
         }
         if let Expr::Pratt {
             prefixes,
@@ -1366,7 +1388,7 @@ impl<'g> Parser<'g, '_> {
             && text.starts_with(|c: char| c.is_alphabetic() || c == '_')
             && text.chars().all(|c| c.is_alphanumeric() || c == '_')
         {
-            keywords.insert(text);
+            keywords.literals.insert(text);
         }
     }
     /// The lexical-block expression kinds. Kept out of [`Self::expression`]

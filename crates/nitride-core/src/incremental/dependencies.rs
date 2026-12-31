@@ -109,7 +109,7 @@ enum LeafStore {
 }
 impl LeafStore {
     fn new(entries: Vec<Entry>) -> Self {
-        PackedLeaf::new(&entries).map_or_else(|| Self::Wide(entries), Self::Packed)
+        PackedLeaf::new(&entries).map_or(Self::Wide(entries), Self::Packed)
     }
     fn entries(&self) -> Vec<Entry> {
         match self {

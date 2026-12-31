@@ -73,6 +73,7 @@ impl<'g> Probe<'g> for StrictProbe<'g, '_> {
 }
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Task<'g> {
@@ -193,9 +194,53 @@ struct Prefix<'g> {
     reach: usize,
 }
 
+#[derive(PartialEq, Eq)]
+struct TaskKey<'g>(Task<'g>, u32);
+
+impl Hash for TaskKey<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // The instruction and continuation distinguish most tasks. Keep the
+        // label in equality, but avoid hashing its text on the hot paths.
+        let next = u64::from(self.1);
+        match self.0 {
+            Task::Expr {
+                code,
+                owner,
+                power,
+                arms,
+                ..
+            } => {
+                state.write_u64(next << 32 | u64::from(code));
+                state.write_u64(
+                    u64::from(power) << 32
+                        | u64::from(owner.map_or(0, |id| u32::from(id) + 1)) << 1
+                        | u64::from(arms),
+                );
+            }
+            Task::Rule {
+                id, power, expand, ..
+            } => {
+                state.write_u64(next << 32 | u64::from(id));
+                // Bit 18 distinguishes rules from the 17-bit optional owner
+                // and the arms flag in an expression's second word.
+                state.write_u64(u64::from(power) << 32 | (1 << 18) | u64::from(expand));
+            }
+            Task::Close { id, start, .. } => {
+                // The bit above the 16-bit rule id marks a close task.
+                state.write_u64(next << 32 | (1 << 16) | u64::from(id));
+                state.write_usize(start);
+            }
+            task => {
+                task.hash(state);
+                state.write_u32(self.1);
+            }
+        }
+    }
+}
+
 struct Tasks<'g> {
     nodes: Vec<(Task<'g>, u32)>,
-    known: FastMap<(Task<'g>, u32), u32>,
+    known: FastMap<TaskKey<'g>, u32>,
 }
 impl<'g> Tasks<'g> {
     fn new() -> Self {
@@ -205,7 +250,7 @@ impl<'g> Tasks<'g> {
         }
     }
     fn push(&mut self, task: Task<'g>, next: u32) -> u32 {
-        *self.known.entry((task, next)).or_insert_with(|| {
+        *self.known.entry(TaskKey(task, next)).or_insert_with(|| {
             let id = self.nodes.len() as u32;
             self.nodes.push((task, next));
             id
@@ -1964,6 +2009,25 @@ fn coverage(
         at = end;
     }
     Ok(result)
+}
+
+#[test]
+fn task_interning_distinguishes_labels_and_continuations() {
+    let mut tasks = Tasks::new();
+    let expr = |label| Task::Expr {
+        code: 7,
+        owner: Some(u16::MAX),
+        power: u32::MAX,
+        label,
+        arms: true,
+    };
+    let first = tasks.push(expr("Left"), 0);
+    let second = tasks.push(expr("Right"), 0);
+    let nested = tasks.push(expr("Left"), first);
+    assert_ne!(first, second);
+    assert_ne!(first, nested);
+    assert_eq!(tasks.push(expr("Left"), 0), first);
+    assert_eq!(tasks.push(expr("Right"), 0), second);
 }
 
 #[cfg(test)]

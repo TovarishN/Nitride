@@ -31,6 +31,43 @@ fn is_word(text: &str) -> bool {
         && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// Recover a token's plain spelling, skipping optional prefixes and formatting.
+fn token_keyword(rule: &Rule<'_>) -> Option<String> {
+    fn append(expr: &Expr<'_>, word: &mut String) -> Option<()> {
+        match expr {
+            Expr::Literal(text) => word.push_str(text),
+            Expr::Class([(first, last)]) if first == last => word.push(*first),
+            Expr::Choice(items) => append(items.first()?, word)?,
+            Expr::Sequence(items) => items.iter().try_for_each(|expr| append(expr, word))?,
+            Expr::Repeat { min: 0, .. } => {}
+            _ => return None,
+        }
+        Some(())
+    }
+
+    if let Expr::Literal(text) = rule.expr {
+        return (is_word(text) && !rule.except.contains(&text)).then(|| text.to_owned());
+    }
+    let Expr::Sequence(parts) = &rule.expr else {
+        return None;
+    };
+    let (guard, spelling) = parts.split_last()?;
+    if !matches!(
+        guard,
+        Expr::Predicate {
+            positive: false,
+            ..
+        }
+    ) {
+        return None;
+    }
+    let mut word = String::new();
+    spelling
+        .iter()
+        .try_for_each(|expr| append(expr, &mut word))?;
+    (is_word(&word) && !rule.except.contains(&word.as_str())).then_some(word)
+}
+
 /// Fallback for documents whose prefix the completion probe cannot parse.
 fn keywords(language: &Language<'_>) -> Vec<String> {
     fn walk(language: &Language<'_>, expr: &Expr<'_>, words: &mut Vec<String>) {
@@ -38,11 +75,8 @@ fn keywords(language: &Language<'_>) -> Vec<String> {
             Expr::Literal(text) if is_word(text) => words.push((*text).to_owned()),
             Expr::Ref(id) => {
                 let rule = &language.rules[*id as usize];
-                if rule.lexical
-                    && let Expr::Literal(text) = rule.expr
-                    && is_word(text)
-                {
-                    words.push(text.to_owned());
+                if rule.lexical {
+                    words.extend(token_keyword(rule));
                 }
             }
             Expr::Sequence(items) | Expr::Choice(items) => {
@@ -170,8 +204,18 @@ pub(crate) fn items_with_definitions(
                     parser_work_per_byte: 0,
                     ..Limits::default()
                 };
-                if let Some(words) = keyword_candidates(language, &source, limits) {
-                    return words.into_iter().map(str::to_owned).collect();
+                if let Some(candidates) =
+                    parser::keyword_candidates_with_tokens(language, &source, limits)
+                {
+                    let mut words: Vec<_> =
+                        candidates.literals.into_iter().map(str::to_owned).collect();
+                    words.extend(
+                        candidates
+                            .tokens
+                            .into_iter()
+                            .filter_map(|id| token_keyword(&language.rules[id as usize])),
+                    );
+                    return words;
                 }
             }
             keywords(language)
