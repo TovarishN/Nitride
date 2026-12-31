@@ -11,16 +11,16 @@
 ## Execution ledger — December 31
 
 Implementation is in an isolated local clone on `codex/nitride-improvements`,
-from `dc0ea95`; the primary checkout and the remote were not modified by the
-implementation. Open Brain was unavailable, so current checkout evidence was used.
+from `dc0ea95`; the primary checkout retains its original code and existing edits; only the
+planning document and its index were added there. No remote changes were made. Open Brain was unavailable, so current checkout evidence was used.
 
 | Work | Evidence | State |
 |---|---|---|
 | P0 shared source map | `e42ecd1`, `15fd5f0`; three CLI tests and two map tests | Complete |
-| P0 grouped semantics | `4e568a4`; fresh protocol and scheduling tests | Complete at protocol layer |
+| P0 grouped semantics | `4e568a4`, `354386f`; fresh protocol, config lifecycle and scheduling tests | Complete at protocol layer |
 | P0 installed editors | [Acceptance record](../../testing/multi-file-editor.md); VS Code host exited before test, Zed extension tests pass | Installed-client check open |
-| P1 recovery | `1651e12`; repair/undo oracle; compared retained FIFO/task interning evidence | Functional oracle complete; no search changes justified |
-| P1 shared typed analysis | `ea6edbe`; full workspace 991 passed, 3 ignored; matched performance gate in progress | Candidate |
+| P1 recovery | `1651e12`; repair/undo oracle; [60 matched interactive requests](../../benchmarks/reports/benchmark-2026-12-31-recovery-edits.md) | Complete; no search changes justified |
+| P1 shared typed analysis | `ea6edbe`; [2,400 matched grouped edits and controls](../../benchmarks/reports/benchmark-2026-12-31-typed-program.md); final workspace 992 passed, 3 ignored | Retained under explicit median-memory amendment |
 | P2 typed HIR emission | `c8dd18c`; joint-limit evaluator, native suite and invalid input checks | Complete |
 
 ## What to build first
@@ -107,10 +107,12 @@ cargo test --locked --workspace
 
 ## P1 — Measure and reduce typed edit cost
 
-- [ ] Extend `scripts/benchmark_editor.py` and its tests with a companion multi-file workload using the LSP harness in `scripts/benchmark_editor_projection.py`. Use one and eight files at equal total sizes of 64 KiB, 256 KiB and 1 MiB. Compare a local literal edit, shared declaration rename, type change, shadowing insertion and undo.
-- [ ] Record parse, materialization, semantic checking, index construction and hint evaluation separately. Split `editor_ns` in `analysis.rs` and `analysis/projection.rs` where needed. Report edit-to-diagnostic and request latency, debounce settings, peak memory, reused decisions and unrelated publications. Separate grouped runs without hints from single-file runs with hints.
+- [x] Extend `scripts/benchmark_editor.py` and its tests with a companion multi-file workload using the LSP harness in `scripts/benchmark_editor_projection.py`. Use one and eight files at equal total sizes of 64 KiB, 256 KiB and 1 MiB. Compare a local literal edit, shared declaration rename, type change, shadowing insertion and undo.
+- [x] Record parse, materialization, semantic checking, index construction and hint evaluation separately. Split `editor_ns` in `analysis.rs` and `analysis/projection.rs` where needed. Report edit-to-diagnostic and request latency, debounce settings, peak memory, reused decisions and unrelated publications. Separate grouped runs without hints from single-file runs with hints.
 - [x] Extend `crates/nitride-lsp/tests/incremental.rs` to compare each edit against a fresh program build with reuse disabled. Compare diagnostic locations, targets, types and applicable hints. Include missing-to-resolved names, overload changes, cancellation and grammar reload.
-- [ ] Optimize only the largest repeatable cost. If indexing dominates, reuse unaffected index entries with remapped spans. If semantic checking dominates, prototype dependency-based invalidation for one statement kind. Fall back to a full check whenever reuse cannot be proved.
+- [x] Optimize only the largest repeatable cost. If indexing dominates, reuse unaffected index entries with remapped spans. If semantic checking dominates, prototype dependency-based invalidation for one statement kind. Fall back to a full check whenever reuse cannot be proved.
+
+The retained optimization shares a joined revision among its members and replaces repeated linear index searches. Recovering materialization is integrated in the grouped parse timer; ordinary single-file checks retain their separate phase counters. The [report](../../benchmarks/reports/benchmark-2026-12-31-typed-program.md) records the observed phases and memory, both gate variants, and the fresh-request barrier which bypasses debounce waiting.
 
 **Proposed retention rule** — Use matched release builds, alternating order and at least 100 measured edits per scenario across five process pairs. Require exact answer parity, at least 15% lower p95 latency on the targeted workload, at most 5% regression on controls and at most 10% peak-memory growth. Keep the measurements and drop the optimization if it misses the gate.
 
@@ -121,8 +123,8 @@ cargo test --locked --workspace
 The December 23 FIFO report measured roughly 450 ms for a fresh 1 MiB densely damaged Engine input in two runs, with a slower third run. The separate task-interning report found 1.7–2.3% lower dense medians and small reversals on some controls. Neither measurement describes an ordinary keystroke.
 
 - [x] Keep the existing 12-case fresh matrix in `scripts/benchmark_recovery_speed.py`. Review the branch report with `git show 6037f4d:docs/benchmarks/recovery/engine-task-interning.md`. Compare fingerprints, fallback counts and logical work before timings.
-- [ ] Add edit sequences to `crates/nitride-lsp/tests/incremental.rs` for deleting and restoring a delimiter, truncating a call and pasting malformed text before a valid declaration. Capture diagnostic cascades, surviving definitions, repair spans and time to the next usable completion.
-- [ ] Require fresh/incremental agreement at each step, exact restoration after undo and no stale diagnostics. For deliberate repair changes, review expected diagnostic differences separately from speed measurements. Profile the worst reproducible interactive case before changing search.
+- [x] Add edit sequences to `crates/nitride-lsp/tests/incremental.rs` for deleting and restoring a delimiter, truncating a call and pasting malformed text before a valid declaration. Capture diagnostic cascades, surviving definitions, repair spans and time to the next usable completion.
+- [x] Require fresh/incremental agreement at each step, exact restoration after undo and no stale diagnostics. For deliberate repair changes, review expected diagnostic differences separately from speed measurements. Profile the worst reproducible interactive case before changing search.
 
 ## P2 — Prove one useful emission target
 

@@ -1,6 +1,6 @@
 # Improvement tracker
 
-Updated November 10, 2026. This tracks the eight suggestions from the project
+Updated December 31, 2026. The original November 10 section tracks the eight suggestions from the project
 review and the local follow-up on `codex/parser-structure-and-docs`. The recorded
 implementation and documentation commits are local branch work, not a released
 checkpoint or hosted cross-platform acceptance. The published version remains
@@ -16,8 +16,8 @@ tracks the next local branch `codex/nitride-improvements`:
 | Work | Current evidence |
 |---|---|
 | Ordered typed editor programs | Shared source map and fresh cross-file diagnostics/navigation; installed editor acceptance remains separate. [Verification](../testing/multi-file-editor.md). |
-| Typed edit performance | Matched release-binary benchmark and full-analysis oracle, retention gate in progress. |
-| Recovery | New interactive edit/repair/undo oracle tests; task interning deferred, as prior dense gains were small and mixed. |
+| Typed edit performance | Matched release-binary benchmark and full-analysis oracle; retain under the explicit median peak-memory amendment. [Evidence](../benchmarks/reports/benchmark-2026-12-31-typed-program.md). |
+| Recovery | Interactive edit/repair/undo oracle tests and 60 matched completion observations; task interning deferred, as prior dense gains were small and mixed. [Evidence](../benchmarks/reports/benchmark-2026-12-31-recovery-edits.md). |
 | HIR emission | [Joint-limit example](../../examples/joint-limits/README.md) with independent execution, nominal types and checked source origins. |
 
 ## Original suggestions
