@@ -15,6 +15,7 @@ mod pipeline_demo;
 mod proof_search_demo;
 mod relation_demo;
 mod synthesis_demo;
+mod transitions_demo;
 use nitride::{Engine, HostBinding, HostValue, Limits, Program};
 use nitride_codegen::ProgramSource;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -435,6 +436,7 @@ fn main() {
         proof_search_demo::run(Some(&path));
         correlation_demo::run(Some(&path));
         partition_demo::run(Some(&path));
+        transitions_demo::run(Some(&path));
     }
     benchmark(plan, &program);
     if std::env::var_os("NITRIDE_SCHEDULE_BENCH").is_some() {
@@ -449,6 +451,7 @@ fn main() {
         proof_search_demo::run(None);
         correlation_demo::run(None);
         partition_demo::run(None);
+        transitions_demo::run(None);
     }
     relation_demo::run();
     let result = constraint_example();
