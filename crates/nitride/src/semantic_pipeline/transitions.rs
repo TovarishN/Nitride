@@ -91,7 +91,12 @@ fn validate_limits(output_count: usize, limits: &[OutputLimit]) -> Result<(), Bo
 
 // Face adjacency requires exactly one disjoint axis and overlap on every
 // other axis. Diagonal-only contact is not a face transition.
-fn face(a_id: usize, b_id: usize, a: &[Interval], b: &[Interval]) -> Option<BoundaryFace> {
+pub(super) fn face(
+    a_id: usize,
+    b_id: usize,
+    a: &[Interval],
+    b: &[Interval],
+) -> Option<BoundaryFace> {
     let mut split = None;
     let mut common = Vec::with_capacity(a.len());
     for (axis, (&x, &y)) in a.iter().zip(b).enumerate() {
@@ -200,6 +205,49 @@ fn prove_face(
     Ok((lower, upper))
 }
 
+pub(super) fn face_work(lower: &Lowered, upper: &Lowered, limits: &[OutputLimit]) -> usize {
+    if limits.is_empty() {
+        0
+    } else {
+        1 + lower.nodes.len() + upper.nodes.len() + limits.len()
+    }
+}
+pub(super) fn check_face(
+    face: BoundaryFace,
+    lower: &Lowered,
+    upper: &Lowered,
+    roles: &[SlotId],
+    limits: &[OutputLimit],
+) -> BoundaryEvidence {
+    let mut evidence = BoundaryEvidence {
+        face,
+        outputs: vec![],
+        unknown: None,
+    };
+    if limits.is_empty() {
+        return evidence;
+    }
+    let facts = prove_face(&evidence.face, lower, upper);
+    if let Err(unknown) = &facts {
+        evidence.unknown = Some(*unknown);
+    }
+    for limit in limits {
+        let difference = facts
+            .as_ref()
+            .ok()
+            .and_then(|(left, right)| right[limit.output].difference(left[limit.output]));
+        let required = Interval::new(-limit.max_delta, limit.max_delta).unwrap();
+        evidence.outputs.push(BoundaryOutputEvidence {
+            output: limit.output,
+            role: roles[limit.output],
+            difference,
+            max_delta: limit.max_delta,
+            proven: difference.is_some_and(|d| required.encloses(d)),
+        });
+    }
+    evidence
+}
+
 /// Enumerate all adjacent region faces and check requested bounds. One work
 /// charge per pair/axis and per admitted face node/output; no provisional
 /// proof on exhaustion. An unproven bound is not a counterexample.
@@ -242,39 +290,21 @@ pub fn analyze_boundaries(
             };
             let lower = &lowered[face.lower_region];
             let upper = &lowered[face.upper_region];
-            let mut evidence = BoundaryEvidence {
+            let work = face_work(lower, upper, limits);
+            if result.work + work > budget {
+                result.status = BoundaryStatus::BudgetExceeded;
+                return Ok(result);
+            }
+            result.work += work;
+            let evidence = check_face(
                 face,
-                outputs: vec![],
-                unknown: None,
-            };
-            if !limits.is_empty() {
-                let work = 1 + lower.nodes.len() + upper.nodes.len() + limits.len();
-                if result.work + work > budget {
-                    result.status = BoundaryStatus::BudgetExceeded;
-                    return Ok(result);
-                }
-                result.work += work;
-                let facts = prove_face(&evidence.face, lower, upper);
-                if let Err(unknown) = &facts {
-                    evidence.unknown = Some(*unknown);
-                }
-                for limit in limits {
-                    let difference = facts.as_ref().ok().and_then(|(left, right)| {
-                        right[limit.output].difference(left[limit.output])
-                    });
-                    let required = Interval::new(-limit.max_delta, limit.max_delta).unwrap();
-                    let proven = difference.is_some_and(|d| required.encloses(d));
-                    if !proven {
-                        result.status = BoundaryStatus::Unproven;
-                    }
-                    evidence.outputs.push(BoundaryOutputEvidence {
-                        output: limit.output,
-                        role: plan.regions()[a].selected_policy().plan().outputs()[limit.output],
-                        difference,
-                        max_delta: limit.max_delta,
-                        proven,
-                    });
-                }
+                lower,
+                upper,
+                plan.regions()[a].selected_policy().plan().outputs(),
+                limits,
+            );
+            if evidence.outputs.iter().any(|e| !e.proven) {
+                result.status = BoundaryStatus::Unproven;
             }
             result.faces.push(evidence);
         }
@@ -328,7 +358,7 @@ pub struct TransitionCompilation {
     pub compiled: Option<CompiledTransitions>,
 }
 
-fn validate_transition_options(
+pub(super) fn validate_transition_options(
     count: usize,
     options: TransitionOptions<'_>,
 ) -> Result<(), TransitionError> {

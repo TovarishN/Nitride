@@ -415,18 +415,7 @@ pub fn compile_joint(
     options: JointOptions<'_>,
 ) -> Result<CompileResult, CompileError> {
     validate_domain(request, options.domain)?;
-    let mut rank = |plan: &PolicyPlan| {
-        let lowered = Lowered::new(plan);
-        let optimizer = lowered
-            .optimize(options.domain)
-            .expect("bounded validated numeric plan");
-        // Same proof calculus as search; fail closed if the shared optimizer
-        // does not independently confirm the whole-domain proof.
-        if !certificate(plan, &lowered, &optimizer).all_proven() {
-            return None;
-        }
-        choose_core(&optimizer, options.weights, options.limits).map(|(score, _)| score)
-    };
+    let mut rank = |plan: &PolicyPlan| prepare_certified_candidate(plan, options).map(|p| p.score);
     let result = policy
         .plan_certified_ranked(request, options.domain, &mut rank)
         .map_err(CompileError::Search)?;
@@ -442,6 +431,54 @@ pub fn compile_joint(
         Some(result.proof_rejections),
         result.ranking,
     )
+}
+
+struct PreparedCandidate {
+    lowered: Lowered,
+    optimizer: Optimizer,
+    certificate: DomainCertificate,
+    score: u64,
+    preferred: Variant,
+}
+fn prepare_certified_candidate(
+    plan: &PolicyPlan,
+    options: JointOptions<'_>,
+) -> Option<PreparedCandidate> {
+    let lowered = Lowered::new(plan);
+    let optimizer = lowered
+        .optimize(options.domain)
+        .expect("bounded validated numeric plan");
+    let certificate = certificate(plan, &lowered, &optimizer);
+    if !certificate.all_proven() {
+        return None;
+    }
+    let (score, preferred) = choose_core(&optimizer, options.weights, options.limits)?;
+    Some(PreparedCandidate {
+        lowered,
+        optimizer,
+        certificate,
+        score,
+        preferred,
+    })
+}
+fn assemble_policy(
+    selected: &PolicyPlan,
+    lowered: Lowered,
+    optimizer: Optimizer,
+    certificate: DomainCertificate,
+    preferred: Variant,
+    limits: CoreLimits,
+) -> CompiledPolicy {
+    CompiledPolicy {
+        policy: selected.clone(),
+        optimizer,
+        origins: lowered.origins,
+        staged_roles: lowered.staged_roles,
+        stage_index: lowered.stage_index,
+        certificate,
+        preferred,
+        limits,
+    }
 }
 
 fn validate_domain(request: PolicyRequest<'_>, domain: &[Interval]) -> Result<(), CompileError> {
@@ -506,16 +543,14 @@ fn finish(
         });
     };
     debug_assert!(ranking.is_none_or(|r| r.best_score == Some(score)));
-    let compiled = CompiledPolicy {
-        policy: selected.clone(),
+    let compiled = assemble_policy(
+        selected,
+        lowered,
         optimizer,
-        origins: lowered.origins,
-        staged_roles: lowered.staged_roles,
-        stage_index: lowered.stage_index,
-        certificate: cert.clone(),
+        cert.clone(),
         preferred,
         limits,
-    };
+    );
     Ok(CompileResult {
         status: CompileStatus::Compiled,
         search,
@@ -525,6 +560,9 @@ fn finish(
         ranking,
     })
 }
+
+mod joint_transitions;
+pub use joint_transitions::*;
 
 mod transitions;
 pub use transitions::*;

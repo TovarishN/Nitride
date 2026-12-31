@@ -39,22 +39,30 @@ fn split_domain(
 ) -> Option<(DomainSplit, Vec<Interval>, Vec<Interval>)> {
     for offset in 0..axes.len() {
         let axis = axes[(depth + offset) % axes.len()];
-        if let Some((lower, upper)) = bisect(domain[axis]) {
-            let mut left = domain.to_vec();
-            let mut right = domain.to_vec();
-            left[axis] = lower;
-            right[axis] = upper;
-            return Some((
-                DomainSplit {
-                    axis,
-                    threshold: lower.max(),
-                },
-                left,
-                right,
-            ));
+        if let Some(split) = split_axis(domain, axis) {
+            return Some(split);
         }
     }
     None
+}
+
+pub(super) fn split_axis(
+    domain: &[Interval],
+    axis: usize,
+) -> Option<(DomainSplit, Vec<Interval>, Vec<Interval>)> {
+    let (lower, upper) = bisect(domain[axis])?;
+    let mut left = domain.to_vec();
+    let mut right = domain.to_vec();
+    left[axis] = lower;
+    right[axis] = upper;
+    Some((
+        DomainSplit {
+            axis,
+            threshold: lower.max(),
+        },
+        left,
+        right,
+    ))
 }
 
 const MAX_LEAVES: usize = 64;
@@ -211,6 +219,21 @@ pub struct CompiledPartition {
     regions: Vec<CompiledPolicy>,
 }
 impl CompiledPartition {
+    pub(super) fn from_regions(
+        domain: Vec<Interval>,
+        inputs: Vec<SlotId>,
+        output_count: usize,
+        tree: PartitionNode,
+        regions: Vec<CompiledPolicy>,
+    ) -> Self {
+        Self {
+            domain,
+            inputs,
+            output_count,
+            tree,
+            regions,
+        }
+    }
     pub fn domain(&self) -> &[Interval] {
         &self.domain
     }
@@ -336,34 +359,7 @@ pub fn compile_partitioned(
     request: Request<'_>,
     options: PartitionOptions<'_>,
 ) -> Result<PartitionResult, PartitionError> {
-    if options.max_depth > MAX_DEPTH
-        || !(1..=MAX_LEAVES).contains(&options.max_leaves)
-        || !(1..=MAX_WORK).contains(&options.work_budget)
-    {
-        return Err(PartitionError::InvalidLimits);
-    }
-    super::validate_domain(
-        PolicyRequest {
-            search: request,
-            samples: &[],
-        },
-        options.domain,
-    )
-    .map_err(PartitionError::Compile)?;
-    // Validate the original request before reducing a cell's budget.
-    policy
-        .validate_search_request(request)
-        .map_err(|e| PartitionError::Compile(CompileError::Search(e)))?;
-    let mut seen = vec![false; options.domain.len()];
-    for &axis in options.axes {
-        let Some(seen) = seen.get_mut(axis) else {
-            return Err(PartitionError::InvalidAxis(axis));
-        };
-        if *seen {
-            return Err(PartitionError::DuplicateAxis(axis));
-        }
-        *seen = true;
-    }
+    validate_partition_request(policy, request, options)?;
     let mut build = Builder {
         request,
         options,
@@ -404,6 +400,42 @@ pub fn compile_partitioned(
         failure,
         compiled,
     })
+}
+
+pub(super) fn validate_partition_request(
+    policy: &Policy<'_, '_>,
+    request: Request<'_>,
+    options: PartitionOptions<'_>,
+) -> Result<(), PartitionError> {
+    if options.max_depth > MAX_DEPTH
+        || !(1..=MAX_LEAVES).contains(&options.max_leaves)
+        || !(1..=MAX_WORK).contains(&options.work_budget)
+    {
+        return Err(PartitionError::InvalidLimits);
+    }
+    super::validate_domain(
+        PolicyRequest {
+            search: request,
+            samples: &[],
+        },
+        options.domain,
+    )
+    .map_err(PartitionError::Compile)?;
+    // Validate the original request before reducing a cell's budget.
+    policy
+        .validate_search_request(request)
+        .map_err(|e| PartitionError::Compile(CompileError::Search(e)))?;
+    let mut seen = vec![false; options.domain.len()];
+    for &axis in options.axes {
+        let Some(seen) = seen.get_mut(axis) else {
+            return Err(PartitionError::InvalidAxis(axis));
+        };
+        if *seen {
+            return Err(PartitionError::DuplicateAxis(axis));
+        }
+        *seen = true;
+    }
+    Ok(())
 }
 
 struct Builder<'a, 'b> {
