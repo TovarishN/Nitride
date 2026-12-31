@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Constraint-aware synthesis experiment (local branch)
+
+- Versioned .npolicy declarations specify additive resource estimates and budgets, finite role ranges, and same-type absolute tolerances. The planner preserves alternative producer histories, distinguishes bounded exhaustion from infeasibility for supplied samples, and emits guarded Rust/C# execution. Standalone Gravity strategy selection differentiates full PD and explicitly approximate spring-only plans. [Guide](docs/guides/constraint-aware-synthesis.md).
+
 ### Multi-input typed synthesis experiment (local branch)
 
 - Versioned .nsynth declarations specify named typed roles and certified operation mappings. A bounded deterministic search selects joint least-cost multi-output programs with shared intermediates, explicit static prerequisites and distinct exhaustion results. Reusable finite evaluation and checked C# emission pass the standalone Gravity controller differential fixture. [Guide](docs/guides/multi-input-synthesis.md).

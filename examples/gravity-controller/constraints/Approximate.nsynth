@@ -1,0 +1,2 @@
+# Explicit approximate strategy: omit damping, not an exact PD-equivalent rule.
+rule spring-only GravityController.Spring stiffness difference -> desiredTorque cost 2

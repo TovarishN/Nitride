@@ -61,3 +61,5 @@ The same run prints its selected static-context paths and independently
 checked controller torque; no actual CAD kernel or simulator modifications.
 
 The [multi-input synthesis guide](../../docs/guides/multi-input-synthesis.md) explains the separate `synthesis/` fixture: six named inputs, two outputs, seven selected operations and bitwise Rust/checked DSL/emitted C# differential verification.
+
+The [constraint-aware synthesis guide](../../docs/guides/constraint-aware-synthesis.md) describes the separate `constraints/` fixture, which selects full PD or an explicitly approximate spring-only strategy under illustrative resource and numeric constraints. These are not measured runtime budgets or real robot controller validation.

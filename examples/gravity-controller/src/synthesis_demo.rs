@@ -7,40 +7,7 @@ use nitride::{
 };
 use std::{fmt::Write, path::Path};
 
-pub(super) fn run(export: Option<&Path>) {
-    let a = Algebra::parse(
-        include_str!("../synthesis/Controller.nrel"),
-        &[&super::language::LANGUAGE],
-    )
-    .unwrap();
-    let p = profile();
-    let s = Synthesis::parse(include_str!("../synthesis/Controller.nsynth"), &a, &[&p]).unwrap();
-    let inputs: Vec<_> = INPUTS.iter().map(|i| s.slot_id(i.name).unwrap()).collect();
-    let goals = [
-        s.slot_id("torque").unwrap(),
-        s.slot_id("desiredTorque").unwrap(),
-    ];
-    let context = [a.id("ValidTorqueLimit").unwrap()];
-    let request = Request {
-        available: &inputs,
-        goals: &goals,
-        context: &context,
-        budget: 10_000,
-        max_states: 1000,
-    };
-    let blocked = s
-        .plan(Request {
-            context: &[],
-            ..request
-        })
-        .unwrap();
-    assert_eq!(blocked.status, SearchStatus::NoPlan);
-    assert_eq!(blocked.blocked[0].missing, context[0]);
-    let result = s.plan(request).unwrap();
-    let plan = result.plan.unwrap();
-    assert_eq!(plan.cost(), 9);
-    assert_eq!(plan.steps().len(), 7);
-
+pub(super) fn render_plan(plan: &nitride::synthesis::SynthesizedPlan) -> (String, String) {
     let mut source = String::new();
     let mut provenance = String::from("rule\tcatalog\tinputs\toutput\tcost\tstart\tend\n");
     for step in plan.steps() {
@@ -79,6 +46,44 @@ pub(super) fn run(export: Option<&Path>) {
     for id in plan.outputs() {
         writeln!(source, "{};", plan.slots()[id.0].name).unwrap();
     }
+    (source, provenance)
+}
+
+pub(super) fn run(export: Option<&Path>) {
+    let a = Algebra::parse(
+        include_str!("../synthesis/Controller.nrel"),
+        &[&super::language::LANGUAGE],
+    )
+    .unwrap();
+    let p = profile();
+    let s = Synthesis::parse(include_str!("../synthesis/Controller.nsynth"), &a, &[&p]).unwrap();
+    let inputs: Vec<_> = INPUTS.iter().map(|i| s.slot_id(i.name).unwrap()).collect();
+    let goals = [
+        s.slot_id("torque").unwrap(),
+        s.slot_id("desiredTorque").unwrap(),
+    ];
+    let context = [a.id("ValidTorqueLimit").unwrap()];
+    let request = Request {
+        available: &inputs,
+        goals: &goals,
+        context: &context,
+        budget: 10_000,
+        max_states: 1000,
+    };
+    let blocked = s
+        .plan(Request {
+            context: &[],
+            ..request
+        })
+        .unwrap();
+    assert_eq!(blocked.status, SearchStatus::NoPlan);
+    assert_eq!(blocked.blocked[0].missing, context[0]);
+    let result = s.plan(request).unwrap();
+    let plan = result.plan.unwrap();
+    assert_eq!(plan.cost(), 9);
+    assert_eq!(plan.steps().len(), 7);
+
+    let (source, provenance) = render_plan(&plan);
     let (program, _) = compile(&[&source]);
     let graph = Graph::compile_profile(&program, INPUTS, &p).unwrap();
     assert_eq!(graph.outputs().len(), 2);

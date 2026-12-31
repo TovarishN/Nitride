@@ -1,0 +1,13 @@
+policy 1
+budget work 6 scratch 40 steps 5
+resource error work 1 scratch 8
+resource spring work 2 scratch 8
+resource damper work 2 scratch 8
+resource desired work 1 scratch 8
+resource negate work 1 scratch 8
+resource upper work 1 scratch 8
+resource lower work 1 scratch 8
+resource spring-only work 2 scratch 8
+range limit 0 8
+range desiredTorque -4 4
+within torque desiredTorque 4

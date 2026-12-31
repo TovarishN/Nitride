@@ -7,6 +7,7 @@ mod language {
 #[cfg(test)]
 use nitride::numeric::Intrinsic;
 use nitride::numeric::{InputSpec, OperationSpec, Plan};
+mod constraint_demo;
 mod relation_demo;
 mod synthesis_demo;
 use nitride::{Engine, HostBinding, HostValue, Limits, Program};
@@ -423,6 +424,7 @@ fn main() {
         std::fs::write(path.join("provenance.tsv"), map).unwrap();
         rewrite_fixture(Some(&path));
         synthesis_demo::run(Some(&path));
+        constraint_demo::run(Some(&path));
     }
     benchmark(plan, &program);
     if std::env::var_os("NITRIDE_SCHEDULE_BENCH").is_some() {
@@ -431,6 +433,7 @@ fn main() {
     if std::env::args_os().nth(1).is_none() {
         rewrite_fixture(None);
         synthesis_demo::run(None);
+        constraint_demo::run(None);
     }
     relation_demo::run();
     let result = constraint_example();

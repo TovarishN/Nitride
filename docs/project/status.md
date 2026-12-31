@@ -53,6 +53,8 @@ The runtime, semantic graph and declarative semantics branches were merged in [P
 
 The local `codex/multi-input-synthesis` branch adds .nsynth named roles, exact finite operation admission, bounded least-cost multi-output planning, static capability prerequisites, reusable numeric evaluation and checked C# emission. The standalone Gravity fixture produces two outputs from six inputs and matches checked DSL and handwritten formulas across 4,096 Rust and 4,096 C# cases. See the [guide](../guides/multi-input-synthesis.md). No hosted CI or real simulator integration is claimed.
 
+The local `codex/constraint-aware-synthesis` branch adds versioned .npolicy resource budgets, finite ranges and same-type tolerance constraints, uniform-cost search retaining distinct producers, sampled feasibility and guarded Rust/C# execution. The standalone Gravity fixture selects full PD or an explicitly approximate spring-only strategy under differing policies. See the [guide](../guides/constraint-aware-synthesis.md); resource estimates are not measurements and no real simulator integration or continuous-domain proof is claimed.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 
