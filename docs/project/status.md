@@ -55,6 +55,8 @@ The local `codex/multi-input-synthesis` branch adds .nsynth named roles, exact f
 
 The local `codex/constraint-aware-synthesis` branch adds versioned .npolicy resource budgets, finite ranges and same-type tolerance constraints, uniform-cost search retaining distinct producers, sampled feasibility and guarded Rust/C# execution. The standalone Gravity fixture selects full PD or an explicitly approximate spring-only strategy under differing policies. See the [guide](../guides/constraint-aware-synthesis.md); resource estimates are not measurements and no real simulator integration or continuous-domain proof is claimed.
 
+The local `codex/semantic-optimizer` branch adds conservative finite interval proofs, automatic domain-pruned and range-specialized output-only plans, liveness-based scratch registers, static Pareto selection, workload-local timing calibration and guarded Rust/C# fallback. The standalone Gravity fixture derives a 4-operation variant from an 8-operation checked plan and preserves fallback failures. See the [guide](../guides/semantic-optimizer.md). This is not a live simulator or portable performance guarantee.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 

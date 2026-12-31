@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Domain-certified semantic optimization experiment (local branch)
+
+- Conservative finite binary64 interval proofs enable output-only dead computation elimination and exact range-selected min/max branches. Generated alternatives use live scratch registers, Pareto/weighted selection, workload-local empirical calibration and checked domain dispatch with general fallback. Gravity differential fixtures verify output bits and original failure identity. [Guide](docs/guides/semantic-optimizer.md).
+
 ### Constraint-aware synthesis experiment (local branch)
 
 - Versioned .npolicy declarations specify additive resource estimates and budgets, finite role ranges, and same-type absolute tolerances. The planner preserves alternative producer histories, distinguishes bounded exhaustion from infeasibility for supplied samples, and emits guarded Rust/C# execution. Standalone Gravity strategy selection differentiates full PD and explicitly approximate spring-only plans. [Guide](docs/guides/constraint-aware-synthesis.md).

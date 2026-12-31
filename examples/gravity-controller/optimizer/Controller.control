@@ -1,0 +1,6 @@
+let audit : Angle = scale(target, 2);
+let difference : Angle = error(target, position);
+let desired : Torque = subtract(spring(stiffness, difference), damper(damping, velocity));
+let negativeLimit : Torque = negate(limit);
+lower(negativeLimit, upper(limit, desired));
+desired;

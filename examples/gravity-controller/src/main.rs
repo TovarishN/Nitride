@@ -8,6 +8,7 @@ mod language {
 use nitride::numeric::Intrinsic;
 use nitride::numeric::{InputSpec, OperationSpec, Plan};
 mod constraint_demo;
+mod optimizer_demo;
 mod relation_demo;
 mod synthesis_demo;
 use nitride::{Engine, HostBinding, HostValue, Limits, Program};
@@ -425,6 +426,7 @@ fn main() {
         rewrite_fixture(Some(&path));
         synthesis_demo::run(Some(&path));
         constraint_demo::run(Some(&path));
+        optimizer_demo::run(Some(&path));
     }
     benchmark(plan, &program);
     if std::env::var_os("NITRIDE_SCHEDULE_BENCH").is_some() {
@@ -434,6 +436,7 @@ fn main() {
         rewrite_fixture(None);
         synthesis_demo::run(None);
         constraint_demo::run(None);
+        optimizer_demo::run(None);
     }
     relation_demo::run();
     let result = constraint_example();

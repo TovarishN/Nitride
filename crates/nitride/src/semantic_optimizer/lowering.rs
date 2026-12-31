@@ -5,9 +5,9 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Variant {
-    General,
-    DomainPruned,
-    DomainSpecialized,
+    General = 0,
+    DomainPruned = 1,
+    DomainSpecialized = 2,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Metrics {
@@ -458,5 +458,83 @@ mod tests {
         assert!(cs.contains("EvaluatePreferred"));
         assert!(cs.contains("nonfinite node 3"));
         assert!(cs.contains("0x8000000000000000UL"));
+    }
+    #[test]
+    fn register_reuse_matches_original_dags_with_repeated_and_shared_operands() {
+        let domain = vec![interval(-1.0, 1.0); 3];
+        let mut state = 0x1234_5678u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state as usize
+        };
+        for _ in 0..64 {
+            let mut nodes: Vec<_> = (0..3).map(|i| node(Instruction::Input(i))).collect();
+            let mut bounds: Vec<_> = domain.iter().copied().map(Some).collect();
+            for id in 3..35 {
+                let a = next() % id;
+                let b = next() % id;
+                let op = [
+                    Intrinsic::Add,
+                    Intrinsic::Sub,
+                    Intrinsic::Min,
+                    Intrinsic::Max,
+                    Intrinsic::Neg,
+                    Intrinsic::Identity,
+                ][next() % 6];
+                let b = if op.arity() == 1 { a } else { b };
+                let (instruction, bound) = if next() % 4 == 0 {
+                    (Instruction::Alias(a), bounds[a])
+                } else {
+                    (
+                        Instruction::Compute(op, a, b),
+                        Some(transfer(op, bounds[a].unwrap(), bounds[b].unwrap()).unwrap()),
+                    )
+                };
+                nodes.push(node(instruction));
+                bounds.push(bound);
+            }
+            let outputs = vec![
+                next() % nodes.len(),
+                next() % nodes.len(),
+                next() % nodes.len(),
+                34,
+            ];
+            let proof = RangeProof {
+                domain: domain.clone(),
+                bounds,
+                outputs: outputs.clone(),
+                unknown: vec![],
+            };
+            let candidates: Vec<_> = [
+                Variant::General,
+                Variant::DomainPruned,
+                Variant::DomainSpecialized,
+            ]
+            .into_iter()
+            .map(|k| lower(&nodes, &outputs, &proof, k))
+            .collect();
+            let mut runners: Vec<_> = candidates.iter().map(Candidate::runner).collect();
+            for _ in 0..32 {
+                let input = [0; 3].map(|_| [-1.0, -0.5, -0.0, 0.0, 0.5, 1.0][next() % 6]);
+                let mut reference = Vec::new();
+                for node in &nodes {
+                    let x = match node.instruction {
+                        Instruction::Input(i) => input[i],
+                        Instruction::Alias(i) => reference[i],
+                        Instruction::Compute(op, a, b) => op.apply(reference[a], reference[b]),
+                        Instruction::Constant(x) => x,
+                    };
+                    reference.push(x);
+                }
+                for runner in &mut runners {
+                    let actual = runner.evaluate(&input).unwrap();
+                    for (&x, &out) in actual.iter().zip(&outputs) {
+                        assert_eq!(x.to_bits(), reference[out].to_bits());
+                    }
+                }
+            }
+        }
     }
 }
