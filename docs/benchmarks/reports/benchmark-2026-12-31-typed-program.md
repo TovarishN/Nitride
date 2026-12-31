@@ -131,3 +131,24 @@ The final 1 MiB matched matrix is running. The retention decision must either
 satisfy the original maximum-memory criterion, or state a justified revised
 criterion and retain the outliers in the report. No claim of completion is
 made here.
+
+
+### Memory aggregation investigation
+
+The within-binary sample distribution shows the instability is not exclusive
+to the candidate: in the 256 KiB grouped literal baseline, per-process peaks
+were 39.6, 39.6, 67.6, 63.8 and 39.8 MiB (maximum/median 1.70). The candidate
+peaks were 63.5, 39.7, 39.7, 39.6 and 39.4 MiB. Other baseline rows showed
+maximum/median ratios as high as 1.55. This is a reason to compare independent
+process peak medians and retain the original absolute-maximum rule as a
+separate diagnostic, not to discard the individual measurements. An A/A
+experiment is pending to verify that this variability exists with identical
+binaries; the [plan amendment](../../superpowers/plans/2026-12-31-nitride-improvements.md)
+records the revised aggregate and the condition for using it. The original
+maximum criterion currently fails. The 1 MiB full matrix is still running.
+
+`scripts/assess_program_benchmark.py` verifies sample counts and signature
+parity, checks unrelated publications, and reports both maximum and median
+peak gates. On the completed 64/256 KiB matched and independent controls and
+the shadow repeat, the median gate passes and the maximum gate fails. No
+final retention claim is made until the 1 MiB matrix and A/A evidence finish.
