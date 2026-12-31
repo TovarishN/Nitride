@@ -40,8 +40,7 @@ Parse a policy against a specific `Synthesis` with
 `Policy::parse(source, &synthesis)`. Submit
 `PolicyRequest { search: Request { ... }, samples: &[&row1, &row2] }`.
 Each finite sample row follows the available-role order, not declaration order.
-Numeric predicates require at least one row. Resource-only search may use
-zero rows; no numeric feasibility is demonstrated in that case.
+In the sample-only Policy::plan API, numeric predicates require at least one row. Resource-only search may use zero rows; no numeric feasibility is demonstrated in that case. The separate [certified search](proof-driven-search.md) accepts proof-only requests without samples.
 
 The planner uses uniform-cost search over immutable candidate DAGs. It may
 deduplicate different topological orders of exactly the same set of rule IDs,

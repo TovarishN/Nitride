@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Proof-driven strategy search experiment (local branch)
+
+- Incrementally certify immutable strategy prefixes, continue beyond an unproven sample winner, accept proof-only requests, and distinguish proof rejection from search exhaustion. Joint search ranks certified ordered goal prefixes by optimized structural core counts under optional hard preferred-core limits, with no provisional winner on exhaustion. Gravity passes standalone Rust/DSL/C# differential verification. [Guide](docs/guides/proof-driven-search.md).
+
 ### Unified semantic pipeline experiment (local branch)
 
 - Directly lower selected .nsynth/.npolicy strategies into the shared optimizer, retaining hidden constraint roots, capability witnesses and rule/source identities. A single compile API distinguishes search exhaustion, no plan and unproven selected strategies; guarded Rust and C# dispatch enforce the same policy before publishing public outputs. Gravity verifies strict/fast/wider-domain behavior end-to-end. [Guide](docs/guides/unified-semantic-pipeline.md).

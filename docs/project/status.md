@@ -59,6 +59,8 @@ The local `codex/semantic-optimizer` branch adds conservative finite interval pr
 
 The local `codex/unified-semantic-pipeline` branch directly lowers selected policy-certified typed DAGs into the semantic optimizer, reports finite/range/tolerance domain certificates, selects equivalent variants and emits guarded Rust/C# execution with private constraint roots and original failure provenance. The standalone Gravity strict/fast/wide fixtures verify end-to-end parity and both in-domain and fallback guard enforcement. See the [guide](../guides/unified-semantic-pipeline.md). Strategy search and optimization remain staged, not a joint global optimized search.
 
+The local codex/proof-driven-search branch adds incremental whole-domain proof admission and joint bounded optimized-core ranking, including hard direct-core metric limits and distinct no-certified-plan, no-optimized-plan and exhaustion evidence. Standalone Gravity selects a certified alternative missed by sample-only selection and separately ranks by optimized core rather than declared cost. See the [guide](../guides/proof-driven-search.md). No hosted CI or real simulator integration is claimed.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 

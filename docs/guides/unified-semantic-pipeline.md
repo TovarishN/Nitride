@@ -57,9 +57,9 @@ separate whole-domain certificate. Calibration samples must be in-domain.
 5. Produce reusable guarded Rust and standalone C# execution that checks
    every original policy predicate before publishing the public outputs.
 
-This is a **two-level** optimization: sample-optimal declared strategy first,
+In the original RuntimeGuarded and RequireProven modes, this is a **two-level** optimization: sample-optimal declared strategy first,
 then variants of that strategy. It is not a joint global search across
-optimized strategies. Selected rule costs, static capabilities, dependencies
+optimized strategies. The newer SearchProven and compile_joint APIs are described in [proof-driven strategy search](proof-driven-search.md). Selected rule costs, static capabilities, dependencies
 and .npolicy resource budgets are preserved; the compiler does not grant
 resource credits for removed arithmetic, invent a new strategy, or replan
 for new runtime inputs. Optimizer metrics, including register counts, are
@@ -175,6 +175,4 @@ done
 
 Exports include selected checked DSL (for testing), generated C#,
 rule-map TSV, certificate/provenance report and expected failing rule.
-Future work: search across domain-certified alternatives, joint optimized
-resource objectives, richer correlated proofs, dynamic replanning and actual
-Gravity integration.
+Certified alternative search and joint structural objectives are now available in [proof-driven strategy search](proof-driven-search.md). Future work includes richer correlated proofs, dynamic replanning and actual Gravity integration.

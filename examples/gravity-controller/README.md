@@ -67,3 +67,5 @@ The [constraint-aware synthesis guide](../../docs/guides/constraint-aware-synthe
 The [semantic optimizer guide](../../docs/guides/semantic-optimizer.md) describes the separate `optimizer/` fixture: interval-certified pruning and clamp elimination derive a four-operation variant, while guarded fallback preserves the original checked program outside the domain.
 
 The [unified semantic pipeline guide](../../docs/guides/unified-semantic-pipeline.md) explains the separate `pipeline/` fixture: select a policy strategy, derive optimized variants directly from the typed DAG, certify domain constraints, and emit guarded code that keeps constraint-only roles private.
+
+The [proof-driven strategy search guide](../../docs/guides/proof-driven-search.md) describes the separate proof-search fixture: reject a sample-feasible but unproven strategy, search for a certified alternative, and jointly rank certified strategies by optimized core metrics. Both guarded Rust and emitted C# are checked against independent formulas; the approximate rule and its repricing are illustrative, not live controller validation.

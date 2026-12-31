@@ -15,3 +15,21 @@ finite-f64 intervals and exact self-tolerance; no arbitrary correlation or
 continuous constraint narrowing. Joint objective is structural direct-core
 metrics, not measured speed or live simulator performance. Original resource
 estimates and outside-domain runtime policy guards remain unchanged.
+
+
+## Completion ledger
+
+- M1 7de2098: shared conservative interval admission, proof-only requests,
+  distinct proof rejection evidence and exhaustion; regression tests pass.
+- M2 39e02b1: SearchProven compilation and ordered joint ranking, enforced
+  preferred-core limits, deterministic ties and no partial results.
+- M3 abad521: Gravity certified and joint fixtures, 16,384 bitwise
+  Rust/checked DSL/handwritten cases and the same 16,384 independent emitted
+  C# cases (.NET SDK 8.0.410); two builds each zero warnings/errors.
+- M4: workspace tests 1,044 passed, zero failed, three ignored; formatting
+  clean; workspace all-target/all-feature Clippy passed with warnings
+  denied and existing collapsible_if allowance (Rust 1.101.0).
+  Documentation and reproducible commands in
+  [the guide](../../guides/proof-driven-search.md).
+
+Local-only verification. Primary checkout preserved; no push or merge.
