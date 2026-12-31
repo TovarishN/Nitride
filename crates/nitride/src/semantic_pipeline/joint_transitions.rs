@@ -797,6 +797,87 @@ mod tests {
         assert!(root.stats.split_choices > 0);
     }
     #[test]
+    fn successful_root_can_be_refined_into_a_lower_global_objective() {
+        use super::super::{OutputLimit, compile_transitioned};
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let s=Synthesis::parse(&format!("{SLOTS}slot high Angle\nslot pA Angle\nslot pB Angle\nrule forward Error target position -> difference cost 1\nrule reflect Error high target -> difference cost 1\nrule slow-a Error target position -> pA cost 1\nrule slow-b Error pA target -> pB cost 1\nrule slow-c Error pB position -> difference cost 1"),&algebra,&[&profile]).unwrap();
+        let policy=Policy::parse("policy 1\nbudget work 3 scratch 24 steps 3\nresource forward work 1 scratch 8\nresource reflect work 1 scratch 8\nresource slow-a work 1 scratch 8\nresource slow-b work 1 scratch 8\nresource slow-c work 1 scratch 8\nrange difference 0 1",&s).unwrap();
+        let id = |name| s.slot_id(name).unwrap();
+        let request = Request {
+            available: &[id("target"), id("position"), id("high")],
+            goals: &[id("difference")],
+            context: &[],
+            budget: 10_000,
+            max_states: 100,
+        };
+        let domain = [interval(0.0, 2.0), interval(0.0, 0.0), interval(2.0, 2.0)];
+        let partition = PartitionOptions {
+            domain: &domain,
+            axes: &[0],
+            weights: Weights {
+                operations: 1,
+                checks: 0,
+                scratch_slots: 0,
+            },
+            limits: CoreLimits::default(),
+            max_depth: 1,
+            max_leaves: 2,
+            work_budget: 30_000,
+        };
+        let transitions = TransitionOptions {
+            boundary_limits: &[OutputLimit {
+                output: 0,
+                max_delta: 1e-12,
+            }],
+            step_limits: &[],
+            adjacent_only: false,
+            min_dwell: 0,
+            boundary_work_budget: 1000,
+        };
+        let greedy = compile_transitioned(&policy, request, partition, transitions)
+            .unwrap()
+            .compiled
+            .unwrap();
+        assert_eq!(greedy.partition().regions().len(), 1);
+        let options = JointTransitionOptions {
+            partition,
+            transitions,
+            max_cells: 8,
+            max_candidates: 256,
+            combination_work_budget: 30_000,
+            split_penalty: 0,
+        };
+        let joint = compile_joint_transitions(&policy, request, options).unwrap();
+        assert_eq!(
+            joint.objective,
+            Some(JointObjective {
+                score: 2,
+                declared_cost: 2,
+                leaves: 2
+            })
+        );
+        assert_eq!(joint.compiled.unwrap().partition().regions().len(), 2);
+        // Increasing split cost makes the certified unsplit root optimal.
+        let root = compile_joint_transitions(
+            &policy,
+            request,
+            JointTransitionOptions {
+                split_penalty: 2,
+                ..options
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            root.objective,
+            Some(JointObjective {
+                score: 3,
+                declared_cost: 3,
+                leaves: 1
+            })
+        );
+    }
+    #[test]
     fn regional_collection_retains_alternatives_and_fails_closed() {
         let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
         let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();

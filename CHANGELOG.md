@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Joint strategy and transition synthesis experiment (local branch)
+
+- Enumerate bounded midpoint-axis trees and all eligible ordered regional strategies, pruning incompatible adjacent-face assignments and strictly worse structural scores. Independently certify the selected optimum and withhold the executable on interrupted search. Gravity selects a compatible higher-cost alternative missed by independent optimization. [Guide](docs/guides/joint-transition-synthesis.md).
+
 ### Certified region transitions experiment (local branch)
 
 - Prove adjacent-face rounded output differences across selected regional DAGs with shared symbolic facts. Opt-in stateful Rust/C# wrappers enforce adjacency, minimum accepted-call dwell, and per-output step bounds, with no state or output publication on rejection. Gravity rejects a discontinuous partition and verifies a compatible torque-magnitude fixture through 128 switches. [Guide](docs/guides/certified-region-transitions.md).

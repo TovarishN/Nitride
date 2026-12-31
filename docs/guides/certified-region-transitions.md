@@ -189,3 +189,5 @@ Use a locally installed net8.0 reference pack (verified on SDK 8.0.410).
 Exports include emitted C#, the two original checked DSL strategies with
 rule maps, rejected/accepted boundary evidence and partition search
 diagnostics.
+
+The separate [joint transition synthesis](joint-transition-synthesis.md) API explores alternative midpoint-axis trees and regional strategy combinations with compatibility integrated into its bounded objective. The certification-only APIs in this guide retain their original behavior.

@@ -15,3 +15,15 @@ then declared costs, then leaf count, then deterministic discovery.
 Optimality only for finite admitted midpoint trees, ordered goal-prefix
 DAGs, derived core variants. Static compatibility is adjacent-face proof,
 runtime guards remain separate. No stateful physical stability guarantee.
+
+## Completion ledger
+
+- M1 — `da97a45`: shared regional candidate and boundary-proof machinery.
+- M2 — `f1e0033`: joint bounded tree/strategy search and final certification.
+- M3 — `0e8dd01`: Gravity alternative, differential execution and guards.
+- M4 — guide, status and regression demonstrating beneficial refinement
+  of an already certified root; larger split penalty selects the root.
+  Workspace: 1,067 passed, 0 failed, 3 ignored; fmt clean; all-target,
+  all-feature Clippy passed with the existing collapsible_if allowance.
+  Gravity: 8,192 bitwise rows each in Rust and C#, 128 switches each,
+  .NET 8.0.410 build clean.

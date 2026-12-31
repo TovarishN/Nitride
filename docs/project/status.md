@@ -67,6 +67,8 @@ The local codex/adaptive-certified-domains branch adds bounded deterministic dom
 
 The local codex/certified-region-transitions branch adds paired adjacent-face proofs and opt-in stateful accepted-sequence guards for certified partitions. The standalone Gravity fixture rejects the earlier discontinuous switch and certifies a deliberately constructed torque-magnitude alternative; Rust and emitted C# verify switched sequences and rejection atomicity. See the [guide](../guides/certified-region-transitions.md). Real controller stability, hysteresis and hosted CI are not claimed.
 
+The local codex/joint-transition-synthesis branch adds bounded joint optimization of midpoint partition trees, regional strategies and adjacent-face compatibility with a structural objective and independent final transition certification. Standalone Gravity selects a compatible reflected alternative where independently optimal choices fail; Rust and C# verify the switched sequence. See the [guide](../guides/joint-transition-synthesis.md). Arbitrary cut positions, physical controller validity and hosted CI are not claimed.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 
