@@ -741,3 +741,65 @@ fn reload_only_reanalyzes_programs_using_changed_language() {
     client.exit();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn program_discards_completed_analysis_after_closed_dependency_changes() {
+    let dir = std::env::temp_dir().join(format!("nitride-group-freshness-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let portable = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../languages/portable");
+    for name in ["Portable.ngr", "Portable.ncatalog"] {
+        std::fs::copy(portable.join(name), dir.join(name)).unwrap();
+    }
+    std::fs::write(dir.join("nitride.nproj"), "language Portable { extensions .portable; grammar Portable.ngr; start Portable.Program; catalog Portable.ncatalog; }").unwrap();
+    let first = dir.join("declarations.portable");
+    let second = dir.join("main.portable");
+    std::fs::write(&first, "let x : Scalar = 6;").unwrap();
+    std::fs::write(&second, "x * 7;").unwrap();
+    std::fs::write(
+        dir.join("nitride.program.json"),
+        r#"{"files":["declarations.portable","main.portable"]}"#,
+    )
+    .unwrap();
+    let (started, wait) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    let mut pause = true;
+    let client = Client::start_at(
+        Box::new(move |job: &background::Job| {
+            let result = job.analyze();
+            if pause && job.path.ends_with("main.portable") {
+                pause = false;
+                assert!(result.as_ref().unwrap().problems.is_empty());
+                started.send(()).unwrap();
+                gate.recv_timeout(Duration::from_secs(5)).unwrap();
+            }
+            result
+        }),
+        json!(uri::from_path(&dir)),
+    );
+    let second_uri = uri::from_path(&second);
+    client.send(json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":second_uri,"version":1,"text":"x * 7;"}}}));
+    wait.recv_timeout(Duration::from_secs(5)).unwrap();
+    std::fs::write(&first, "let y : Scalar = 6;").unwrap();
+    client.send(json!({"id":2,"method":"nitride/unrelated"}));
+    client.response(2);
+    release.send(()).unwrap();
+    client.send(json!({"id":3,"method":"workspace/symbol","params":{"query":""}}));
+    client.response(3);
+    let diagnostics: Vec<_> = client
+        .seen
+        .borrow()
+        .iter()
+        .filter(|m| {
+            m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == second_uri
+        })
+        .cloned()
+        .collect();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(
+        diagnostics[0]["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(|ds| !ds.is_empty())
+    );
+    client.exit();
+    std::fs::remove_dir_all(dir).unwrap();
+}

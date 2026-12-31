@@ -72,6 +72,18 @@ fn item(label: &str, kind: u32, detail: Option<&str>) -> Value {
 }
 
 pub fn items(analysis: &Analysis, offset: u32, grammar: Option<GrammarAt<'_>>) -> Value {
+    items_with_definitions(analysis, offset, grammar, &analysis.index.definitions, 0)
+}
+
+/// Use the program's definition index, while probing and editing the original
+/// document. The base is the document's offset in the joined program.
+pub(crate) fn items_with_definitions(
+    analysis: &Analysis,
+    offset: u32,
+    grammar: Option<GrammarAt<'_>>,
+    definitions: &[crate::index::Definition],
+    base: u32,
+) -> Value {
     // Nothing completes inside a Nitrogen header.
     if analysis
         .header
@@ -112,11 +124,9 @@ pub fn items(analysis: &Analysis, offset: u32, grammar: Option<GrammarAt<'_>>) -
             names.push(item(&label, kind, Some(&rule.module)));
         }
     } else {
-        for definition in analysis
-            .index
-            .definitions
+        for definition in definitions
             .iter()
-            .filter(|d| (d.name_span[0] as usize) < start)
+            .filter(|d| (d.name_span[0] as usize) < base as usize + start)
         {
             let kind = if definition.kind == "function" {
                 FUNCTION

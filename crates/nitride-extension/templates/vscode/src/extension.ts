@@ -39,7 +39,7 @@ async function stop(): Promise<void> {
 }
 
 export async function activate(context: ExtensionContext): Promise<void> {
-  grammars = workspace.createFileSystemWatcher('**/{*.ngr,*.nproj,*.ncatalog,*.nbind,nitrogen.json}');
+  grammars = workspace.createFileSystemWatcher('**/*');
   context.subscriptions.push(grammars);
   // One change at a time: a restart waits for the one before it.
   let last = start(context);

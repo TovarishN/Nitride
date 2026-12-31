@@ -25,8 +25,15 @@ pub(super) fn analyze(
     let diagnostics = snapshot.diagnostics();
     snapshot.with_editor_analysis_timed(limits, |tree, checked, times| {
         let started = std::time::Instant::now();
-        let mut result =
-            program_analysis(loaded, text, tree, &diagnostics, checked, value_evaluator);
+        let mut result = program_analysis(
+            loaded,
+            text,
+            tree,
+            &diagnostics,
+            checked,
+            value_evaluator,
+            true,
+        );
         result.timings = AnalysisTimings {
             materialize_ns: times.materialize_ns,
             semantic_ns: times.semantic_ns,
@@ -132,7 +139,7 @@ syntax module Projection {
         let diagnostics = snapshot.diagnostics();
         snapshot
             .with_analyzed(Limits::default(), |tree, checked| {
-                program_analysis(loaded, text, tree, &diagnostics, checked, None)
+                program_analysis(loaded, text, tree, &diagnostics, checked, None, true)
             })
             .unwrap()
     }

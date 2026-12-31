@@ -45,6 +45,7 @@ pub struct Server<W: Write> {
     pending: BTreeSet<String>,
     disk_pending: BTreeSet<String>,
     disk_published: BTreeSet<String>,
+    program_config_published: Option<String>,
     workspace_folders_changed: bool,
     debounce: Duration,
     timing: schedule::Schedule,
@@ -204,6 +205,7 @@ impl<W: Write> Server<W> {
             pending: BTreeSet::new(),
             disk_pending: BTreeSet::new(),
             disk_published: BTreeSet::new(),
+            program_config_published: None,
             workspace_folders_changed: false,
             debounce: options.debounce,
             timing: schedule::Schedule::default(),
@@ -256,6 +258,17 @@ impl<W: Write> Server<W> {
         if method == "nitride/syntaxTokens" && self.projections.is_some() {
             self.queue_projection(id, params)?;
             return Ok(false);
+        }
+        if let Some(uri) = params["textDocument"]["uri"].as_str() {
+            if let Some(group) = self.analyses.get(uri).and_then(|a| a.group.as_ref()) {
+                let buffers = self.buffers();
+                if !group.current(&|p| buffers.get(p)) && !self.pending.contains(uri) {
+                    self.changed_program(uri)?;
+                    self.pending.insert(uri.to_owned());
+                    self.changed_document(uri)?;
+                    self.schedule_document(uri);
+                }
+            }
         }
         if self.defer_request(&message)? {
             return Ok(false);
@@ -386,6 +399,33 @@ impl<W: Write> Server<W> {
             } else {
                 Ok(json!([]))
             };
+        }
+        if matches!(
+            method,
+            "textDocument/hover"
+                | "textDocument/definition"
+                | "textDocument/declaration"
+                | "textDocument/completion"
+                | "textDocument/references"
+                | "textDocument/documentHighlight"
+                | "textDocument/prepareRename"
+                | "textDocument/rename"
+        ) {
+            let uri_of = self.uri_of();
+            let links = if method == "textDocument/declaration" {
+                self.declaration_links
+            } else {
+                self.definition_links
+            };
+            if let Some(analysis) = self.current(&uri) {
+                if let Some(group) = &analysis.group {
+                    if let Some(result) =
+                        group.request(analysis, method, params, uri_of.as_ref(), links)
+                    {
+                        return Ok(result);
+                    }
+                }
+            }
         }
         match method {
             "nitride/syntaxTokens" => self.syntax_tokens(&uri, params),
@@ -1063,6 +1103,12 @@ impl<W: Write> Server<W> {
                     relevant = relevant
                         || crate::registry::watched_change_matters(&self.registry, &path, kind);
                     self.queue_disk_source(&path);
+                    self.changed_program(&uri::from_path(&path))?;
+                    if crate::program::config_path(&self.registry)
+                        .is_some_and(|config| crate::registry::same_file(&config, &path))
+                    {
+                        self.publish_program_config()?;
+                    }
                 }
                 self.changed_languages(relevant)?;
                 if relevant {
@@ -1105,6 +1151,7 @@ impl<W: Write> Server<W> {
                         self.cancel_disk_job(&disk_uri);
                     }
                     self.changed_document(uri)?;
+                    self.changed_program(uri)?;
                     // Grammars and signed grammars are language inputs.
                     let input = language_input(&self.registry, uri);
                     if input {
@@ -1133,6 +1180,7 @@ impl<W: Write> Server<W> {
                             input || was_signed || crate::signed::declares_grammar(&document.text);
                         self.pending.insert(uri.into());
                         self.changed_document(uri)?;
+                        self.changed_program(uri)?;
                         self.changed_languages(language_changed)?;
                         self.schedule_document(uri);
                         if language_changed {
@@ -1151,6 +1199,7 @@ impl<W: Write> Server<W> {
                 self.timing.forget(&uri);
                 if closed.is_some() {
                     self.changed_document(&uri)?;
+                    self.changed_program(&uri)?;
                     self.close_document_diagnostics(&uri)?;
                 }
                 // The file on disk replaces the closed buffer.
@@ -1301,6 +1350,7 @@ impl<W: Write> Server<W> {
         for (uri, diagnostics) in published {
             self.publish(&uri, diagnostics)?;
         }
+        self.publish_program_config()?;
         let folders_changed = std::mem::take(&mut self.workspace_folders_changed);
         if changed || folders_changed {
             let affected: Vec<_> = self
@@ -1327,6 +1377,39 @@ impl<W: Write> Server<W> {
             self.timing
                 .expedite(newly_pending.into_iter(), Instant::now());
             self.refresh_disk_sources(&before, folders_changed);
+        }
+        Ok(())
+    }
+
+    fn publish_program_config(&mut self) -> io::Result<()> {
+        let config = crate::program::config_path(&self.registry);
+        let next = config.as_ref().map(|path| uri::from_path(path));
+        if self.program_config_published != next {
+            if let Some(old) = self.program_config_published.take() {
+                self.publish(&old, vec![])?;
+            }
+        }
+        let (Some(path), Some(uri)) = (config, next) else {
+            return Ok(());
+        };
+        if self.documents.contains_key(&uri) {
+            return Ok(());
+        }
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            let buffers = self.buffers();
+            if let Some(analysis) =
+                crate::program::analyze(&self.registry, &path, &text, &|p| buffers.get(p))
+            {
+                let diagnostics = analysis
+                    .problems
+                    .iter()
+                    .map(|p| problem_diagnostic(&analysis.lines, p))
+                    .collect();
+                self.publish(&uri, diagnostics)?;
+                self.program_config_published = Some(uri);
+            }
+        } else if self.program_config_published.take().is_some() {
+            self.publish(&uri, vec![])?;
         }
         Ok(())
     }
