@@ -411,6 +411,7 @@ impl<W: Write> Server<W> {
                 | "textDocument/completion"
                 | "textDocument/references"
                 | "textDocument/documentHighlight"
+                | "textDocument/inlayHint"
                 | "textDocument/prepareRename"
                 | "textDocument/rename"
         ) {

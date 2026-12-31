@@ -82,6 +82,7 @@ pub(crate) struct ProgramData {
     originals: Vec<String>,
     config: PathBuf,
     config_text: String,
+    hints: std::sync::OnceLock<Vec<crate::values::ValueHint>>,
 }
 
 pub(crate) fn analyze(
@@ -307,6 +308,7 @@ pub(crate) fn analyze(
         originals,
         config,
         config_text,
+        hints: std::sync::OnceLock::new(),
     });
     if cancellation_requested() {
         return None;
@@ -346,6 +348,60 @@ fn problem(message: String) -> Problem {
 }
 
 impl ProgramData {
+    // A masked invalid member was excluded from the joined analysis. Never
+    // use that partial program for edits or evaluation.
+    fn complete(&self) -> bool {
+        self.joined.problems.iter().all(|p| p.severity != 1)
+            && self.originals.iter().enumerate().all(|(i, original)| {
+                self.source.range(i).is_some_and(|[start, end]| {
+                    self.source.text().get(start as usize..end as usize) == Some(original)
+                })
+            })
+    }
+
+    /// Compute only closed pure builtin expressions, on demand, once per
+    /// joined revision. Runtime inputs and time-dependent or external host
+    /// bindings have no editor snapshot and must never be invented.
+    fn value_hints(&self) -> Option<&[crate::values::ValueHint]> {
+        if !self.complete() || !self.loaded.components.is_empty() {
+            return None;
+        }
+        if let Some(hints) = self.hints.get() {
+            return Some(hints);
+        }
+        let language = self.loaded.language.language();
+        let limits = Limits::default();
+        let parsed = parse_with_options(
+            language,
+            self.source.text(),
+            limits,
+            ParseOptions {
+                strict_comments: true,
+                ..ParseOptions::default()
+            },
+        )
+        .ok()?;
+        let program = compile(language, &parsed, limits).ok()?;
+        let admitted = program.nodes.iter().all(|node| match &node.kind {
+            HirKind::Builtin(builtin) => host::value(builtin.handler)
+                .is_some_and(|v| matches!(v.read, host::Read::Constant(_))),
+            HirKind::Operation { operation, .. } => language
+                .handlers
+                .get(*operation as usize)
+                .is_some_and(|handler| host::operation(handler).is_some()),
+            _ => true,
+        });
+        if !admitted {
+            return None;
+        }
+        let (hints, _) = crate::values::compute(&program, &self.loaded, self.source.text(), None);
+        if cancellation_requested() {
+            return None;
+        }
+        let _ = self.hints.set(hints);
+        self.hints.get().map(Vec::as_slice)
+    }
+
     pub(crate) fn current(&self, open: &dyn Fn(&Path) -> Option<String>) -> bool {
         let read = |file: &Path| open(file).or_else(|| std::fs::read_to_string(file).ok());
         read(&self.config).as_deref() == Some(self.config_text.as_str())
@@ -386,6 +442,113 @@ impl Group {
             )
         });
         Some(serde_json::json!({"uri":uri,"range":crate::server::range(lines,local)}))
+    }
+
+    /// Reparse every changed member and the complete joined source. Compare
+    /// resolved declaration identities and all references after translating
+    /// the old spans through the rename edits. Refuse on any missing or
+    /// captured reference, syntax/type failure, or partial source.
+    fn rename(
+        &self,
+        target: usize,
+        name: &str,
+        uri_of: &dyn Fn(&Path) -> String,
+    ) -> Option<serde_json::Value> {
+        use serde_json::{Value, json};
+        let index = &self.joined.index;
+        if !self.complete() || !crate::navigation::identifier(name) {
+            return None;
+        }
+        let definition = index.definitions.get(target)?;
+        if index
+            .definitions
+            .iter()
+            .enumerate()
+            .any(|(i, d)| i != target && d.name == name)
+            || index.builtins.iter().any(|b| b.name == name)
+        {
+            return None;
+        }
+        let occurrences = index.occurrences(target);
+        let mut parts = self.originals.clone();
+        let mut changes = serde_json::Map::new();
+        let mut locations = HashMap::new();
+        let mut edits = Vec::new();
+        // LSP edits are in original coordinates; apply in reverse byte order.
+        for (span, _) in occurrences.iter().rev() {
+            let (file, local) = self.source.locate(*span)?;
+            if parts[file].get(local[0] as usize..local[1] as usize)? != definition.name {
+                return None;
+            }
+            parts[file].replace_range(local[0] as usize..local[1] as usize, name);
+            let location = self.location(*span, uri_of, &mut locations)?;
+            let uri = location["uri"].as_str()?.to_owned();
+            changes
+                .entry(uri)
+                .or_insert_with(|| json!([]))
+                .as_array_mut()?
+                .push(json!({"range": location["range"], "newText": name}));
+            edits.push(*span);
+        }
+        edits.reverse();
+        if edits.windows(2).any(|pair| pair[0][1] > pair[1][0]) {
+            return None;
+        }
+        let mut deltas = vec![0i64];
+        for edit in &edits {
+            deltas.push(deltas.last()? + name.len() as i64 - (edit[1] - edit[0]) as i64);
+        }
+        let translate = |span: [u32; 2]| -> Option<[u32; 2]> {
+            let point = |point: u32| -> Option<u32> {
+                let i = edits.partition_point(|edit| edit[1] <= point);
+                (i64::from(point) + deltas[i]).try_into().ok()
+            };
+            Some([point(span[0])?, point(span[1])?])
+        };
+        let language = self.loaded.language.language();
+        let limits = Limits::default();
+        let options = ParseOptions {
+            strict_comments: true,
+            ..ParseOptions::default()
+        };
+        for part in &parts {
+            parse_with_options(language, part, limits, options).ok()?;
+        }
+        let joined =
+            ProgramSource::join(&parts.iter().map(String::as_str).collect::<Vec<_>>()).ok()?;
+        let tree = parse_with_options(language, joined.text(), limits, options).ok()?;
+        let checked = compile(language, &tree, limits).ok()?;
+        let declared = analysis::declared_names(&self.loaded, &tree);
+        let after = crate::index::SymbolIndex::typed(&declared, &checked);
+        if after.definitions.len() != index.definitions.len()
+            || after.references.len() != index.references.len()
+            || after.builtins.len() != index.builtins.len()
+        {
+            return None;
+        }
+        for (i, (old, new)) in index.definitions.iter().zip(&after.definitions).enumerate() {
+            if new.name != if i == target { name } else { &old.name }
+                || new.kind != old.kind
+                || new.ty != old.ty
+                || new.name_span != translate(old.name_span)?
+            {
+                return None;
+            }
+        }
+        for (old, new) in index.references.iter().zip(&after.references) {
+            if old.target != new.target || new.span != translate(old.span)? {
+                return None;
+            }
+        }
+        for (old, new) in index.builtins.iter().zip(&after.builtins) {
+            if old.kind != new.kind || old.name != new.name || new.span != translate(old.span)? {
+                return None;
+            }
+        }
+        if cancellation_requested() {
+            return None;
+        }
+        Some(json!({"changes": Value::Object(changes)}))
     }
 
     pub(crate) fn request(
@@ -466,7 +629,55 @@ impl Group {
                 }).collect();
                 Some(json!(items))
             }
-            "textDocument/prepareRename" | "textDocument/rename" => Some(Value::Null),
+            "textDocument/inlayHint" => {
+                let position = |key: &str| {
+                    let p = &params["range"][key];
+                    analysis.lines.offset(
+                        u32::try_from(p["line"].as_u64().unwrap_or(0)).unwrap_or(u32::MAX),
+                        u32::try_from(p["character"].as_u64().unwrap_or(0)).unwrap_or(u32::MAX),
+                    )
+                };
+                let (start, end) = (position("start"), position("end"));
+                let hints: Vec<_> = self.value_hints().unwrap_or_default().iter().filter_map(|hint| {
+                    let (file, local) = self.source.locate([hint.offset, hint.offset])?;
+                    if file != self.member || local[0] < start || local[0] > end {
+                        return None;
+                    }
+                    let (line, character) = analysis.lines.position(local[0]);
+                    Some(json!({"position":{"line":line,"character":character},"label":hint.label,"paddingLeft":true}))
+                }).collect();
+                Some(json!(hints))
+            }
+            "textDocument/prepareRename" | "textDocument/rename" => {
+                if !self.complete() {
+                    return Some(Value::Null);
+                }
+                let Some(Target::Definition(target)) = index.at(global) else {
+                    return Some(Value::Null);
+                };
+                if method.ends_with("/rename") {
+                    return Some(
+                        self.rename(
+                            target,
+                            params["newName"].as_str().unwrap_or_default(),
+                            uri_of,
+                        )
+                        .unwrap_or(Value::Null),
+                    );
+                }
+                let span = index
+                    .occurrences(target)
+                    .into_iter()
+                    .map(|(span, _)| span)
+                    .find(|s| s[0] <= global && global <= s[1])?;
+                let (file, local) = self.source.locate(span)?;
+                if file != self.member {
+                    return Some(Value::Null);
+                }
+                Some(
+                    json!({"range":crate::server::range(&analysis.lines,local),"placeholder":index.definitions[target].name}),
+                )
+            }
             _ => None,
         }
     }

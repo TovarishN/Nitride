@@ -512,7 +512,7 @@ pub(crate) fn program_analysis(
     }
 }
 
-fn declared_names(loaded: &Loaded, tree: &SyntaxTree<'_>) -> Vec<DeclaredName> {
+pub(crate) fn declared_names(loaded: &Loaded, tree: &SyntaxTree<'_>) -> Vec<DeclaredName> {
     let language = loaded.language.language();
     let mut names = Vec::new();
     for (id, node) in tree.nodes.iter().enumerate() {
