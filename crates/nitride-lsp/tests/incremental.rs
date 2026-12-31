@@ -350,8 +350,12 @@ fn background_and_synchronous_protocol_outputs_match() {
     }
 }
 
+#[track_caller]
 fn semantic_workspace(module: &str, profile: &str) -> (Registry, std::path::PathBuf) {
-    let dir = scratch(profile);
+    let dir = scratch(&format!(
+        "{profile}-{}",
+        std::panic::Location::caller().line()
+    ));
     let inputs = repo().join("languages").join(profile);
     manifest(
         &dir,
@@ -617,4 +621,44 @@ fn cancelled_editor_check_does_not_publish_semantic_facts() {
     next.with_semantic_facts(|facts| {
         assert_eq!(facts.unwrap().declarations().next().unwrap().id, id)
     });
+}
+
+#[test]
+fn damaged_edit_sequences_preserve_later_declarations_and_restore_answers() {
+    let (registry, path) = semantic_workspace("Portable", "portable");
+    let original = "let first : Scalar = 1;\nfirst + 2;\nlet later : Scalar = 3;\nlater * 4;";
+    let initial = analysis::analyze(&registry, &path, original, &|_| None).unwrap();
+    let mut previous = analysis::analyze(&registry, &path, original, &|_| None).unwrap();
+    let missing = original.replacen("first + 2;", "first + 2", 1);
+    let truncated = original.replacen("first + 2;", "duration(", 1);
+    let pasted = original.replacen("let later", "@@@ ;\nlet later", 1);
+    for source in [
+        missing.as_str(),
+        original,
+        truncated.as_str(),
+        original,
+        pasted.as_str(),
+        original,
+    ] {
+        let next =
+            analysis::analyze_incremental(&registry, &path, source, &|_| None, Some(&previous))
+                .unwrap();
+        let fresh = analysis::analyze(&registry, &path, source, &|_| None).unwrap();
+        assert_eq!(next.problems, fresh.problems, "{source}");
+        assert_eq!(next.repairs, fresh.repairs, "{source}");
+        assert_eq!(next.index.definitions, fresh.index.definitions, "{source}");
+        assert_eq!(next.index.references, fresh.index.references, "{source}");
+        assert_eq!(next.index.types, fresh.index.types, "{source}");
+        assert_eq!(next.values, fresh.values, "{source}");
+        assert!(
+            next.declarations.iter().any(|d| d.name == "later"),
+            "{source}"
+        );
+        if source == original {
+            assert_eq!(next.problems, initial.problems);
+            assert_eq!(next.values, initial.values);
+            assert_eq!(next.index.references, initial.index.references);
+        }
+        previous = next;
+    }
 }
