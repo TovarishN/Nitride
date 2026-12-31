@@ -13,6 +13,7 @@ import signal
 import subprocess
 import tempfile
 import time
+from urllib.parse import urlparse, unquote
 
 from benchmark_checkpoint import ROOT
 
@@ -85,6 +86,13 @@ def prepare(root, binary, extension_wasm, grammar_wasm):
     return workspace, data
 
 
+def is_main(uri, workspace):
+    if not isinstance(uri, str):
+        return False
+    parsed = urlparse(uri)
+    return parsed.scheme == 'file' and Path(unquote(parsed.path)).resolve() == (workspace/'main.portable').resolve()
+
+
 def probe(cli, root, workspace, data, timeout):
     command = [str(cli), '--foreground', '--user-data-dir', str(data), '--new',
                str(workspace), str(workspace/'main.portable')]
@@ -94,7 +102,7 @@ def probe(cli, root, workspace, data, timeout):
             end = time.monotonic() + timeout
             while time.monotonic() < end and process.poll() is None:
                 if any(m.get('method') == 'textDocument/publishDiagnostics' and
-                       m.get('params',{}).get('uri') == (workspace/'main.portable').as_uri()
+                       is_main(m.get('params',{}).get('uri'), workspace)
                        for m in messages(root/'server.lsp')):
                     break
                 time.sleep(.2)
@@ -110,11 +118,11 @@ def probe(cli, root, workspace, data, timeout):
                 except ProcessLookupError:
                     pass
     opened = any(m.get('method') == 'textDocument/didOpen' and
-                 m.get('params',{}).get('textDocument',{}).get('uri') == (workspace/'main.portable').as_uri()
+                 is_main(m.get('params',{}).get('textDocument',{}).get('uri'), workspace)
                  for m in messages(root/'client.lsp'))
     diagnostics = [m['params']['diagnostics'] for m in messages(root/'server.lsp')
                    if m.get('method') == 'textDocument/publishDiagnostics' and
-                   m.get('params',{}).get('uri') == (workspace/'main.portable').as_uri()]
+                   is_main(m.get('params',{}).get('uri'), workspace)]
     return {'handshake_complete':opened and bool(diagnostics) and diagnostics[-1] == [],
             'main_did_open':opened, 'main_diagnostics':diagnostics,
             'exit':process.returncode, 'log':(root/'zed.log').read_text(errors='replace')}

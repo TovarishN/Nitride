@@ -64,7 +64,7 @@ def main():
             report['error'] = str(e)
         finally:
             args.output.write_text(json.dumps(report,indent=2)+'\n')
-        if not report['complete']:
+        if not report['complete'] or report.get('host_exit') != 0:
             raise SystemExit(1)
 
 if __name__ == '__main__':
