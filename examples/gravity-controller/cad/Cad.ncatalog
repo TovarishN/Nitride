@@ -1,0 +1,15 @@
+catalog module ParametricCad
+{
+  using GravityController;
+  type ClockwiseRadians;
+  type CounterclockwiseRadians;
+  type Millimetres;
+  type LengthParameter;
+  operation Clockwise(Scalar) : ClockwiseRadians = host identity;
+  operation Millimetres(Scalar) : Millimetres = host identity;
+  operation ReverseWinding(ClockwiseRadians) : CounterclockwiseRadians = host neg;
+  operation Bridge(CounterclockwiseRadians) : Angle = host identity;
+  operation Direct(ClockwiseRadians) : Angle = host neg;
+  operation LengthDimension(Millimetres) : LengthParameter = host identity;
+  show Show(Value);
+}

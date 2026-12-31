@@ -54,3 +54,8 @@ parallelization or scheduling of simulation steps are admitted.
 records the local Rust and .NET observations and limitations. The experiment
 is independent of the actual Gravity checkout and has not been integrated into
 its simulation loop.
+
+The [typed relation algebra guide](../../docs/guides/typed-relations.md) explains the
+separate parametric CAD-to-Gravity angle composition fixture in `cad/`.
+The same run prints its selected static-context paths and independently
+checked controller torque; no actual CAD kernel or simulator modifications.

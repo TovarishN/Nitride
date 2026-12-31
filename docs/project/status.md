@@ -49,6 +49,8 @@ The local `codex/semantic-graph` branch adds a checked numeric semantic graph, t
 
 The local `codex/declarative-semantics` branch adds author-certified .nsem profiles, direct capability tags, derivative eligibility and named guarded finite numeric rewrites. All seven templates have differential Rust and emitted C# evidence. See [the guide](../guides/declarative-semantics.md) and [milestones](../superpowers/plans/2026-12-31-declarative-semantics.md). The syntax is currently embedding-only, with no arbitrary equation prover or IDE support.
 
+The runtime, semantic graph and declarative semantics branches were merged in [PR #106](https://github.com/TovarishN/Nitride/pull/106) at `2f55bbc` with all five hosted checks passing. The local `codex/typed-relation-algebra` branch adds typed .nrel declarations, bounded relationship inference, conflict evidence and costed unary composition with static prerequisites. A generated parametric CAD fixture selects a checked angle conversion and feeds the Gravity controller; it is not a CAD kernel or full simulator integration. See the [guide](../guides/typed-relations.md) and [milestones](../superpowers/plans/2026-12-31-typed-relations.md).
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 

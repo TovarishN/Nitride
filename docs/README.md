@@ -13,6 +13,8 @@ suggestions, completed local commits and remaining priorities.
 - [Ordered editor program verification](testing/multi-file-editor.md)
 - [Joint-limit HIR emission example](../examples/joint-limits/README.md)
 - [Gravity runtime compiler plan](superpowers/plans/2026-12-31-gravity-runtime.md)
+- [Typed relation algebra guide](guides/typed-relations.md)
+- [Typed relation algebra milestone plan](superpowers/plans/2026-12-31-typed-relations.md)
 - [Declarative semantics guide](guides/declarative-semantics.md)
 - [Declarative semantics milestone plan](superpowers/plans/2026-12-31-declarative-semantics.md)
 - [Semantic graph milestone plan](superpowers/plans/2026-12-31-semantic-graph.md)

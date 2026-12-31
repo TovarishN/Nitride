@@ -19,6 +19,7 @@ pub enum EntityKind {
     Type,
     Capability,
     Operation {
+        catalog_id: String,
         inputs: Vec<EntityId>,
         output: EntityId,
         handler: String,
@@ -61,6 +62,7 @@ pub struct Relation {
 pub struct Algebra {
     entities: Vec<Entity>,
     by_name: HashMap<String, EntityId>,
+    by_operation: HashMap<String, EntityId>,
     relations: Vec<Relation>,
     by_relation: HashMap<String, RelationId>,
     incident: Vec<Vec<RelationId>>,
@@ -124,6 +126,7 @@ impl Algebra {
         let mut result = Self {
             entities: vec![],
             by_name: HashMap::new(),
+            by_operation: HashMap::new(),
             relations: vec![],
             by_relation: HashMap::new(),
             incident: vec![],
@@ -161,6 +164,13 @@ impl Algebra {
                 }
                 ["capability", name] => result.add_entity(name, EntityKind::Capability, span)?,
                 ["operation", name, rest @ ..] => {
+                    let (catalog_id, rest) = match rest {
+                        ["=", catalog_id, rest @ ..] => (*catalog_id, rest),
+                        _ => (*name, rest),
+                    };
+                    if result.by_operation.contains_key(catalog_id) {
+                        return Err(fail("duplicate catalog operation declaration"));
+                    }
                     let Some(arrow) = rest.iter().position(|w| *w == "->") else {
                         return Err(fail("expected -> after operation argument types"));
                     };
@@ -173,7 +183,7 @@ impl Algebra {
                             .operations
                             .iter()
                             .enumerate()
-                            .filter(|(_, s)| s.id == *name)
+                            .filter(|(_, s)| s.id == catalog_id)
                         {
                             if rest[..arrow] != *sig.inputs || *ret != sig.result {
                                 return Err(fail(
@@ -199,6 +209,7 @@ impl Algebra {
                     result.add_entity(
                         name,
                         EntityKind::Operation {
+                            catalog_id: catalog_id.to_owned(),
                             inputs,
                             output,
                             handler: handler.to_owned(),
@@ -260,6 +271,9 @@ impl Algebra {
         }
         let id = EntityId(self.entities.len());
         self.by_name.insert(name.to_owned(), id);
+        if let EntityKind::Operation { catalog_id, .. } = &kind {
+            self.by_operation.insert(catalog_id.clone(), id);
+        }
         self.incident.push(vec![]);
         self.entities.push(Entity {
             name: name.to_owned(),
@@ -327,6 +341,9 @@ impl Algebra {
     }
     pub fn id(&self, name: &str) -> Option<EntityId> {
         self.by_name.get(name).copied()
+    }
+    pub fn operation_id(&self, catalog_id: &str) -> Option<EntityId> {
+        self.by_operation.get(catalog_id).copied()
     }
     pub fn relation_id(&self, name: &str) -> Option<RelationId> {
         self.by_relation.get(name).copied()
@@ -700,6 +717,7 @@ impl Algebra {
         work: &mut Work,
     ) -> Result<Gate, ()> {
         let mut visited = vec![false; self.entities.len()];
+        let mut required = vec![false; self.entities.len()];
         visited[operation.0] = true;
         let mut queue = VecDeque::from([operation]);
         let mut requirements = vec![];
@@ -707,22 +725,45 @@ impl Algebra {
             for &id in &self.incident[at.0] {
                 work.spend()?;
                 let r = &self.relations[id.0];
-                if r.from != at || r.kind != RelationKind::Depends || visited[r.to.0] {
-                    continue;
-                }
-                visited[r.to.0] = true;
-                let Some(supplied) = origins[r.to.0] else {
-                    return Ok(Gate::Blocked {
-                        missing: r.to,
-                        dependency: id,
-                    });
+                // An implementation promises all its declared capabilities.
+                // Follow those and their implications to discover inherited
+                // prerequisites, but do not assume the promises are available.
+                let next = match r.kind {
+                    RelationKind::Depends if r.from == at => {
+                        if !required[r.to.0] {
+                            required[r.to.0] = true;
+                            let Some(supplied) = origins[r.to.0] else {
+                                return Ok(Gate::Blocked {
+                                    missing: r.to,
+                                    dependency: id,
+                                });
+                            };
+                            requirements.push(RequirementWitness {
+                                relation: id,
+                                capability: r.to,
+                                supplied,
+                            });
+                        }
+                        r.to
+                    }
+                    RelationKind::Implements | RelationKind::Refines | RelationKind::Satisfies
+                        if r.from == at =>
+                    {
+                        r.to
+                    }
+                    RelationKind::Equivalent => {
+                        if r.from == at {
+                            r.to
+                        } else {
+                            r.from
+                        }
+                    }
+                    _ => continue,
                 };
-                requirements.push(RequirementWitness {
-                    relation: id,
-                    capability: r.to,
-                    supplied,
-                });
-                queue.push_back(r.to);
+                if !visited[next.0] {
+                    visited[next.0] = true;
+                    queue.push_back(next);
+                }
             }
         }
         Ok(Gate::Ready(requirements))
@@ -1025,6 +1066,64 @@ impl Algebra {
     }
 }
 
+/// Bind a direct original semantic-graph operation to a declared relation
+/// operation, rechecking ordered nominal operands, result and handler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphBindingError {
+    UnknownTerm(usize),
+    ContractMismatch { term: usize, span: [u32; 2] },
+}
+
+impl Algebra {
+    pub fn operation_for_term(
+        &self,
+        graph: &crate::semantic_graph::Graph,
+        term: crate::semantic_graph::TermId,
+    ) -> Result<Option<EntityId>, GraphBindingError> {
+        use crate::semantic_graph::Term;
+        let node = graph
+            .nodes()
+            .get(term)
+            .ok_or(GraphBindingError::UnknownTerm(term))?;
+        let Term::Operation {
+            id,
+            intrinsic,
+            operands,
+        } = &node.term
+        else {
+            return Ok(None);
+        };
+        let Some(entity) = self.operation_id(id) else {
+            return Ok(None);
+        };
+        let EntityKind::Operation {
+            inputs,
+            output,
+            handler,
+            ..
+        } = &self.entities[entity.0].kind
+        else {
+            return Err(GraphBindingError::ContractMismatch {
+                term,
+                span: node.span,
+            });
+        };
+        if self.entities[output.0].name != node.ty
+            || handler != intrinsic.handler()
+            || inputs.len() != operands.len()
+            || !inputs.iter().zip(operands).all(|(expected, &actual)| {
+                self.entities[expected.0].name == graph.nodes()[actual].ty
+            })
+        {
+            return Err(GraphBindingError::ContractMismatch {
+                term,
+                span: node.span,
+            });
+        }
+        Ok(Some(entity))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1074,6 +1173,17 @@ mod tests {
     fn parse(extra: &str) -> Result<Algebra, Vec<Diagnostic>> {
         Algebra::parse(&format!("{DECLARATIONS}{extra}"), &[&CATALOG])
     }
+    #[test]
+    fn catalog_operations_can_have_local_aliases_without_duplicate_identity() {
+        let a = Algebra::parse("relations 1\ntype A\ntype B\noperation convert-alias = Convert A -> B\nconvert ab convert-alias 1", &[&CATALOG]).unwrap();
+        assert_eq!(a.operation_id("Convert"), a.id("convert-alias"));
+        assert!(a.id("Convert").is_none());
+        let op = a.entity(a.operation_id("Convert").unwrap()).unwrap();
+        assert!(
+            matches!(&op.kind, EntityKind::Operation { catalog_id, .. } if catalog_id == "Convert")
+        );
+    }
+
     #[test]
     fn inconsistent_facts_report_cycle_or_conflict_sources() {
         for (facts, names) in [
@@ -1184,8 +1294,33 @@ mod tests {
     }
 
     #[test]
+    fn implementation_inherits_capability_prerequisites_without_fabricating_context() {
+        let a = parse("capability Base\nrelation impl implements Next Fast\nrelation refine refines Fast Base\nrelation need depends Base Ready\nconvert bc Next 3\n").unwrap();
+        let id = |n| a.id(n).unwrap();
+        let go = |available: &[EntityId]| {
+            a.compose(CompositionRequest {
+                from: id("B"),
+                to: id("C"),
+                goal: Some(id("Base")),
+                available,
+                budget: 100,
+            })
+            .unwrap()
+        };
+        let missing = go(&[]);
+        assert_eq!(missing.status, CompositionStatus::NoPath);
+        assert_eq!(missing.blocked[0].missing, id("Ready"));
+        let plan = go(&[id("Ready")]).plan.unwrap();
+        assert_eq!(plan.cost, 3);
+        assert_eq!(
+            plan.steps[0].requirements[0].relation,
+            a.relation_id("need").unwrap()
+        );
+    }
+
+    #[test]
     fn composition_selects_cheapest_eligible_exact_path_and_goal() {
-        let a = parse("operation Direct A -> C\noperation Finish C -> C\ncapability Context\ncapability Calibration\nrelation ctx refines Context Ready\nrelation req depends Convert Ready\nrelation extra depends Ready Calibration\nrelation impl implements Next Fast\nrelation finish implements Finish Fast\nrelation direct_req depends Direct Context\nconvert ab Convert 2\nconvert bc Next 3\nconvert ac Direct 8\nconvert cc Finish 1\n").unwrap();
+        let a = parse("operation Direct A -> C\noperation Finish C -> C\ncapability Context\ncapability Calibration\ncapability Basic\nrelation ctx refines Context Ready\nrelation req depends Convert Ready\nrelation extra depends Ready Calibration\nrelation impl implements Next Fast\nrelation finish implements Finish Fast\nrelation direct_req depends Direct Basic\nconvert ab Convert 2\nconvert bc Next 3\nconvert ac Direct 8\nconvert cc Finish 1\n").unwrap();
         let id = |name| a.id(name).unwrap();
         let go = |available: &[EntityId], goal, budget| {
             a.compose(CompositionRequest {
@@ -1200,7 +1335,7 @@ mod tests {
         let unavailable = go(&[], None, 1000);
         assert_eq!(unavailable.status, CompositionStatus::NoPath);
         assert!(unavailable.blocked.iter().any(|b| b.missing == id("Ready")));
-        let partial = go(&[id("Context")], Some(id("Fast")), 1000);
+        let partial = go(&[id("Context"), id("Basic")], Some(id("Fast")), 1000);
         let plan = partial.plan.unwrap();
         assert_eq!(plan.cost, 9); // Direct then same-type Finish
         assert_eq!(
@@ -1327,6 +1462,7 @@ mod tests {
             "type Unknown",
             "capability A",
             "operation Fake A -> B",
+            "operation another = Convert A -> B",
             "relation wrong equivalent A Fast",
             "relation wrong implements A Fast",
             "relation wrong depends Fast A",

@@ -41,3 +41,17 @@ production Gravity/CAD edits, or new IDE support. Each milestone reported after 
   and equivalence evidence. Equivalence cycles remain legal. Deterministic
   equal-cost choice, exact budget exhaustion and oversized context rejection
   verified. Six focused tests passed.
+- M5 passed: local operation aliases preserve catalog identity even when a
+  type and constructor share a name; original graph terms bind with exact
+  signatures and handler. The generated CAD language's typed clockwise
+  sketch angle composes into a Gravity target by cost-4 two-step bridge or
+  cost-1 calibrated direct bridge, both -1.570796327 rad and torque
+  -1.132741229 N·m matching the handwritten controller. Length parameter
+  stays 1,250 mm; angle misuse rejected. Inherited capability prerequisites
+  are enforced without fabricating context. Eight algebra tests and 13
+  controller tests pass; full workspace **1,019 passed, zero failed, three
+  ignored**. Formatting and workspace all-target/all-feature Clippy passed
+  (existing collapsible-if exception). [Guide, syntax and reproduction](../../guides/typed-relations.md).
+  Costs are declared weights, not performance measurements. No actual CAD
+  kernel, full Gravity integration, IDE integration, n-ary synthesis,
+  arbitrary theorem proving, push, merge or release.

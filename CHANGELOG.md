@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Typed relation algebra experiment (local branch)
+
+- Catalog-grounded .nrel declarations connect typed concepts and operations with explicit capabilities. Bounded proof queries, conflict diagnostics and costed unary composition preserve typed endpoints, prerequisites and source evidence. A cross-catalog parametric design angle fixture drives the Gravity controller through a selected conversion chain. [Guide](docs/guides/typed-relations.md).
+
 ### Declarative semantics experiment (local branch)
 
 - Versioned .nsem semantic profiles bind exact catalog signatures to admitted numeric intrinsics, domain capability tags and derivative eligibility. Named guarded transformations preserve finite-f64 bits, trace, nominal types and failure order. Seven proof templates reduced the fixture from 12 to 5 computation slots; 4,096 Rust and 4,096 emitted C# differential cases passed. [Guide](docs/guides/declarative-semantics.md).

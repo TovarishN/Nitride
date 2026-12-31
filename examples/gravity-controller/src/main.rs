@@ -7,6 +7,7 @@ mod language {
 #[cfg(test)]
 use nitride::numeric::Intrinsic;
 use nitride::numeric::{InputSpec, OperationSpec, Plan};
+mod relation_demo;
 use nitride::{Engine, HostBinding, HostValue, Limits, Program};
 use nitride_codegen::ProgramSource;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -428,6 +429,7 @@ fn main() {
     if std::env::args_os().nth(1).is_none() {
         rewrite_fixture(None);
     }
+    relation_demo::run();
     let result = constraint_example();
     println!(
         "constraints status={:?} best={:?} feasible={}/{}",

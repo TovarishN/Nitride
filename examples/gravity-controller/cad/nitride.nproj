@@ -1,0 +1,9 @@
+language ParametricCad {
+  extensions .cadparams;
+  grammar ../language/Gravity.ngr;
+
+  grammar Cad.ngr;
+  catalog ../language/Gravity.ncatalog;
+  catalog Cad.ncatalog;
+  start ParametricCad.Program;
+}
