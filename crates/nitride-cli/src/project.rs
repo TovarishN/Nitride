@@ -187,6 +187,17 @@ fn run_source(
     mut event: Option<&mut dyn FnMut(Value) -> ControlFlow<()>>,
 ) -> Result<Value, String> {
     let language = loaded.language.language();
+    // Debugging and tracing can map a location for every statement. Index
+    // line breaks once rather than scanning the prefix for each event.
+    let line_breaks: Vec<u32> = if program_source.is_some() {
+        source
+            .bytes()
+            .enumerate()
+            .filter_map(|(i, b)| (b == b'\n').then_some(i as u32))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let locate = |span: [u32; 2]| {
         let Some(map) = program_source else {
             return json!({"span": span});
@@ -196,7 +207,10 @@ fn run_source(
         };
         let [start, end] = map.range(file).unwrap();
         let local = span.map(|at| at.clamp(start, end) - start);
-        local_location(&paths[file], &source[start as usize..end as usize], local)
+        let line = line_breaks.partition_point(|&at| at < span[0])
+            - line_breaks.partition_point(|&at| at < start)
+            + 1;
+        json!({"path":paths[file],"span":local,"line":line})
     };
     let error = |e: Diagnostic| observation_error(locate(e.span), e);
     let tree = match parse(language, source, Limits::default()) {
