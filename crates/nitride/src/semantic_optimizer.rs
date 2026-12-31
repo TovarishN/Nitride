@@ -288,6 +288,9 @@ mod tests {
     }
 }
 
+mod target_cost;
+pub use target_cost::*;
+
 mod lowering;
 pub use lowering::*;
 mod execution;

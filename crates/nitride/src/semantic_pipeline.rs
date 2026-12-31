@@ -5,7 +5,8 @@ use crate::{
     numeric::{Instruction, Node as NumericNode},
     semantic_graph::TermId,
     semantic_optimizer::{
-        Elimination, Interval, Metrics, Optimizer, ProofError, Unknown, Variant, Weights,
+        Elimination, Interval, Metrics, Optimizer, ProofError, TargetCost, TargetCosts, Unknown,
+        Variant, Weights,
     },
     synthesis::{
         RuleId, SearchStatus, SlotId,
@@ -280,6 +281,25 @@ fn choose_core(
         .min()
 }
 
+#[derive(Clone, Copy)]
+enum CoreCost {
+    Generic(Weights),
+    Target(TargetCosts),
+}
+impl CoreCost {
+    fn choose(self, optimizer: &Optimizer, limits: CoreLimits) -> Option<(u64, Variant)> {
+        match self {
+            Self::Generic(weights) => choose_core(optimizer, weights, limits),
+            Self::Target(target) => optimizer
+                .candidates()
+                .iter()
+                .filter(|c| limits.allows(c.metrics()))
+                .map(|c| (c.target_cost(target).total(), c.variant()))
+                .min(),
+        }
+    }
+}
+
 /// A compiled policy retains the original author resource estimates and proof
 /// witnesses. Optimizer metrics are separate, structural core counts.
 #[derive(Debug)]
@@ -355,6 +375,19 @@ impl CompiledPolicy {
             .expect("at least one eligible variant")
             .1
     }
+    /// Re-rank equivalent eligible cores for a different target; does not
+    /// re-synthesize the strategy. Use compile_joint_for_target for that.
+    pub fn choose_for_target(&self, target: TargetCosts) -> Variant {
+        CoreCost::Target(target)
+            .choose(&self.optimizer, self.limits)
+            .expect("at least one eligible variant")
+            .1
+    }
+    pub fn target_cost(&self, variant: Variant, target: TargetCosts) -> Option<TargetCost> {
+        self.optimizer
+            .candidate(variant)
+            .map(|c| c.target_cost(target))
+    }
     pub fn stage_index(&self, role: SlotId) -> Option<usize> {
         self.stage_index.get(role.0).copied().flatten()
     }
@@ -403,6 +436,7 @@ pub fn compile(
         CoreLimits::default(),
         proof_rejections,
         None,
+        CoreCost::Generic(options.weights),
     )
 }
 
@@ -414,8 +448,29 @@ pub fn compile_joint(
     request: PolicyRequest<'_>,
     options: JointOptions<'_>,
 ) -> Result<CompileResult, CompileError> {
+    compile_joint_costed(policy, request, options, CoreCost::Generic(options.weights))
+}
+
+/// Exhaustively rank certified strategies and all eligible derived cores
+/// using the caller's target costs rather than generic structural weights.
+pub fn compile_joint_for_target(
+    policy: &Policy<'_, '_>,
+    request: PolicyRequest<'_>,
+    options: JointOptions<'_>,
+    target: TargetCosts,
+) -> Result<CompileResult, CompileError> {
+    compile_joint_costed(policy, request, options, CoreCost::Target(target))
+}
+
+fn compile_joint_costed(
+    policy: &Policy<'_, '_>,
+    request: PolicyRequest<'_>,
+    options: JointOptions<'_>,
+    cost: CoreCost,
+) -> Result<CompileResult, CompileError> {
     validate_domain(request, options.domain)?;
-    let mut rank = |plan: &PolicyPlan| prepare_certified_candidate(plan, options).map(|p| p.score);
+    let mut rank =
+        |plan: &PolicyPlan| prepare_certified_candidate(plan, options, cost).map(|p| p.score);
     let result = policy
         .plan_certified_ranked(request, options.domain, &mut rank)
         .map_err(CompileError::Search)?;
@@ -430,6 +485,7 @@ pub fn compile_joint(
         options.limits,
         Some(result.proof_rejections),
         result.ranking,
+        cost,
     )
 }
 
@@ -443,6 +499,7 @@ struct PreparedCandidate {
 fn prepare_certified_candidate(
     plan: &PolicyPlan,
     options: JointOptions<'_>,
+    cost: CoreCost,
 ) -> Option<PreparedCandidate> {
     let lowered = Lowered::new(plan);
     let optimizer = lowered
@@ -452,7 +509,7 @@ fn prepare_certified_candidate(
     if !certificate.all_proven() {
         return None;
     }
-    let (score, preferred) = choose_core(&optimizer, options.weights, options.limits)?;
+    let (score, preferred) = cost.choose(&optimizer, options.limits)?;
     Some(PreparedCandidate {
         lowered,
         optimizer,
@@ -505,6 +562,7 @@ fn finish(
     limits: CoreLimits,
     proof_rejections: Option<ProofRejections>,
     ranking: Option<RankingStats>,
+    cost: CoreCost,
 ) -> Result<CompileResult, CompileError> {
     if search.status != SearchStatus::Found {
         return Ok(CompileResult {
@@ -532,7 +590,7 @@ fn finish(
             ranking,
         });
     }
-    let Some((score, preferred)) = choose_core(&optimizer, options.weights, limits) else {
+    let Some((score, preferred)) = cost.choose(&optimizer, limits) else {
         return Ok(CompileResult {
             status: CompileStatus::NoOptimizedPlan,
             search,

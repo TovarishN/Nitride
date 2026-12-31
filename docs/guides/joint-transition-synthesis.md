@@ -299,3 +299,6 @@ Both compatible leaves remain necessary, and the selected workload plan
 matches the structural plan bitwise across the same sequence. The example
 exports workload.txt with the model's objective, decomposition and stats.
 These values are model units, not timing measurements.
+
+For per-intrinsic and logical traffic costs rather than generic structural
+weights, see [target-aware certified synthesis](target-aware-synthesis.md).

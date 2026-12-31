@@ -1,8 +1,8 @@
 //! Bounded joint search over midpoint partition trees, regional strategies
 //! and adjacent-face compatibility. No partial optimum on exhaustion.
 use super::{
-    CompileError, CompileStatus, CompiledPolicy, JointOptions, assemble_policy, certified_status,
-    prepare_certified_candidate, validate_domain,
+    CompileError, CompileStatus, CompiledPolicy, CoreCost, JointOptions, assemble_policy,
+    certified_status, prepare_certified_candidate, validate_domain,
 };
 use crate::synthesis::{
     SearchLimit,
@@ -33,12 +33,13 @@ fn collect_region(
     request: PolicyRequest<'_>,
     options: JointOptions<'_>,
     capacity: usize,
+    cost: CoreCost,
 ) -> Result<RegionalCollection, CompileError> {
     validate_domain(request, options.domain)?;
     let mut candidates = Vec::new();
     let mut overflow = false;
     let mut rank = |plan: &crate::synthesis::constrained::PolicyPlan| {
-        let p = prepare_certified_candidate(plan, options)?;
+        let p = prepare_certified_candidate(plan, options, cost)?;
         let score = p.score;
         if candidates.len() == capacity {
             overflow = true;
@@ -84,7 +85,7 @@ use super::{
     partition::{split_axis, validate_partition_request},
     transitions::{check_face, face, face_work, validate_transition_options},
 };
-use crate::synthesis::Request;
+use crate::{semantic_optimizer::TargetCosts, synthesis::Request};
 use std::collections::HashMap;
 
 const MAX_CELLS: usize = 128;
@@ -284,6 +285,7 @@ struct Search<'a, 'b, 'c, 'd> {
     request: Request<'d>,
     options: JointTransitionOptions<'d>,
     workload: Option<JointWorkload<'d>>,
+    cost: CoreCost,
     visits: Vec<u128>,
     cell_index: HashMap<Vec<(u64, u64)>, usize>,
     cells: Vec<JointCellEvidence>,
@@ -332,6 +334,7 @@ impl Search<'_, '_, '_, '_> {
                 limits: self.options.partition.limits,
             },
             self.options.max_candidates - self.stats.cached_candidates,
+            self.cost,
         )
         .map_err(|e| {
             Stop::Error(JointTransitionError::Transition(
@@ -564,7 +567,13 @@ pub fn compile_joint_transitions(
     request: Request<'_>,
     options: JointTransitionOptions<'_>,
 ) -> Result<JointTransitionResult, JointTransitionError> {
-    compile_joint_impl(policy, request, options, None)
+    compile_joint_impl(
+        policy,
+        request,
+        options,
+        None,
+        CoreCost::Generic(options.partition.weights),
+    )
 }
 
 /// Jointly optimize the observed weighted core, dispatch and switch costs,
@@ -575,7 +584,25 @@ pub fn compile_workload_transitions(
     options: JointTransitionOptions<'_>,
     workload: JointWorkload<'_>,
 ) -> Result<JointTransitionResult, JointTransitionError> {
-    compile_joint_impl(policy, request, options, Some(workload))
+    compile_joint_impl(
+        policy,
+        request,
+        options,
+        Some(workload),
+        CoreCost::Generic(options.partition.weights),
+    )
+}
+
+/// Jointly search certified trees and strategies with a target-specific
+/// core cost. Optionally add the observation-weighted workload objective.
+pub fn compile_target_transitions(
+    policy: &Policy<'_, '_>,
+    request: Request<'_>,
+    options: JointTransitionOptions<'_>,
+    target: TargetCosts,
+    workload: Option<JointWorkload<'_>>,
+) -> Result<JointTransitionResult, JointTransitionError> {
+    compile_joint_impl(policy, request, options, workload, CoreCost::Target(target))
 }
 
 fn compile_joint_impl<'a>(
@@ -583,6 +610,7 @@ fn compile_joint_impl<'a>(
     request: Request<'a>,
     options: JointTransitionOptions<'a>,
     workload: Option<JointWorkload<'a>>,
+    cost: CoreCost,
 ) -> Result<JointTransitionResult, JointTransitionError> {
     if !(1..=MAX_CELLS).contains(&options.max_cells)
         || !(1..=MAX_CANDIDATES).contains(&options.max_candidates)
@@ -602,6 +630,7 @@ fn compile_joint_impl<'a>(
         request,
         options,
         workload,
+        cost,
         visits: vec![],
         cell_index: HashMap::new(),
         cells: vec![],
@@ -1195,6 +1224,172 @@ mod tests {
         );
     }
     #[test]
+    fn target_costs_select_different_certified_equivalent_strategies() {
+        use super::super::compile_joint_for_target;
+        use crate::semantic_optimizer::IntrinsicCosts;
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let s = Synthesis::parse(&format!("{SLOTS}slot zero Torque\nrule negate Negate spring -> negative cost 1\nrule subtract Subtract zero spring -> negative cost 2"), &algebra, &[&profile]).unwrap();
+        let policy = Policy::parse("policy 1\nbudget work 1 scratch 8 steps 1\nresource negate work 1 scratch 8\nresource subtract work 1 scratch 8\nrange negative -2 -1", &s).unwrap();
+        let id = |n| s.slot_id(n).unwrap();
+        let request = Request {
+            available: &[id("spring"), id("zero")],
+            goals: &[id("negative")],
+            context: &[],
+            budget: 10_000,
+            max_states: 100,
+        };
+        let domain = [interval(1.0, 2.0), interval(0.0, 0.0)];
+        let weights = Weights {
+            operations: 1,
+            checks: 0,
+            scratch_slots: 0,
+        };
+        let options = JointOptions {
+            domain: &domain,
+            weights,
+            limits: CoreLimits::default(),
+        };
+        let a = TargetCosts {
+            intrinsics: IntrinsicCosts {
+                neg: 1,
+                sub: 8,
+                ..IntrinsicCosts::uniform(1)
+            },
+            ..TargetCosts::default()
+        };
+        let b = TargetCosts {
+            intrinsics: IntrinsicCosts {
+                neg: 8,
+                sub: 1,
+                ..IntrinsicCosts::uniform(1)
+            },
+            ..TargetCosts::default()
+        };
+        let policy_request = PolicyRequest {
+            search: request,
+            samples: &[],
+        };
+        let left = compile_joint_for_target(&policy, policy_request, options, a).unwrap();
+        let right = compile_joint_for_target(&policy, policy_request, options, b).unwrap();
+        assert_eq!(left.ranking.unwrap().best_score, Some(1));
+        assert_eq!(right.ranking.unwrap().best_score, Some(1));
+        let left = left.compiled.unwrap();
+        let right = right.compiled.unwrap();
+        assert_eq!(left.selected_policy().plan().cost(), 1);
+        assert_eq!(right.selected_policy().plan().cost(), 2);
+        for (plan, target) in [(&left, a), (&right, b)] {
+            assert!(plan.certificate().all_proven());
+            assert_eq!(plan.choose_for_target(target), plan.preferred());
+            assert_eq!(
+                plan.target_cost(plan.preferred(), target).unwrap().total(),
+                1
+            );
+        }
+        let mut l = left.runner();
+        let mut r = right.runner();
+        for i in 0..=1024 {
+            let input = [
+                1.0 + f64::from(i) / 1024.0,
+                if i % 2 == 0 { 0.0 } else { -0.0 },
+            ];
+            assert_eq!(
+                l.evaluate(&input).unwrap().1[0].to_bits(),
+                r.evaluate(&input).unwrap().1[0].to_bits()
+            );
+        }
+        assert_ne!(left.emit_csharp(), right.emit_csharp());
+        let transitions = JointTransitionOptions {
+            partition: PartitionOptions {
+                domain: &domain,
+                axes: &[0],
+                weights,
+                limits: options.limits,
+                max_depth: 1,
+                max_leaves: 2,
+                work_budget: 10_000,
+            },
+            transitions: TransitionOptions {
+                boundary_limits: &[],
+                step_limits: &[],
+                adjacent_only: false,
+                min_dwell: 0,
+                boundary_work_budget: 1000,
+            },
+            max_cells: 8,
+            max_candidates: 128,
+            combination_work_budget: 10_000,
+            split_penalty: 1,
+        };
+        let row = [1.5, 0.0];
+        let workload = JointWorkload {
+            points: &[WorkloadPoint {
+                inputs: &row,
+                visits: 20,
+            }],
+            edges: &[],
+            dispatch_cost: 1,
+            switch_cost: 1,
+            worst_case_weight: 1,
+        };
+        for (target, expected) in [(a, 1), (b, 2)] {
+            let result =
+                compile_target_transitions(&policy, request, transitions, target, Some(workload))
+                    .unwrap();
+            assert_eq!(result.status, JointTransitionStatus::Compiled);
+            assert_eq!(
+                result.objective,
+                Some(JointObjective {
+                    score: 21,
+                    declared_cost: expected,
+                    leaves: 1
+                })
+            );
+            assert_eq!(result.workload_cost.unwrap().core, 20);
+            let plan = result.compiled.unwrap();
+            assert_eq!(
+                plan.partition().regions()[0]
+                    .selected_policy()
+                    .plan()
+                    .cost(),
+                expected
+            );
+            assert_eq!(plan.runner().evaluate(&row).unwrap().1, [-1.5]);
+        }
+        let interrupted = compile_target_transitions(
+            &policy,
+            request,
+            JointTransitionOptions {
+                combination_work_budget: 1,
+                ..transitions
+            },
+            b,
+            Some(workload),
+        )
+        .unwrap();
+        assert_eq!(interrupted.status, JointTransitionStatus::BudgetExceeded);
+        assert!(
+            interrupted.compiled.is_none()
+                && interrupted.objective.is_none()
+                && interrupted.workload_cost.is_none()
+        );
+        let impossible = compile_joint_for_target(
+            &policy,
+            policy_request,
+            JointOptions {
+                limits: CoreLimits {
+                    operations: Some(0),
+                    ..CoreLimits::default()
+                },
+                ..options
+            },
+            a,
+        )
+        .unwrap();
+        assert_eq!(impossible.status, CompileStatus::NoOptimizedPlan);
+    }
+
+    #[test]
     fn regional_collection_retains_alternatives_and_fails_closed() {
         let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
         let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
@@ -1221,7 +1416,14 @@ mod tests {
             },
             limits: CoreLimits::default(),
         };
-        let result = collect_region(&policy, request, options, 2).unwrap();
+        let result = collect_region(
+            &policy,
+            request,
+            options,
+            2,
+            CoreCost::Generic(options.weights),
+        )
+        .unwrap();
         assert_eq!(result.status, CompileStatus::Compiled);
         assert_eq!(result.candidates.len(), 2);
         assert!(
@@ -1246,7 +1448,14 @@ mod tests {
                 joint.compiled.unwrap().selected_policy().plan().cost()
             )
         );
-        let cap = collect_region(&policy, request, options, 1).unwrap();
+        let cap = collect_region(
+            &policy,
+            request,
+            options,
+            1,
+            CoreCost::Generic(options.weights),
+        )
+        .unwrap();
         assert!(cap.overflow && cap.candidates.is_empty());
         let interrupted = collect_region(
             &policy,
@@ -1259,6 +1468,7 @@ mod tests {
             },
             options,
             2,
+            CoreCost::Generic(options.weights),
         )
         .unwrap();
         assert_eq!(interrupted.status, CompileStatus::BudgetExceeded);

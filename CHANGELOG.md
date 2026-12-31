@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Target-aware certified synthesis experiment (local branch)
+
+- Rank all eligible scalar core variants and certified strategy DAGs by caller-priced intrinsic, logical read/write, check and peak scratch costs, optionally combined with workload-aware joint partition and transition search. Add native advisory calibration and Gravity target-plan parity. [Guide](docs/guides/target-aware-synthesis.md).
+
 ### Workload-aware joint synthesis experiment (local branch)
 
 - Rank certified partition/strategy assignments by integer visit-weighted core and dispatch cost, observed region switches, structural worst-case cost and split penalty. Full certification and fail-closed budgets remain unchanged. Gravity independently accounts for the workload-selected sequence. [Guide](docs/guides/joint-transition-synthesis.md#workload-aware-objective).

@@ -5,12 +5,12 @@ use super::{INPUTS, compile as compile_dsl, profile, synthesis_demo::render_plan
 use nitride::{
     relations::Algebra,
     semantic_graph::Graph,
-    semantic_optimizer::{Interval, Variant, Weights},
+    semantic_optimizer::{Interval, IntrinsicCosts, TargetCosts, Variant, Weights},
     semantic_pipeline::{
         CoreLimits, JointTransitionOptions, JointTransitionStatus, JointWorkload, OutputLimit,
         PartitionOptions, TransitionOptions, TransitionRunError, TransitionState, TransitionStatus,
-        WorkloadCost, WorkloadEdge, WorkloadPoint, compile_joint_transitions, compile_transitioned,
-        compile_workload_transitions,
+        WorkloadCost, WorkloadEdge, WorkloadPoint, compile_joint_transitions,
+        compile_target_transitions, compile_transitioned, compile_workload_transitions,
     },
     synthesis::{Request, Synthesis, constrained::Policy},
 };
@@ -194,11 +194,61 @@ pub(super) fn run(export: Option<&Path>) {
         worst_case: *scores.iter().max().unwrap() + 2,
         ..WorkloadCost::default()
     };
+    // Illustrative scalar target profile, not hardware timing data.
+    let target = TargetCosts {
+        intrinsics: IntrinsicCosts {
+            neg: 2,
+            sub: 3,
+            mul: 9,
+            min: 7,
+            max: 7,
+            ..IntrinsicCosts::uniform(4)
+        },
+        input_read: 2,
+        constant_read: 1,
+        scratch_read: 3,
+        scratch_write: 3,
+        output_write: 2,
+        check: 1,
+        scratch_slot: 4,
+    };
+    let targeted =
+        compile_target_transitions(&policy, request, options, target, Some(workload)).unwrap();
+    assert_eq!(targeted.status, JointTransitionStatus::Compiled);
+    let target_plan = targeted.compiled.unwrap();
+    let target_breakdown = targeted.workload_cost.unwrap();
+    let target_objective = targeted.objective.unwrap();
+    let target_scores: Vec<_> = target_plan
+        .partition()
+        .regions()
+        .iter()
+        .map(|p| p.target_cost(p.preferred(), target).unwrap())
+        .collect();
+    assert_eq!(target_scores.len(), 2);
+    let mut target_measured = WorkloadCost {
+        split: 5,
+        worst_case: target_scores
+            .iter()
+            .map(|c| u128::from(c.total()))
+            .max()
+            .unwrap()
+            + 2,
+        ..WorkloadCost::default()
+    };
+    let mut target_runner = target_plan.runner();
     let mut workload_runner = workload_plan.runner();
     let mut graphs = vec![];
     let outdir = export.map(|p| p.join("joint-transitions"));
     if let Some(path) = &outdir {
         std::fs::create_dir_all(path).unwrap();
+        let target_path = path.join("target");
+        std::fs::create_dir_all(&target_path).unwrap();
+        std::fs::write(
+            target_path.join("NitrideTransitionPlan.cs"),
+            target_plan.emit_csharp(),
+        )
+        .unwrap();
+        std::fs::write(target_path.join("target.txt"), format!("profile: {target:?}\ncore costs: {target_scores:?}\nobjective: {target_objective:?}\nworkload: {target_breakdown:?}")).unwrap();
         std::fs::write(
             path.join("workload.txt"),
             format!(
@@ -245,6 +295,15 @@ pub(super) fn run(export: Option<&Path>) {
         if before.is_some_and(|s| s.region != region) {
             switches += 1;
         }
+        let target_previous = target_runner.state();
+        let (target_choice, target_out) = target_runner.evaluate(&input).unwrap();
+        assert_eq!(target_choice.region, region);
+        assert_eq!(target_out[0].to_bits(), out[0].to_bits());
+        target_measured.core += u128::from(target_scores[region].total());
+        target_measured.dispatch += 2;
+        if target_previous.is_some_and(|s| s.region != region) {
+            target_measured.switches += 5;
+        }
         let previous = workload_runner.state();
         let (choice, workload_out) = workload_runner.evaluate(&input).unwrap();
         assert_eq!(choice.region, region);
@@ -277,6 +336,15 @@ pub(super) fn run(export: Option<&Path>) {
     }
     assert_eq!(switches, 128);
     assert_eq!(measured, workload_cost);
+    assert_eq!(target_measured, target_breakdown);
+    assert_eq!(
+        target_measured.total(workload.worst_case_weight),
+        target_objective.score
+    );
+    println!(
+        "target transitions: {target_objective:?}, {target_breakdown:?}, per-leaf {target_scores:?}; 8192 bitwise rows"
+    );
+
     assert_eq!(
         measured.total(workload.worst_case_weight),
         workload_objective.score
