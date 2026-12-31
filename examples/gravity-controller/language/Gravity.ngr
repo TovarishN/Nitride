@@ -3,7 +3,7 @@ syntax module GravityController
   symbols { value }
   builtin value { target position velocity stiffness damping limit }
   token Number = ['0'..'9']+ ("." ['0'..'9']+)?;
-  token Identifier = ['a'..'z' 'A'..'Z' '_'] ['a'..'z' 'A'..'Z' '0'..'9' '_']* except "let" "angle" "duration" "error" "spring" "damper" "subtract" "negate" "upper" "lower" "add" "divide";
+  token Identifier = ['a'..'z' 'A'..'Z' '_'] ['a'..'z' 'A'..'Z' '0'..'9' '_']* except "let" "angle" "duration" "error" "spring" "damper" "subtract" "negate" "upper" "lower" "add" "divide" "keep" "scale";
   syntax Program = Statements:Statement*;
   syntax Statement = Let / Show;
   syntax Let = "let" Name:Identifier ":" Annotation:Identifier "=" Value:Expr ";" declares value Name sequential type Annotation;
@@ -19,6 +19,8 @@ syntax module GravityController
     | Spring = "spring" "(" Gain:Expr "," Error:Expr ")" lowers GravityController.Spring(Gain, Error)
     | Damper = "damper" "(" Gain:Expr "," Speed:Expr ")" lowers GravityController.Damper(Gain, Speed)
     | SubTorque = "subtract" "(" A:Expr "," B:Expr ")" lowers GravityController.SubTorque(A, B)
+    | KeepAngle = "keep" "(" A:Expr ")" lowers GravityController.KeepAngle(A)
+    | ScaleAngle = "scale" "(" A:Expr "," B:Expr ")" lowers GravityController.ScaleAngle(A, B)
     | AddAngle = "add" "(" A:Expr "," B:Expr ")" lowers GravityController.AddAngle(A, B)
     | DivideAngle = "divide" "(" A:Expr "," B:Expr ")" lowers GravityController.DivideAngle(A, B)
     | Upper = "upper" "(" A:Expr "," B:Expr ")" lowers GravityController.Upper(A, B)

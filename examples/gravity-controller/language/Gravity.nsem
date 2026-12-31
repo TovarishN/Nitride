@@ -14,6 +14,8 @@ operation GravityController.AngleError GravityController.Angle GravityController
 operation GravityController.Spring GravityController.Stiffness GravityController.Angle -> GravityController.Torque = mul smooth
 operation GravityController.Damper GravityController.Damping GravityController.AngularVelocity -> GravityController.Torque = mul smooth
 operation GravityController.SubTorque GravityController.Torque GravityController.Torque -> GravityController.Torque = sub smooth
+operation GravityController.KeepAngle GravityController.Angle -> GravityController.Angle = identity smooth
+operation GravityController.ScaleAngle GravityController.Angle Core.Scalar -> GravityController.Angle = mul smooth
 operation GravityController.AddAngle GravityController.Angle GravityController.Angle -> GravityController.Angle = add smooth
 operation GravityController.DivideAngle GravityController.Angle Core.Scalar -> GravityController.Angle = div smooth
 operation GravityController.Upper GravityController.Torque GravityController.Torque -> GravityController.Torque = min piecewise
@@ -34,3 +36,6 @@ rewrite cancel-torque-negation GravityController.NegTorque double-negation
 rewrite redundant-upper GravityController.Upper min-self
 rewrite redundant-lower GravityController.Lower max-self
 rewrite unit-angle-divisor GravityController.DivideAngle divide-one
+rewrite preserve-angle GravityController.KeepAngle identity
+rewrite unit-angle-scale GravityController.ScaleAngle multiply-one
+rewrite zero-angle-offset GravityController.AngleError subtract-positive-zero

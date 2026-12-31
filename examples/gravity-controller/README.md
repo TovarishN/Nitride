@@ -11,8 +11,12 @@ must validate physical ranges such as nonnegative gains and limit.
 
 The catalog declares each runtime value using `= host input;` and the
 embedding supplies its value. Default fixture execution cannot invent inputs.
-The example registers each supported operation by exact catalog signature and
-handler and explicitly chooses the corresponding pure arithmetic intrinsic.
+The example declares supported operations by exact catalog signature and
+handler in [Gravity.nsem](language/Gravity.nsem), explicitly certifying the
+corresponding pure arithmetic intrinsic. The profile also supports author
+capability tags, derivative eligibility and named guarded transformations.
+See [declarative semantics](../../docs/guides/declarative-semantics.md) for
+the separate rewrite parity fixture and its emitted C# verification.
 
 ## Run and verify
 

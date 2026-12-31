@@ -47,6 +47,8 @@ The local `codex/gravity-runtime-plans` branch adds explicit runtime input provi
 
 The local `codex/semantic-graph` branch adds a checked numeric semantic graph, typed constraints and bounded grid search, automatic differentiation, and guarded sparse execution scheduling. See the [milestone plan](../superpowers/plans/2026-12-31-semantic-graph.md), [guide](../guides/semantic-graph.md), and [schedule benchmark](../benchmarks/reports/benchmark-2026-12-31-semantic-scheduling.md). The Gravity MotorIntent fixture passes; full simulator integration remains unverified.
 
+The local `codex/declarative-semantics` branch adds author-certified .nsem profiles, direct capability tags, derivative eligibility and named guarded finite numeric rewrites. All seven templates have differential Rust and emitted C# evidence. See [the guide](../guides/declarative-semantics.md) and [milestones](../superpowers/plans/2026-12-31-declarative-semantics.md). The syntax is currently embedding-only, with no arbitrary equation prover or IDE support.
+
 The remaining sections describe historical milestones; their publication and
 local-branch statements apply to their original dated checkpoints.
 

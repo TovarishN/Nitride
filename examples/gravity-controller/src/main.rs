@@ -4,7 +4,9 @@ mod language {
     include!(concat!(env!("OUT_DIR"), "/controller.rs"));
 }
 
-use nitride::numeric::{InputSpec, Intrinsic, OperationSpec, Plan};
+#[cfg(test)]
+use nitride::numeric::Intrinsic;
+use nitride::numeric::{InputSpec, OperationSpec, Plan};
 use nitride::{Engine, HostBinding, HostValue, Limits, Program};
 use nitride_codegen::ProgramSource;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -294,6 +296,97 @@ fn schedule_benchmark() {
     }
 }
 
+fn rewrite_fixture(path: Option<&std::path::Path>) {
+    use nitride::semantic_graph::Graph;
+    use std::fmt::Write;
+    let (program, _) = compile(&[include_str!("../language/rewrite.control")]);
+    let graph = Graph::compile_profile(&program, INPUTS, &profile()).unwrap();
+    let baseline = Plan::compile(&program, INPUTS, &specs(), TYPES).unwrap();
+    let optimized = graph.plan();
+    let count = |p: &Plan| p.nodes().iter().filter(|n| n.is_computation()).count();
+    assert_eq!(graph.rewrites().len(), 7);
+    let mut a = baseline.runner();
+    let mut b = optimized.runner();
+    let mut c = graph.evaluator();
+    let mut seed = 0xa723b51c9f8d6432u64;
+    let mut finite = || {
+        loop {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let value = f64::from_bits(seed);
+            if value.is_finite() {
+                return value;
+            }
+        }
+    };
+    for i in 0..4096 {
+        let v = match i {
+            0 => 0.0,
+            1 => -0.0,
+            2 => f64::MAX,
+            3 => -f64::MAX,
+            4 => f64::from_bits(1),
+            _ => finite(),
+        };
+        let input = [v, finite(), finite(), 0.0, 0.0, v];
+        let x = a.evaluate(&input).unwrap();
+        let y = b.evaluate(&input).unwrap();
+        let z = c.evaluate(&input).unwrap();
+        assert!(
+            x.iter()
+                .zip(y)
+                .zip(graph.outputs())
+                .all(|((x, y), &id)| x.to_bits() == y.to_bits() && x.to_bits() == z[id].to_bits())
+        );
+        let (av, af) = a.trace().unwrap();
+        let (bv, bf) = b.trace().unwrap();
+        assert_eq!(af, bf);
+        assert!(av.iter().zip(bv).all(|(x, y)| x.to_bits() == y.to_bits()));
+    }
+    let input = [2.0, 0.0, 2.0, f64::MAX, f64::MAX, 8.0];
+    assert_eq!(
+        a.evaluate(&input).unwrap_err(),
+        b.evaluate(&input).unwrap_err()
+    );
+    if let Some(path) = path {
+        let path = path.join("rewrites");
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("NitrideNumericPlan.cs"), optimized.emit_csharp()).unwrap();
+        std::fs::write(
+            path.join("BaselineNumericPlan.cs"),
+            baseline
+                .emit_csharp()
+                .replace("NitrideNumericPlan", "BaselineNumericPlan"),
+        )
+        .unwrap();
+        let mut report = String::from(
+            "rule\tprofile-start\tprofile-end\tterm\tprogram-start\tprogram-end\treplacement\n",
+        );
+        for r in graph.rewrites() {
+            writeln!(
+                report,
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                r.rule,
+                r.rule_span[0],
+                r.rule_span[1],
+                r.term,
+                r.program_span[0],
+                r.program_span[1],
+                r.replacement
+            )
+            .unwrap();
+        }
+        std::fs::write(path.join("rewrite-evidence.tsv"), report).unwrap();
+    }
+    println!(
+        "guarded rewrites={} computations_before={} computations_after={} differential_cases=4096",
+        graph.rewrites().len(),
+        count(&baseline),
+        count(optimized)
+    );
+}
+
 fn main() {
     let (program, source) = compile(SOURCES);
     let graph =
@@ -326,10 +419,14 @@ fn main() {
             }
         }
         std::fs::write(path.join("provenance.tsv"), map).unwrap();
+        rewrite_fixture(Some(&path));
     }
     benchmark(plan, &program);
     if std::env::var_os("NITRIDE_SCHEDULE_BENCH").is_some() {
         schedule_benchmark();
+    }
+    if std::env::args_os().nth(1).is_none() {
+        rewrite_fixture(None);
     }
     let result = constraint_example();
     println!(
@@ -370,8 +467,28 @@ mod tests {
         ] {
             let invalid = source.replacen(from, to, 1);
             let d = SemanticProfile::parse(&invalid, &language::LANGUAGE).unwrap_err();
-            assert!(!d.is_empty(), "{from}");
+            assert_eq!(d[0].category, "semantic-profile");
+            let [start, end] = d[0].span;
+            assert!(start < end && end as usize <= invalid.len());
+            assert!(
+                invalid.is_char_boundary(start as usize) && invalid.is_char_boundary(end as usize)
+            );
         }
+        let mut handlers = language::LANGUAGE.handlers.to_vec();
+        let unused = language::LANGUAGE
+            .operations
+            .iter()
+            .position(|op| op.id == "GravityController.Duration")
+            .unwrap();
+        handlers[unused] = "changed";
+        let stale_catalog = nitride::Language {
+            handlers: &handlers,
+            ..language::LANGUAGE
+        };
+        let program = Engine::new(&stale_catalog).compile("target;").unwrap();
+        let stale =
+            nitride::semantic_graph::Graph::compile_profile(&program, INPUTS, &p).unwrap_err();
+        assert_eq!(stale[0].category, "semantic-profile");
         let disabled = source.replace("min piecewise", "min disabled");
         let p = SemanticProfile::parse(&disabled, &language::LANGUAGE).unwrap();
         assert_eq!(
@@ -433,6 +550,11 @@ mod tests {
                 .slope,
             0.0
         );
+    }
+
+    #[test]
+    fn all_guarded_templates_differential() {
+        rewrite_fixture(None);
     }
 
     #[test]

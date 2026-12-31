@@ -7,6 +7,10 @@ their linked reports.
 
 ## Unreleased
 
+### Declarative semantics experiment (local branch)
+
+- Versioned .nsem semantic profiles bind exact catalog signatures to admitted numeric intrinsics, domain capability tags and derivative eligibility. Named guarded transformations preserve finite-f64 bits, trace, nominal types and failure order. Seven proof templates reduced the fixture from 12 to 5 computation slots; 4,096 Rust and 4,096 emitted C# differential cases passed. [Guide](docs/guides/declarative-semantics.md).
+
 ### Semantic engineering experiment (local branch)
 
 - Checked numeric semantic graph retains original operations, nominal types, dependencies and provenance. Typed constraint composition, bounded grid optimization and forward-mode differentiation operate over it. Explicit sparse scheduling preserves trace/failure semantics; local synthetic graph benchmark shows a 25.68x sparse-update speedup, not a simulator speedup. [Guide](docs/guides/semantic-graph.md).

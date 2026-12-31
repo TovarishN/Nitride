@@ -19,6 +19,8 @@ catalog module GravityController
   operation Spring(Stiffness, Angle) : Torque = host mul;
   operation Damper(Damping, AngularVelocity) : Torque = host mul;
   operation SubTorque(Torque, Torque) : Torque = host sub;
+  operation KeepAngle(Angle) : Angle = host identity;
+  operation ScaleAngle(Angle, Scalar) : Angle = host mul;
   operation AddAngle(Angle, Angle) : Angle = host add;
   operation DivideAngle(Angle, Scalar) : Angle = host div;
   operation Upper(Torque, Torque) : Torque = host min;

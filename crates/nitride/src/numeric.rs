@@ -73,6 +73,7 @@ impl Intrinsic {
             Self::Sub => format!("{a} - {b}"),
             Self::Mul => format!("{a} * {b}"),
             Self::Div => format!("{a} / {b}"),
+            Self::Min | Self::Max if a == b => a.to_owned(),
             Self::Min => format!("{a} < {b} ? {a} : {b}"),
             Self::Max => format!("{a} > {b} ? {a} : {b}"),
         }

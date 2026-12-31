@@ -31,3 +31,15 @@ not mathematical proof. Preserve existing APIs and default optimizer behavior.
   preserving bitwise results, trace flags, source provenance and failure
   order on signed-zero, extreme finite, and failing inputs. Eleven tests
   passed. Arbitrary equations and nominal-type-changing aliases are rejected.
+- M4 passed: all seven templates exercised on typed angle/torque expressions.
+  12 to 5 computation slots (58.3% fewer; no latency claim), 4,096 Rust
+  differential cases, 4,096 C# cached/direct differential cases and matching
+  first error node 30. A pre-existing direct C# self-comparison warning
+  was fixed by emitting the identical operand instead. Both C# builds
+  passed without warnings/errors; the 4,800-substep Gravity contract
+  fixture passed with zero allocations. Profile revalidation includes
+  unused declarations. 454 scoped Rust tests, zero failures or ignores;
+  formatting and workspace all-target/all-feature Clippy passed (existing
+  collapsible-if exception). [Guide and reproducible evidence](../../guides/declarative-semantics.md).
+  No actual CAD kernel or full simulator integration, no arbitrary rewrite
+  equations, no IDE support, and no push/merge/release.
