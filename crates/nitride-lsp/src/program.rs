@@ -62,10 +62,22 @@ pub(crate) fn members(
 }
 
 pub(crate) struct Group {
+    pub member: usize,
+    pub data: Arc<ProgramData>,
+}
+
+impl std::ops::Deref for Group {
+    type Target = ProgramData;
+    fn deref(&self) -> &ProgramData {
+        &self.data
+    }
+}
+
+pub(crate) struct ProgramData {
     pub source: ProgramSource,
     pub files: Vec<PathBuf>,
     pub joined: Box<Analysis>,
-    pub member: usize,
+    loaded: Arc<crate::registry::Loaded>,
     originals: Vec<String>,
     config: PathBuf,
     config_text: String,
@@ -131,7 +143,9 @@ pub(crate) fn analyze(
     let loaded = state.current.clone()?;
     let language = loaded.language.language();
     let limits = Limits::default();
+    let local_start = std::time::Instant::now();
     let local = parse_recovering(language, text, limits, RecoveryOptions::default());
+    let local_parse = local_start.elapsed().as_nanos();
     let mut result = analysis::program_analysis(
         loaded.clone(),
         text,
@@ -144,6 +158,56 @@ pub(crate) fn analyze(
         None,
         false,
     );
+    result.timings.parse_ns = local_parse;
+    // Several editor documents can request the same program revision.
+    // Share its completed joined check while retaining each local syntax tree.
+    let cached = registry
+        .program_cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if let Some(data) = cached.filter(|data| {
+        files.len() > 1
+            && Arc::ptr_eq(&data.loaded, &loaded)
+            && files.iter().all(|file| {
+                registry
+                    .workspace_language(file)
+                    .and_then(|state| state.current.as_ref())
+                    .is_some_and(|other| Arc::ptr_eq(other, &loaded))
+            })
+            && data.files == files
+            && data.config_text == config_text
+            && data.current(&|p| {
+                if crate::registry::same_file(p, path) {
+                    Some(text.to_owned())
+                } else {
+                    open(p)
+                }
+            })
+    }) {
+        if result.problems.is_empty() {
+            if let Err(error) = parse_with_options(
+                language,
+                text,
+                limits,
+                ParseOptions {
+                    strict_comments: true,
+                    ..ParseOptions::default()
+                },
+            ) {
+                result.problems.push(Problem {
+                    span: error.span,
+                    severity: 1,
+                    message: error.message,
+                    code: error.code.map(String::from),
+                });
+            }
+        }
+        result.timings.group_reused = true;
+        return Some(project(result, data, member));
+    }
+
+    let parse_start = std::time::Instant::now();
     let mut parts = Vec::new();
     let mut originals = Vec::new();
     for (i, file) in files.iter().enumerate() {
@@ -218,7 +282,11 @@ pub(crate) fn analyze(
         }
     };
     let parsed = parse_recovering(language, map.text(), limits, RecoveryOptions::default());
+    result.timings.parse_ns += parse_start.elapsed().as_nanos();
+    let semantic_start = std::time::Instant::now();
     let checked = compile_recovering(language, &parsed, limits);
+    result.timings.semantic_ns = semantic_start.elapsed().as_nanos();
+    let editor_start = std::time::Instant::now();
     let joined = analysis::program_analysis(
         loaded.clone(),
         map.text(),
@@ -228,8 +296,32 @@ pub(crate) fn analyze(
         None,
         false,
     );
-    for p in &joined.problems {
-        if let Some((file, span)) = map.locate(p.span) {
+    result.timings.index_ns += joined.timings.index_ns;
+    result.timings.editor_ns = editor_start.elapsed().as_nanos();
+    let data = Arc::new(ProgramData {
+        source: map,
+        files,
+        joined: Box::new(joined),
+        loaded,
+        originals,
+        config,
+        config_text,
+    });
+    if cancellation_requested() {
+        return None;
+    }
+    if data.files.len() > 1 {
+        *registry
+            .program_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(data.clone());
+    }
+    Some(project(result, data, member))
+}
+
+fn project(mut result: Analysis, data: Arc<ProgramData>, member: usize) -> Analysis {
+    for p in &data.joined.problems {
+        if let Some((file, span)) = data.source.locate(p.span) {
             if file == member {
                 let mut p = p.clone();
                 p.span = span;
@@ -239,16 +331,8 @@ pub(crate) fn analyze(
             }
         }
     }
-    result.group = Some(Box::new(Group {
-        source: map,
-        files,
-        joined: Box::new(joined),
-        member,
-        originals,
-        config,
-        config_text,
-    }));
-    Some(result)
+    result.group = Some(Box::new(Group { member, data }));
+    result
 }
 
 fn problem(message: String) -> Problem {
@@ -260,7 +344,7 @@ fn problem(message: String) -> Problem {
     }
 }
 
-impl Group {
+impl ProgramData {
     pub(crate) fn current(&self, open: &dyn Fn(&Path) -> Option<String>) -> bool {
         let read = |file: &Path| open(file).or_else(|| std::fs::read_to_string(file).ok());
         read(&self.config).as_deref() == Some(self.config_text.as_str())
@@ -270,7 +354,9 @@ impl Group {
                 .zip(&self.originals)
                 .all(|(file, text)| read(file).as_deref() == Some(text.as_str()))
     }
+}
 
+impl Group {
     fn span(&self, range: &serde_json::Value) -> Option<[u32; 2]> {
         let position = |key: &str| {
             let at = &range[key];
@@ -374,5 +460,69 @@ impl Group {
             "textDocument/prepareRename" | "textDocument/rename" => Some(Value::Null),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cached_group_matches_fresh_program_for_every_edit() {
+        let root =
+            std::env::temp_dir().join(format!("nitride-group-oracle-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let portable = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../languages/portable");
+        for name in ["Portable.ngr", "Portable.ncatalog"] {
+            std::fs::copy(portable.join(name), root.join(name)).unwrap();
+        }
+        std::fs::write(root.join("nitride.nproj"),"language Portable { extensions .portable; grammar Portable.ngr; start Portable.Program; catalog Portable.ncatalog; }").unwrap();
+        std::fs::write(
+            root.join("nitride.program.json"),
+            r#"{"files":["first.portable","second.portable"]}"#,
+        )
+        .unwrap();
+        let first = root.join("first.portable");
+        let second = root.join("second.portable");
+        std::fs::write(&first, "let x : Scalar = 1;").unwrap();
+        std::fs::write(&second, "x + 2;").unwrap();
+        let mut registry = Registry::default();
+        registry.reload(std::slice::from_ref(&root), &|_| None);
+        for source in [
+            "let x : Scalar = 1;",
+            "let y : Scalar = 1;",
+            "let x : Time = duration(1);",
+            "let x : Scalar = 1; let x : Time = duration(2);",
+            "let x : Scalar = 1; /*",
+            "let x : Scalar = 1;",
+        ] {
+            let open =
+                |p: &Path| (crate::registry::same_file(p, &first)).then(|| source.to_owned());
+            let left = analysis::analyze(&registry, &first, source, &open).unwrap();
+            let right = analysis::analyze(&registry, &second, "x + 2;", &open).unwrap();
+            assert!(right.timings.group_reused, "{source}");
+            assert!(Arc::ptr_eq(
+                &left.group.as_ref().unwrap().data,
+                &right.group.as_ref().unwrap().data
+            ));
+            *registry.program_cache.lock().unwrap() = None;
+            let fresh = analysis::analyze(&registry, &second, "x + 2;", &open).unwrap();
+            assert!(!fresh.timings.group_reused);
+            let fresh_group = &fresh.group.as_ref().unwrap().joined;
+            let cached_group = &right.group.as_ref().unwrap().joined;
+            assert_eq!(right.problems, fresh.problems, "{source}");
+            assert_eq!(
+                cached_group.index.definitions, fresh_group.index.definitions,
+                "{source}"
+            );
+            assert_eq!(
+                cached_group.index.references, fresh_group.index.references,
+                "{source}"
+            );
+            assert_eq!(
+                cached_group.index.types, fresh_group.index.types,
+                "{source}"
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -64,6 +64,7 @@ pub struct ManifestState {
 pub struct Registry {
     natives: Natives,
     pub(crate) workspace_manifest: Option<PathBuf>,
+    pub(crate) program_cache: Arc<std::sync::Mutex<Option<Arc<crate::program::ProgramData>>>>,
     /// Shared by copies, so a language one of them prepares serves all.
     builtins: Option<Arc<builtin::Set>>,
     pub(crate) value_evaluator: Option<crate::ValueEvaluator>,
@@ -99,6 +100,7 @@ impl Registry {
             value_evaluator: None,
             languages: vec![],
             workspace_manifest: None,
+            program_cache: Default::default(),
             manifests: vec![],
             included: HashMap::new(),
             input_references: HashMap::new(),

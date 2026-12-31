@@ -23,10 +23,17 @@ def digest(data):
 
 
 class Session:
-    def __init__(self, binary, root):
-        self.process = subprocess.Popen([binary, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def __init__(self, binary, root, memory_log=None):
+        command = [binary, 'lsp']
+        self.memory_log = memory_log
+        if memory_log is not None:
+            import sys
+            command = [sys.executable, str(Path(__file__).with_name('measure_child.py')), *command]
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=memory_log, start_new_session=memory_log is not None)
         self.received = Queue()
         self.diagnostics = []
+        self.diagnostic_times = []
         Thread(target=self.read, daemon=True).start()
         try:
             self.send({'id': 1, 'method': 'initialize', 'params': {'rootUri': root.as_uri()}},
@@ -63,6 +70,7 @@ class Session:
                 raise RuntimeError(f'LSP exited before answering {ids}')
             if message.get('method') == 'textDocument/publishDiagnostics':
                 self.diagnostics.append(message['params'])
+                self.diagnostic_times.append(timestamp)
             if message.get('id') in ids:
                 replies[message['id']] = (timestamp, message)
         return replies
@@ -83,7 +91,11 @@ class Session:
 
     def stop(self):
         if self.process.poll() is None:
-            self.process.kill()
+            if self.memory_log is not None:
+                import os, signal
+                os.killpg(self.process.pid, signal.SIGKILL)
+            else:
+                self.process.kill()
             self.process.wait()
         self.process.stdin.close()
         self.process.stdout.close()

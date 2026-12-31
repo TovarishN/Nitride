@@ -80,6 +80,7 @@ fn run() {
                 "parse_update_ns": next.timings.parse_ns, "materialize_ns": next.timings.materialize_ns,
                 "syntax_projection_ns": next.timings.syntax_projection_ns,
                 "semantic_ns": next.timings.semantic_ns, "editor_ns": next.timings.editor_ns,
+                "index_ns": next.timings.index_ns, "hints_ns": next.timings.hints_ns,
                 "reused_subtrees": stats.reused_subtrees, "work": stats.work}));
         }
         previous = next;

@@ -38,7 +38,7 @@ pub(super) fn analyze(
             materialize_ns: times.materialize_ns,
             semantic_ns: times.semantic_ns,
             editor_ns: started.elapsed().as_nanos(),
-            ..AnalysisTimings::default()
+            ..result.timings
         };
         result
     })
