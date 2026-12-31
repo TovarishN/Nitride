@@ -15,7 +15,7 @@ pub struct Weights {
     pub scratch_slots: u32,
 }
 impl Weights {
-    fn score(self, metrics: Metrics) -> u64 {
+    pub(crate) fn score(self, metrics: Metrics) -> u64 {
         u64::from(self.operations) * metrics.operations as u64
             + u64::from(self.checks) * metrics.checks as u64
             + u64::from(self.scratch_slots) * metrics.scratch_slots as u64
@@ -325,6 +325,10 @@ impl Calibration {
     }
     pub fn measurements(&self) -> &[Measurement] {
         &self.measurements
+    }
+    pub(crate) fn retain_variants(mut self, eligible: impl Fn(Variant) -> bool) -> Self {
+        self.measurements.retain(|m| eligible(m.variant));
+        self
     }
     /// A workload-local empirical preference, not a correctness certificate
     /// or a prediction for another machine, backend or input distribution.

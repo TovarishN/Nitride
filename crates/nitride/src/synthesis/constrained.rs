@@ -395,19 +395,29 @@ impl ProofRejections {
 pub enum CertifiedStatus {
     Found,
     NoCertifiedPlan,
+    NoOptimizedPlan,
     BudgetExceeded,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RankingStats {
+    pub certified_goals: usize,
+    pub rejected_goals: usize,
+    /// Published only after exhaustive ranked search succeeds.
+    pub best_score: Option<u64>,
 }
 #[derive(Clone, Debug)]
 pub struct CertifiedResult {
     pub status: CertifiedStatus,
     pub search: PolicyResult,
     pub proof_rejections: ProofRejections,
+    pub ranking: Option<RankingStats>,
 }
 
 // A set of exact selected rule IDs identifies a pure immutable DAG. Unlike a
 // role-mask key, it cannot collapse distinct producers with different values
 // or costs. Only topological permutations of the same DAG are deduplicated.
 type RuleSet = [u64; MAX_RULES / 64];
+type GoalRanker<'a> = dyn FnMut(&PolicyPlan) -> Option<u64> + 'a;
 struct Candidate {
     mask: u64,
     selected: RuleSet,
@@ -423,7 +433,7 @@ impl Policy<'_, '_> {
     /// Constraints require their referenced roles even if not requested outputs.
     /// A finite sample promises no correctness beyond those specific rows.
     pub fn plan(&self, request: PolicyRequest<'_>) -> Result<PolicyResult, PolicyRequestError> {
-        self.search(request, None).map(|result| result.search)
+        self.search(request, None, None).map(|result| result.search)
     }
     /// Search for the least declared-cost strategy admitted by conservative
     /// whole-domain proofs. Samples are optional here; if supplied, they must
@@ -433,12 +443,23 @@ impl Policy<'_, '_> {
         request: PolicyRequest<'_>,
         domain: &[Interval],
     ) -> Result<CertifiedResult, PolicyRequestError> {
-        self.search(request, Some(domain))
+        self.search(request, Some(domain), None)
+    }
+    /// Internal bounded search over ordered certified goal prefixes. No
+    /// topological-permutation deduplication: schedule can affect register use.
+    pub(crate) fn plan_certified_ranked(
+        &self,
+        request: PolicyRequest<'_>,
+        domain: &[Interval],
+        rank: &mut GoalRanker<'_>,
+    ) -> Result<CertifiedResult, PolicyRequestError> {
+        self.search(request, Some(domain), Some(rank))
     }
     fn search(
         &self,
         request: PolicyRequest<'_>,
         domain: Option<&[Interval]>,
+        mut rank: Option<&mut GoalRanker<'_>>,
     ) -> Result<CertifiedResult, PolicyRequestError> {
         let s = self.synthesis;
         let r = request.search;
@@ -500,6 +521,9 @@ impl Policy<'_, '_> {
         };
         let mut rejections = Rejections::default();
         let mut proof_rejections = ProofRejections::default();
+        let ranked = rank.is_some();
+        let mut ranking = ranked.then(RankingStats::default);
+        let mut best: Option<(u64, u64, usize)> = None;
         let mut blocked = Vec::new();
         let mut blocked_seen = vec![false; s.rules.len()];
         let mut gates = HashMap::<EntityId, Gate>::new();
@@ -518,15 +542,40 @@ impl Policy<'_, '_> {
                 proof_rejections.record(rejection);
                 return Ok(None);
             }
-            if start & goals == goals {
-                return Ok(Some(0));
-            }
-            let origins = s
-                .algebra
-                .available_origins(r.context, &mut work)
-                .map_err(|()| SearchLimit::Work)?;
+            let origins = if start & goals == goals {
+                Vec::new()
+            } else {
+                s.algebra
+                    .available_origins(r.context, &mut work)
+                    .map_err(|()| SearchLimit::Work)?
+            };
             while let Some(Reverse((_, at))) = queue.pop() {
                 if candidates[at].mask & goals == goals {
+                    if let Some(rank) = &mut rank {
+                        // Explicit deterministic work charge for materialization,
+                        // proof/variant lowering, and predicate inspection.
+                        // Counts are abstract budget units, not CPU instructions.
+                        let units = 1
+                            + 16 * (r.available.len() + candidates[at].steps)
+                            + 2 * self.constraints.len();
+                        for _ in 0..units {
+                            work.spend().map_err(|()| SearchLimit::Work)?;
+                        }
+                        let plan = self.materialize(request, &candidates, &gates, at);
+                        let stats = ranking.as_mut().expect("ranked search");
+                        stats.certified_goals += 1;
+                        if let Some(score) = rank(&plan) {
+                            let key = (score, candidates[at].cost, at);
+                            if best.is_none_or(|prior| key < prior) {
+                                best = Some(key);
+                            }
+                        } else {
+                            stats.rejected_goals += 1;
+                        }
+                        // A goal prefix is a complete strategy. Never append
+                        // irrelevant rules after it has already met all goals.
+                        continue;
+                    }
                     return Ok(Some(at));
                 }
                 for (i, rule) in s.rules.iter().enumerate() {
@@ -537,7 +586,7 @@ impl Policy<'_, '_> {
                     }
                     let mut selected = prior.selected;
                     selected[i / 64] |= 1 << (i % 64);
-                    if seen.contains(&selected) {
+                    if !ranked && seen.contains(&selected) {
                         continue;
                     }
                     let estimates = self.resources[i];
@@ -641,46 +690,23 @@ impl Policy<'_, '_> {
                     if candidates.len() == r.max_states {
                         return Err(SearchLimit::States);
                     }
-                    seen.insert(selected);
+                    if !ranked {
+                        seen.insert(selected);
+                    }
                     queue.push(Reverse((next.cost, candidates.len())));
                     candidates.push(next);
                 }
             }
-            Ok(None)
+            Ok(best.map(|(_, _, at)| at))
         })();
         let (status, plan, exhaustion) = match search {
-            Ok(Some(mut at)) => {
-                let cost = candidates[at].cost;
-                let resources = candidates[at].resources;
-                let mut steps = Vec::new();
-                while let Some((parent, rule_id)) = candidates[at].parent {
-                    let rule = s.rules[rule_id.0].clone();
-                    let Gate::Ready(requirements) = &gates[&rule.operation] else {
-                        unreachable!()
-                    };
-                    steps.push(Step {
-                        rule_id,
-                        rule,
-                        requirements: requirements.clone(),
-                    });
-                    at = parent;
+            Ok(Some(at)) => {
+                if let Some(stats) = &mut ranking {
+                    stats.best_score = best.map(|(score, _, _)| score);
                 }
-                steps.reverse();
-                let plan = SynthesizedPlan {
-                    slots: s.slots.clone(),
-                    inputs: r.available.to_vec(),
-                    outputs: r.goals.to_vec(),
-                    steps,
-                    cost,
-                };
                 (
                     SearchStatus::Found,
-                    Some(PolicyPlan {
-                        plan,
-                        resources,
-                        constraints: self.constraints.clone(),
-                        sample_count: request.samples.len(),
-                    }),
+                    Some(self.materialize(request, &candidates, &gates, at)),
                     None,
                 )
             }
@@ -689,6 +715,9 @@ impl Policy<'_, '_> {
         };
         let certified_status = match status {
             SearchStatus::Found => CertifiedStatus::Found,
+            SearchStatus::NoPlan if ranking.is_some_and(|stats| stats.certified_goals > 0) => {
+                CertifiedStatus::NoOptimizedPlan
+            }
             SearchStatus::NoPlan => CertifiedStatus::NoCertifiedPlan,
             SearchStatus::BudgetExceeded => CertifiedStatus::BudgetExceeded,
         };
@@ -704,7 +733,46 @@ impl Policy<'_, '_> {
                 exhaustion,
             },
             proof_rejections,
+            ranking,
         })
+    }
+
+    fn materialize(
+        &self,
+        request: PolicyRequest<'_>,
+        candidates: &[Candidate],
+        gates: &HashMap<EntityId, Gate>,
+        mut at: usize,
+    ) -> PolicyPlan {
+        let s = self.synthesis;
+        let cost = candidates[at].cost;
+        let resources = candidates[at].resources;
+        let mut steps = Vec::new();
+        while let Some((parent, rule_id)) = candidates[at].parent {
+            let rule = s.rules[rule_id.0].clone();
+            let Gate::Ready(requirements) = &gates[&rule.operation] else {
+                unreachable!()
+            };
+            steps.push(Step {
+                rule_id,
+                rule,
+                requirements: requirements.clone(),
+            });
+            at = parent;
+        }
+        steps.reverse();
+        PolicyPlan {
+            plan: SynthesizedPlan {
+                slots: s.slots.clone(),
+                inputs: request.search.available.to_vec(),
+                outputs: request.search.goals.to_vec(),
+                steps,
+                cost,
+            },
+            resources,
+            constraints: self.constraints.clone(),
+            sample_count: request.samples.len(),
+        }
     }
 
     fn check_new_proofs(
@@ -1130,6 +1198,45 @@ mod tests {
                 expected: 4,
                 actual: 3
             }
+        );
+    }
+    #[test]
+    fn ranked_search_keeps_orderings_with_identical_rule_sets() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let s = Synthesis::parse(&format!("{SLOTS}slot torque Torque\nslot negative2 Torque\nrule error Error target position -> difference cost 1\nrule neg Negate torque -> negative2 cost 1"), &algebra, &[&profile]).unwrap();
+        let p = Policy::parse("policy 1\nbudget work 5 scratch 16 steps 2\nresource error work 1 scratch 8\nresource neg work 1 scratch 8", &s).unwrap();
+        let id = |n| s.slot_id(n).unwrap();
+        let request = PolicyRequest {
+            search: Request {
+                available: &[id("target"), id("position"), id("torque")],
+                goals: &[id("difference"), id("negative2")],
+                context: &[],
+                budget: 10000,
+                max_states: 100,
+            },
+            samples: &[],
+        };
+        let domain = [Interval::new(-1.0, 1.0).unwrap(); 3];
+        let mut orderings = Vec::new();
+        let mut rank = |plan: &PolicyPlan| {
+            let order: Vec<_> = plan.plan().steps().iter().map(|s| s.rule_id).collect();
+            let score = if order[0] == RuleId(1) { 0 } else { 1 };
+            orderings.push(order);
+            Some(score)
+        };
+        let result = p
+            .plan_certified_ranked(request, &domain, &mut rank)
+            .unwrap();
+        assert_eq!(result.status, CertifiedStatus::Found);
+        assert_eq!(result.ranking.unwrap().certified_goals, 2);
+        assert_eq!(
+            orderings,
+            [vec![RuleId(0), RuleId(1)], vec![RuleId(1), RuleId(0)]]
+        );
+        assert_eq!(
+            result.search.plan.unwrap().plan().steps()[0].rule_id,
+            RuleId(1)
         );
     }
 }

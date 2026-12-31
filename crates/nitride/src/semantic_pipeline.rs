@@ -9,7 +9,10 @@ use crate::{
     },
     synthesis::{
         RuleId, SearchStatus, SlotId,
-        constrained::{Policy, PolicyPlan, PolicyRequest, PolicyRequestError, PolicyResult},
+        constrained::{
+            CertifiedStatus, Policy, PolicyPlan, PolicyRequest, PolicyRequestError, PolicyResult,
+            ProofRejections, RankingStats,
+        },
     },
 };
 
@@ -116,6 +119,8 @@ impl Lowered {
 pub enum ProofMode {
     RuntimeGuarded,
     RequireProven,
+    /// Continue searching when a producer cannot be certified over the domain.
+    SearchProven,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct CompileOptions<'a> {
@@ -133,6 +138,8 @@ pub enum CompileStatus {
     Compiled,
     NoPlan,
     BudgetExceeded,
+    NoCertifiedPlan,
+    NoOptimizedPlan,
     /// The sample-optimal selected plan was not proven over the domain.
     /// No claim that every possible alternative is unprovable.
     SelectedPlanUnproven,
@@ -230,6 +237,48 @@ fn certificate(plan: &PolicyPlan, lowered: &Lowered, optimizer: &Optimizer) -> D
     }
 }
 
+/// Maximum direct-core structural counts for an in-domain preference.
+/// General fallback outside the domain may exceed these limits; policy
+/// estimates and runtime predicate guards are separate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CoreLimits {
+    pub operations: Option<usize>,
+    pub checks: Option<usize>,
+    pub scratch_slots: Option<usize>,
+}
+impl CoreLimits {
+    pub fn allows(self, m: Metrics) -> bool {
+        self.operations.is_none_or(|max| m.operations <= max)
+            && self.checks.is_none_or(|max| m.checks <= max)
+            && self.scratch_slots.is_none_or(|max| m.scratch_slots <= max)
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct JointOptions<'a> {
+    pub domain: &'a [Interval],
+    pub weights: Weights,
+    pub limits: CoreLimits,
+}
+fn choose_core(
+    optimizer: &Optimizer,
+    weights: Weights,
+    limits: CoreLimits,
+) -> Option<(u64, Variant)> {
+    optimizer
+        .pareto()
+        .into_iter()
+        .filter_map(|variant| {
+            let metrics = optimizer
+                .candidate(variant)
+                .expect("known variant")
+                .metrics();
+            limits
+                .allows(metrics)
+                .then_some((weights.score(metrics), variant))
+        })
+        .min()
+}
+
 /// A compiled policy retains the original author resource estimates and proof
 /// witnesses. Optimizer metrics are separate, structural core counts.
 #[derive(Debug)]
@@ -241,6 +290,7 @@ pub struct CompiledPolicy {
     stage_index: Vec<Option<usize>>,
     certificate: DomainCertificate,
     preferred: Variant,
+    limits: CoreLimits,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VariantInfo {
@@ -248,6 +298,7 @@ pub struct VariantInfo {
     pub metrics: Metrics,
     pub policy_predicates: usize,
     pub staged_slots: usize,
+    pub eligible_preference: bool,
 }
 impl CompiledPolicy {
     /// Original strategy and proofs, for inspection. Its raw plan does not
@@ -276,17 +327,32 @@ impl CompiledPolicy {
                 metrics: c.metrics(),
                 policy_predicates: self.policy.constraints().len(),
                 staged_slots: self.staged_roles.len(),
+                eligible_preference: self.preference_allowed(c.variant()),
             })
             .collect()
     }
+    pub fn core_limits(&self) -> CoreLimits {
+        self.limits
+    }
+    pub fn preference_allowed(&self, variant: Variant) -> bool {
+        self.optimizer
+            .candidate(variant)
+            .is_some_and(|c| self.limits.allows(c.metrics()))
+    }
     pub fn pareto(&self) -> Vec<Variant> {
-        self.optimizer.pareto()
+        self.optimizer
+            .pareto()
+            .into_iter()
+            .filter(|&v| self.preference_allowed(v))
+            .collect()
     }
     pub fn eliminations(&self, variant: Variant) -> Option<&[Elimination]> {
         self.optimizer.candidate(variant).map(|c| c.evidence())
     }
     pub fn choose(&self, weights: Weights) -> Variant {
-        self.optimizer.choose(weights)
+        choose_core(&self.optimizer, weights, self.limits)
+            .expect("at least one eligible variant")
+            .1
     }
     pub fn stage_index(&self, role: SlotId) -> Option<usize> {
         self.stage_index.get(role.0).copied().flatten()
@@ -298,34 +364,118 @@ pub struct CompileResult {
     pub search: PolicyResult,
     pub certificate: Option<DomainCertificate>,
     pub compiled: Option<CompiledPolicy>,
+    pub proof_rejections: Option<ProofRejections>,
+    pub ranking: Option<RankingStats>,
 }
 
-/// Search the supplied rule library using declared costs and policy samples,
-/// then derive and select variants of that one chosen strategy. This is not a
-/// joint global optimum over every possible optimized strategy.
+/// Search the supplied rule library using declared cost. RuntimeGuarded
+/// and RequireProven select by samples first; SearchProven proves during
+/// search and selects the least declared-cost certified strategy.
 pub fn compile(
     policy: &Policy<'_, '_>,
     request: PolicyRequest<'_>,
     options: CompileOptions<'_>,
 ) -> Result<CompileResult, CompileError> {
-    if options.domain.len() != request.search.available.len() {
-        return Err(CompileError::Domain(ProofError::InputCount {
-            expected: request.search.available.len(),
-            actual: options.domain.len(),
-        }));
-    }
-    let search = policy.plan(request).map_err(CompileError::Search)?;
-    if search.status != SearchStatus::Found {
-        let status = match search.status {
+    validate_domain(request, options.domain)?;
+    let (search, failure, proof_rejections) = if options.proof_mode == ProofMode::SearchProven {
+        let result = policy
+            .plan_certified(request, options.domain)
+            .map_err(CompileError::Search)?;
+        (
+            result.search,
+            certified_status(result.status),
+            Some(result.proof_rejections),
+        )
+    } else {
+        let search = policy.plan(request).map_err(CompileError::Search)?;
+        let failure = match search.status {
             SearchStatus::NoPlan => CompileStatus::NoPlan,
             SearchStatus::BudgetExceeded => CompileStatus::BudgetExceeded,
-            SearchStatus::Found => unreachable!(),
+            SearchStatus::Found => CompileStatus::Compiled,
         };
+        (search, failure, None)
+    };
+    finish(
+        search,
+        failure,
+        options,
+        CoreLimits::default(),
+        proof_rejections,
+        None,
+    )
+}
+
+/// Exhaustively rank certified **ordered goal-prefix DAGs** under a shared
+/// bounded search. Minimize weighted structural core score, then declared
+/// cost, then deterministic discovery order. No partial winner on exhaustion.
+pub fn compile_joint(
+    policy: &Policy<'_, '_>,
+    request: PolicyRequest<'_>,
+    options: JointOptions<'_>,
+) -> Result<CompileResult, CompileError> {
+    validate_domain(request, options.domain)?;
+    let mut rank = |plan: &PolicyPlan| {
+        let lowered = Lowered::new(plan);
+        let optimizer = lowered
+            .optimize(options.domain)
+            .expect("bounded validated numeric plan");
+        // Same proof calculus as search; fail closed if the shared optimizer
+        // does not independently confirm the whole-domain proof.
+        if !certificate(plan, &lowered, &optimizer).all_proven() {
+            return None;
+        }
+        choose_core(&optimizer, options.weights, options.limits).map(|(score, _)| score)
+    };
+    let result = policy
+        .plan_certified_ranked(request, options.domain, &mut rank)
+        .map_err(CompileError::Search)?;
+    finish(
+        result.search,
+        certified_status(result.status),
+        CompileOptions {
+            domain: options.domain,
+            weights: options.weights,
+            proof_mode: ProofMode::SearchProven,
+        },
+        options.limits,
+        Some(result.proof_rejections),
+        result.ranking,
+    )
+}
+
+fn validate_domain(request: PolicyRequest<'_>, domain: &[Interval]) -> Result<(), CompileError> {
+    if domain.len() != request.search.available.len() {
+        return Err(CompileError::Domain(ProofError::InputCount {
+            expected: request.search.available.len(),
+            actual: domain.len(),
+        }));
+    }
+    Ok(())
+}
+fn certified_status(status: CertifiedStatus) -> CompileStatus {
+    match status {
+        CertifiedStatus::Found => CompileStatus::Compiled,
+        CertifiedStatus::NoCertifiedPlan => CompileStatus::NoCertifiedPlan,
+        CertifiedStatus::NoOptimizedPlan => CompileStatus::NoOptimizedPlan,
+        CertifiedStatus::BudgetExceeded => CompileStatus::BudgetExceeded,
+    }
+}
+fn finish(
+    search: PolicyResult,
+    failure: CompileStatus,
+    options: CompileOptions<'_>,
+    limits: CoreLimits,
+    proof_rejections: Option<ProofRejections>,
+    ranking: Option<RankingStats>,
+) -> Result<CompileResult, CompileError> {
+    if search.status != SearchStatus::Found {
         return Ok(CompileResult {
-            status,
+            status: failure,
             search,
             certificate: None,
             compiled: None,
+            proof_rejections,
+            ranking,
         });
     }
     let selected = search.plan.as_ref().expect("found plan");
@@ -334,15 +484,27 @@ pub fn compile(
         .optimize(options.domain)
         .map_err(CompileError::Domain)?;
     let cert = certificate(selected, &lowered, &optimizer);
-    if options.proof_mode == ProofMode::RequireProven && !cert.all_proven() {
+    if options.proof_mode != ProofMode::RuntimeGuarded && !cert.all_proven() {
         return Ok(CompileResult {
             status: CompileStatus::SelectedPlanUnproven,
             search,
             certificate: Some(cert),
             compiled: None,
+            proof_rejections,
+            ranking,
         });
     }
-    let preferred = optimizer.choose(options.weights);
+    let Some((score, preferred)) = choose_core(&optimizer, options.weights, limits) else {
+        return Ok(CompileResult {
+            status: CompileStatus::NoOptimizedPlan,
+            search,
+            certificate: Some(cert),
+            compiled: None,
+            proof_rejections,
+            ranking,
+        });
+    };
+    debug_assert!(ranking.is_none_or(|r| r.best_score == Some(score)));
     let compiled = CompiledPolicy {
         policy: selected.clone(),
         optimizer,
@@ -351,12 +513,15 @@ pub fn compile(
         stage_index: lowered.stage_index,
         certificate: cert.clone(),
         preferred,
+        limits,
     };
     Ok(CompileResult {
         status: CompileStatus::Compiled,
         search,
         certificate: Some(cert),
         compiled: Some(compiled),
+        proof_rejections,
+        ranking,
     })
 }
 
@@ -711,5 +876,197 @@ mod tests {
         .unwrap();
         assert!(compiled.certificate().all_proven());
         assert_eq!(compiled.selected_policy().sample_count(), 0);
+    }
+    #[test]
+    fn search_proven_continues_after_cheaper_unproven_candidate() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let rules = RULES.replace("difference cost 1", "difference cost 3");
+        let s = Synthesis::parse(&format!("{SLOTS}slot approx Angle\n{rules}rule cheap Error target approx -> difference cost 1\n"), &algebra, &[&profile]).unwrap();
+        let p = Policy::parse(&format!("{POLICY}resource cheap work 0 scratch 2\n"), &s).unwrap();
+        let id = |n| s.slot_id(n).unwrap();
+        let inputs = [id("target"), id("position"), id("gain"), id("approx")];
+        let goals = [id("negative")];
+        let context = [algebra.id("Ready").unwrap()];
+        let request = PolicyRequest {
+            search: Request {
+                available: &inputs,
+                goals: &goals,
+                context: &context,
+                budget: 10000,
+                max_states: 100,
+            },
+            samples: &[&[1.0, 0.5, 2.0, 0.5]],
+        };
+        let domain = [
+            interval(1.0, 1.0),
+            interval(0.5, 1.0),
+            interval(2.0, 2.0),
+            interval(-1.0, 1.0),
+        ];
+        let options = CompileOptions {
+            domain: &domain,
+            weights: Weights {
+                operations: 10,
+                checks: 1,
+                scratch_slots: 1,
+            },
+            proof_mode: ProofMode::RequireProven,
+        };
+        assert_eq!(
+            compile(&p, request, options).unwrap().status,
+            CompileStatus::SelectedPlanUnproven
+        );
+        let result = compile(
+            &p,
+            request,
+            CompileOptions {
+                proof_mode: ProofMode::SearchProven,
+                ..options
+            },
+        )
+        .unwrap();
+        assert_eq!(result.status, CompileStatus::Compiled);
+        assert!(result.proof_rejections.unwrap().predicate > 0);
+        let compiled = result.compiled.unwrap();
+        assert!(compiled.certificate().all_proven());
+        assert_eq!(compiled.selected_policy().plan().cost(), 6);
+        let mut wide = domain;
+        wide[2] = interval(2.0, f64::MAX);
+        let result = compile(
+            &p,
+            request,
+            CompileOptions {
+                domain: &wide,
+                proof_mode: ProofMode::SearchProven,
+                ..options
+            },
+        )
+        .unwrap();
+        assert_eq!(result.status, CompileStatus::NoCertifiedPlan);
+        assert!(result.compiled.is_none());
+    }
+
+    #[test]
+    fn joint_ranking_prefers_smaller_core_and_withholds_partial_winner() {
+        let algebra = Algebra::parse(RELATIONS, &[&CATALOG]).unwrap();
+        let profile = SemanticProfile::parse(PROFILE, &CATALOG).unwrap();
+        let s = Synthesis::parse(
+            &format!("{SLOTS}{RULES}rule direct Spring gain target -> spring cost 8\n"),
+            &algebra,
+            &[&profile],
+        )
+        .unwrap();
+        let p = Policy::parse(
+            &format!(
+                "{}resource direct work 2 scratch 8\nrange spring -2 2",
+                POLICY.split("range spring").next().unwrap()
+            ),
+            &s,
+        )
+        .unwrap();
+        let id = |n| s.slot_id(n).unwrap();
+        let inputs = [id("target"), id("position"), id("gain")];
+        let goals = [id("spring")];
+        let context = [algebra.id("Ready").unwrap()];
+        let search = Request {
+            available: &inputs,
+            goals: &goals,
+            context: &context,
+            budget: 10000,
+            max_states: 100,
+        };
+        let request = PolicyRequest {
+            search,
+            samples: &[],
+        };
+        let domain = [interval(-1.0, 1.0), interval(0.0, 0.0), interval(1.0, 2.0)];
+        let weights = Weights {
+            operations: 10,
+            checks: 1,
+            scratch_slots: 1,
+        };
+        let declared = compile(
+            &p,
+            request,
+            CompileOptions {
+                domain: &domain,
+                weights,
+                proof_mode: ProofMode::SearchProven,
+            },
+        )
+        .unwrap()
+        .compiled
+        .unwrap();
+        assert_eq!(declared.selected_policy().plan().cost(), 3);
+        let options = JointOptions {
+            domain: &domain,
+            weights,
+            limits: CoreLimits {
+                operations: Some(1),
+                ..CoreLimits::default()
+            },
+        };
+        let result = compile_joint(&p, request, options).unwrap();
+        assert_eq!(result.status, CompileStatus::Compiled);
+        let ranking = result.ranking.unwrap();
+        assert!(ranking.certified_goals >= 2 && ranking.rejected_goals >= 1);
+        assert_eq!(
+            result
+                .compiled
+                .as_ref()
+                .unwrap()
+                .selected_policy()
+                .plan()
+                .cost(),
+            8
+        );
+        let compiled = result.compiled.unwrap();
+        assert_eq!(compiled.variants()[0].metrics.operations, 1);
+        assert!(compiled.certificate().all_proven());
+        assert_eq!(
+            compiled.runner().evaluate(&[0.5, 0.0, 2.0]).unwrap().1,
+            [1.0]
+        );
+        let budget = result.search.examined - 1;
+        let interrupted = compile_joint(
+            &p,
+            PolicyRequest {
+                search: Request { budget, ..search },
+                ..request
+            },
+            options,
+        )
+        .unwrap();
+        assert_eq!(interrupted.status, CompileStatus::BudgetExceeded);
+        assert!(interrupted.ranking.unwrap().certified_goals > 0);
+        assert_eq!(interrupted.ranking.unwrap().best_score, None);
+        assert!(interrupted.compiled.is_none() && interrupted.search.plan.is_none());
+        let impossible = compile_joint(
+            &p,
+            request,
+            JointOptions {
+                limits: CoreLimits {
+                    operations: Some(0),
+                    ..CoreLimits::default()
+                },
+                ..options
+            },
+        )
+        .unwrap();
+        assert_eq!(impossible.status, CompileStatus::NoOptimizedPlan);
+        assert!(impossible.ranking.unwrap().certified_goals > 0);
+        assert!(impossible.compiled.is_none());
+        let again = compile_joint(
+            &p,
+            request,
+            JointOptions {
+                limits: CoreLimits::default(),
+                ..options
+            },
+        )
+        .unwrap();
+        assert_eq!(again.compiled.unwrap().selected_policy().plan().cost(), 8);
+        assert_eq!(again.ranking.unwrap().best_score, ranking.best_score);
     }
 }

@@ -71,6 +71,9 @@ impl CompiledPolicy {
             .expect("selected variant")
     }
     pub fn runner_with_variant(&self, preferred: Variant) -> Option<PipelineRunner<'_>> {
+        if !self.preference_allowed(preferred) {
+            return None;
+        }
         Some(PipelineRunner {
             compiled: self,
             dispatcher: self.optimizer.dispatcher(preferred)?,
@@ -86,7 +89,15 @@ impl CompiledPolicy {
     ) -> Result<Calibration, PipelineCalibrationError> {
         validate_calibration_shape(samples.len(), rounds)
             .map_err(PipelineCalibrationError::Core)?;
-        let mut runner = self.runner_with_variant(Variant::General).expect("general");
+        // The global reference is allowed internally even when not an eligible
+        // in-domain preference. Return timing preferences only for eligible variants.
+        let mut runner = PipelineRunner {
+            compiled: self,
+            dispatcher: self
+                .optimizer
+                .dispatcher(Variant::General)
+                .expect("general"),
+        };
         for (sample, row) in samples.iter().enumerate() {
             runner
                 .evaluate(row)
@@ -94,6 +105,7 @@ impl CompiledPolicy {
         }
         self.optimizer
             .calibrate(samples, rounds)
+            .map(|report| report.retain_variants(|v| self.preference_allowed(v)))
             .map_err(PipelineCalibrationError::Core)
     }
     /// The public wrapper always checks policy, including general fallback.
@@ -105,6 +117,9 @@ impl CompiledPolicy {
     }
 
     pub fn emit_csharp_with_variant(&self, preferred: Variant) -> Option<String> {
+        if !self.preference_allowed(preferred) {
+            return None;
+        }
         let plan = self.policy.plan();
         let inputs: Vec<_> = plan.inputs().iter().map(|s| s.0).collect();
         let rules: Vec<_> = self
