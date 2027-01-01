@@ -34,3 +34,15 @@ pub mod autodiff;
 
 /// Declarative numeric semantic contracts.
 pub mod semantic_profile;
+
+/// Experimental typed catalog relation algebra.
+pub mod relations;
+
+/// Experimental role-aware multi-input numeric synthesis.
+pub mod synthesis;
+
+/// Conservative proofs and domain-specialized numeric optimization.
+pub mod semantic_optimizer;
+
+/// Unified policy synthesis, optimization and checked emission.
+pub mod semantic_pipeline;

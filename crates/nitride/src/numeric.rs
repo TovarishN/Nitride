@@ -65,7 +65,7 @@ impl Intrinsic {
         }
     }
 
-    fn emit(self, a: &str, b: &str) -> String {
+    pub(crate) fn emit(self, a: &str, b: &str) -> String {
         match self {
             Self::Identity => a.to_owned(),
             Self::Neg => format!("-{a}"),
@@ -98,7 +98,7 @@ pub struct InputSpec<'a> {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Instruction {
+pub(crate) enum Instruction {
     Constant(f64),
     Input(usize),
     Alias(usize),
@@ -107,7 +107,7 @@ enum Instruction {
 
 #[derive(Debug)]
 pub struct Node {
-    instruction: Instruction,
+    pub(crate) instruction: Instruction,
     /// Bit i denotes a dependency on input i. Aliases retain their original
     /// HIR identity and origins.
     pub dependencies: u64,

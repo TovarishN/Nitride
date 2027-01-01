@@ -7,6 +7,16 @@ mod language {
 #[cfg(test)]
 use nitride::numeric::Intrinsic;
 use nitride::numeric::{InputSpec, OperationSpec, Plan};
+mod constraint_demo;
+mod correlation_demo;
+mod joint_transitions_demo;
+mod optimizer_demo;
+mod partition_demo;
+mod pipeline_demo;
+mod proof_search_demo;
+mod relation_demo;
+mod synthesis_demo;
+mod transitions_demo;
 use nitride::{Engine, HostBinding, HostValue, Limits, Program};
 use nitride_codegen::ProgramSource;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -420,6 +430,15 @@ fn main() {
         }
         std::fs::write(path.join("provenance.tsv"), map).unwrap();
         rewrite_fixture(Some(&path));
+        synthesis_demo::run(Some(&path));
+        constraint_demo::run(Some(&path));
+        optimizer_demo::run(Some(&path));
+        pipeline_demo::run(Some(&path));
+        proof_search_demo::run(Some(&path));
+        correlation_demo::run(Some(&path));
+        partition_demo::run(Some(&path));
+        transitions_demo::run(Some(&path));
+        joint_transitions_demo::run(Some(&path));
     }
     benchmark(plan, &program);
     if std::env::var_os("NITRIDE_SCHEDULE_BENCH").is_some() {
@@ -427,7 +446,17 @@ fn main() {
     }
     if std::env::args_os().nth(1).is_none() {
         rewrite_fixture(None);
+        synthesis_demo::run(None);
+        constraint_demo::run(None);
+        optimizer_demo::run(None);
+        pipeline_demo::run(None);
+        proof_search_demo::run(None);
+        correlation_demo::run(None);
+        partition_demo::run(None);
+        transitions_demo::run(None);
+        joint_transitions_demo::run(None);
     }
+    relation_demo::run();
     let result = constraint_example();
     println!(
         "constraints status={:?} best={:?} feasible={}/{}",
@@ -555,6 +584,7 @@ mod tests {
     #[test]
     fn all_guarded_templates_differential() {
         rewrite_fixture(None);
+        synthesis_demo::run(None);
     }
 
     #[test]

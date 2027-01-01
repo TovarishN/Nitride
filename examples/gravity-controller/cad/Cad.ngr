@@ -1,0 +1,14 @@
+syntax module ParametricCad
+{
+  token Number = ['0'..'9']+ ("." ['0'..'9']+)?;
+  syntax Program = Statements:Show*;
+  syntax Show = Value:Expr ";";
+  syntax Expr = Num / Clockwise / Millimetres / ReverseWinding / Bridge / Direct / LengthDimension;
+  syntax Num = Value:Number lowers literal Core.Scalar Value;
+  syntax Clockwise = "clockwise" "(" Value:Expr ")" lowers ParametricCad.Clockwise(Value);
+  syntax Millimetres = "millimetres" "(" Value:Expr ")" lowers ParametricCad.Millimetres(Value);
+  syntax ReverseWinding = "reverse_winding" "(" Value:Expr ")" lowers ParametricCad.ReverseWinding(Value);
+  syntax Bridge = "bridge" "(" Value:Expr ")" lowers ParametricCad.Bridge(Value);
+  syntax Direct = "direct" "(" Value:Expr ")" lowers ParametricCad.Direct(Value);
+  syntax LengthDimension = "length_dimension" "(" Value:Expr ")" lowers ParametricCad.LengthDimension(Value);
+}

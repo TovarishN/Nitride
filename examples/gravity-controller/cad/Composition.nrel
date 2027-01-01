@@ -1,0 +1,37 @@
+# A typed bridge from sketch angle parameters to a controller angle.
+# Cost units are author estimates, not measured execution latency.
+relations 1
+type Core.Scalar
+type ParametricCad.ClockwiseRadians
+type ParametricCad.CounterclockwiseRadians
+type ParametricCad.Millimetres
+type ParametricCad.LengthParameter
+type GravityController.Angle
+type GravityController.Stiffness
+type GravityController.Torque
+operation ParametricCad.ReverseWinding ParametricCad.ClockwiseRadians -> ParametricCad.CounterclockwiseRadians
+operation ParametricCad.Bridge ParametricCad.CounterclockwiseRadians -> GravityController.Angle
+operation ParametricCad.Direct ParametricCad.ClockwiseRadians -> GravityController.Angle
+operation ParametricCad.LengthDimension ParametricCad.Millimetres -> ParametricCad.LengthParameter
+operation spring-effort = GravityController.Spring GravityController.Stiffness GravityController.Angle -> GravityController.Torque
+operation gravity-angle-constructor = GravityController.Angle Core.Scalar -> GravityController.Angle
+capability UnitConvention
+capability CalibratedBridge
+capability ControlTarget
+capability AngleParameter
+capability ActuatorEffort
+capability ForceComputation
+relation calibration-implies-convention refines CalibratedBridge UnitConvention
+relation target-is-parameter refines ControlTarget AngleParameter
+relation effort-is-force refines ActuatorEffort ForceComputation
+relation radians-requires-convention depends ParametricCad.ReverseWinding UnitConvention
+relation bridge-requires-convention depends ParametricCad.Bridge UnitConvention
+relation direct-requires-calibration depends ParametricCad.Direct CalibratedBridge
+relation bridge-produces-target implements ParametricCad.Bridge ControlTarget
+relation direct-produces-target implements ParametricCad.Direct ControlTarget
+relation spring-produces-effort implements spring-effort ActuatorEffort
+relation length-not-angle incompatible ParametricCad.LengthParameter GravityController.Angle
+convert through-radians ParametricCad.ReverseWinding 2
+convert bridge-angle ParametricCad.Bridge 2
+convert calibrated-direct ParametricCad.Direct 1
+convert length-parameter ParametricCad.LengthDimension 1

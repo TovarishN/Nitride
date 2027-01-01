@@ -1,0 +1,21 @@
+synthesis 1
+slot target GravityController.Angle
+slot position GravityController.Angle
+slot velocity GravityController.AngularVelocity
+slot stiffness GravityController.Stiffness
+slot damping GravityController.Damping
+slot limit GravityController.Torque
+slot difference GravityController.Angle
+slot springTorque GravityController.Torque capability Effort
+slot dampingTorque GravityController.Torque capability Effort
+slot desiredTorque GravityController.Torque
+slot negativeLimit GravityController.Torque
+slot upperTorque GravityController.Torque
+slot torque GravityController.Torque capability BoundedTorque
+rule error GravityController.AngleError target position -> difference cost 1
+rule spring GravityController.Spring stiffness difference -> springTorque cost 2
+rule damper GravityController.Damper damping velocity -> dampingTorque cost 2
+rule desired GravityController.SubTorque springTorque dampingTorque -> desiredTorque cost 1
+rule negate GravityController.NegTorque limit -> negativeLimit cost 1
+rule upper GravityController.Upper limit desiredTorque -> upperTorque cost 1
+rule lower GravityController.Lower negativeLimit upperTorque -> torque cost 1
