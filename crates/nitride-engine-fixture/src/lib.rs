@@ -1,5 +1,6 @@
 //! The engine's own test languages, their host functions and compiled parsers:
-//! Engine (`language/`), and Lexical (`lexical/`) for lexical blocks.
+//! Engine (`language/`), Lexical (`lexical/`) for lexical blocks, and Views
+//! (`views/`) for typed syntax views, which all three have.
 // Generated code names the host functions by this crate's path.
 extern crate self as nitride_engine_fixture;
 
@@ -15,6 +16,11 @@ pub mod engine {
 /// The compiled Lexical language.
 pub mod lexical {
     include!(concat!(env!("OUT_DIR"), "/lexical.rs"));
+}
+
+/// The compiled Views language.
+pub mod views {
+    include!(concat!(env!("OUT_DIR"), "/views.rs"));
 }
 
 /// The text of `language/Engine.nproj`.

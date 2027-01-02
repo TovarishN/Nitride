@@ -110,3 +110,5 @@ pub(crate) mod memory;
 pub use shared::shared_storage_bytes;
 
 pub(crate) mod sidecars;
+
+pub mod view;

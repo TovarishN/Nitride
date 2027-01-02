@@ -1,0 +1,7 @@
+// A second grammar module, for a rule and a category named across modules.
+syntax module Words
+{
+  token Name = ['a'..'z' 'à'..'ÿ']+ except "pub" "priv" "nil" "none" "on" "off";
+  token Number = ['0'..'9']+;
+  syntax Pair = "<" Key:Name ">";
+}

@@ -11,6 +11,28 @@ impl std::fmt::Display for BuildError {
 }
 impl std::error::Error for BuildError {}
 
+/// What [`compile_project_with`] does beyond [`compile_project`].
+#[derive(Default)]
+#[non_exhaustive]
+pub struct Options<'a> {
+    /// The host scans, boundaries and preprocessor the grammar names. The
+    /// generated code calls them by their Rust paths, so the crate that
+    /// includes it must depend on theirs.
+    pub natives: Option<&'a Natives>,
+    /// Also emit typed views of the syntax trees, as the module `tree`.
+    pub views: bool,
+}
+impl<'a> Options<'a> {
+    pub fn natives(mut self, natives: &'a Natives) -> Self {
+        self.natives = Some(natives);
+        self
+    }
+    pub fn views(mut self, views: bool) -> Self {
+        self.views = views;
+        self
+    }
+}
+
 /// Prepare a project and emit its Rust tables and interface bindings below
 /// Cargo's `OUT_DIR`. Relative project paths resolve from `CARGO_MANIFEST_DIR`.
 /// `output` must be a single ASCII `.rs` filename. Every project input is
@@ -20,7 +42,7 @@ impl std::error::Error for BuildError {}
 /// `extern crate nitride as nitride_core;` at its crate root, then include this
 /// output in a module. See the standalone calculator and embedding guide.
 pub fn compile_project(project: impl AsRef<Path>, output: &str) -> Result<PathBuf, BuildError> {
-    compile_project_in(project, output, &nitride_core::natives::Natives::NONE)
+    compile_project_with(project, output, &Options::default())
 }
 
 /// [`compile_project`] for a grammar that names host scans, boundaries or a
@@ -30,6 +52,15 @@ pub fn compile_project_in(
     project: impl AsRef<Path>,
     output: &str,
     natives: &Natives,
+) -> Result<PathBuf, BuildError> {
+    compile_project_with(project, output, &Options::default().natives(natives))
+}
+
+/// [`compile_project`] with [`Options`].
+pub fn compile_project_with(
+    project: impl AsRef<Path>,
+    output: &str,
+    options: &Options<'_>,
 ) -> Result<PathBuf, BuildError> {
     let manifest = std::env::var_os("CARGO_MANIFEST_DIR").ok_or_else(|| {
         BuildError(
@@ -44,7 +75,7 @@ pub fn compile_project_in(
         output,
         Path::new(&manifest),
         Path::new(&out),
-        natives,
+        options,
     )?;
     for input in inputs {
         println!("cargo:rerun-if-changed={}", input.display());
@@ -57,7 +88,7 @@ fn generate_into(
     output: &str,
     manifest: &Path,
     out: &Path,
-    natives: &Natives,
+    options: &Options<'_>,
 ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
     if !output.ends_with(".rs")
         || output.len() <= 3
@@ -69,6 +100,7 @@ fn generate_into(
             "output must be a single ASCII .rs filename below OUT_DIR".into(),
         ));
     }
+    let natives = options.natives.unwrap_or(&Natives::NONE);
     let project = if project.is_absolute() {
         project.to_owned()
     } else {
@@ -80,6 +112,9 @@ fn generate_into(
     let json = prepared.data.to_string();
     let mut generated = nitride_codegen::generate_in(&json, natives).map_err(BuildError)?;
     generated.push_str(&nitride_codegen::interfaces(&json).map_err(BuildError)?);
+    if options.views {
+        generated.push_str(&nitride_codegen::views(&json).map_err(BuildError)?);
+    }
     let path = out.join(output);
     std::fs::write(&path, generated)
         .map_err(|error| BuildError(format!("cannot write {}: {error}", path.display())))?;
@@ -134,7 +169,7 @@ mod tests {
             "tiny.rs",
             root,
             &root.join("out"),
-            &Natives::NONE,
+            &Options::default(),
         )
         .unwrap();
         assert_eq!(output, root.join("out/tiny.rs"));
@@ -155,10 +190,36 @@ mod tests {
             "tiny.rs",
             root,
             &root.join("out"),
-            &Natives::NONE,
+            &Options::default(),
         )
         .unwrap();
         assert_ne!(std::fs::read(output).unwrap(), before);
+    }
+
+    #[test]
+    fn views_are_added_only_on_request() {
+        let scratch = Scratch::new();
+        let root = &scratch.0;
+        std::fs::write(
+            root.join("project.json"),
+            r#"{"mode":"syntax","start":"Tiny.Start","grammars":["Main.ngr"]}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("Main.ngr"),
+            "syntax module Tiny { token N = ['0'..'9']+; syntax Start = Value:N; }",
+        )
+        .unwrap();
+        let generate = |options: &Options<'_>| {
+            let (path, _) =
+                generate_into(Path::new("project.json"), "tiny.rs", root, root, options).unwrap();
+            std::fs::read_to_string(path).unwrap()
+        };
+        let plain = generate(&Options::default());
+        let views = generate(&Options::default().views(true));
+        assert!(!plain.contains("pub mod tree"));
+        let added = views.strip_prefix(&plain).expect("the same tables");
+        assert!(added.contains("pub mod tree") && added.contains("pub fn value("));
     }
 
     #[test]
@@ -178,7 +239,7 @@ mod tests {
                 output,
                 &scratch.0,
                 &scratch.0,
-                &Natives::NONE,
+                &Options::default(),
             )
             .unwrap_err();
             assert!(error.to_string().contains("filename"), "{output}: {error}");
@@ -197,7 +258,7 @@ mod tests {
             "language.rs",
             &scratch.0,
             &scratch.0,
-            &Natives::NONE,
+            &Options::default(),
         )
         .unwrap_err();
         assert!(error.to_string().contains("project.json"));

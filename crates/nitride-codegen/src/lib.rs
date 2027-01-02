@@ -2,6 +2,7 @@ mod context;
 mod interfaces;
 mod lexical;
 mod syntax;
+mod views;
 use nitride_core::natives::Natives;
 use serde_json::Value;
 mod runtime;
@@ -11,6 +12,7 @@ mod wit;
 pub use interfaces::interfaces;
 pub use runtime::LoadedLanguage;
 use std::collections::{HashMap, HashSet};
+pub use views::views;
 pub use wit::{binding_wit, kebab as wit_name, wit};
 
 fn text(v: &Value) -> Result<&str, String> {

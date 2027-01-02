@@ -1,0 +1,7 @@
+language Views
+{
+  extensions .views;
+  grammar Words.ngr;
+  grammar Views.ngr;
+  start Views.File;
+}
