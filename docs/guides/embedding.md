@@ -125,9 +125,9 @@ profiles cannot compile or execute through the facade.
 
 ## Compatibility contract
 
-The facade follows the workspace version, currently `0.4.0`. Public source APIs,
+The facade follows the workspace version. Public source APIs,
 including re-exported core types, remain compatible within a `0.x` minor series:
-`0.4.x` patch releases must not require source migrations. Breaking changes require
+patch releases must not require source migrations. Breaking changes require
 a new minor release and migration notes. Before `1.0`, a minor upgrade can require
 application changes.
 

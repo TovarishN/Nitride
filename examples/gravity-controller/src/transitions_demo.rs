@@ -28,7 +28,7 @@ fn sample(i: usize) -> [f64; 6] {
     };
     [
         target,
-        if i % 2 == 0 { 0.0 } else { -0.0 },
+        if i.is_multiple_of(2) { 0.0 } else { -0.0 },
         0.0,
         4.0,
         2.0,

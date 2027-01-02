@@ -214,10 +214,17 @@ impl BatchRunner {
                     .map(ExecuteError::OutsideDomain)
             };
             self.status[lane] = Some(error.map_or(Ok(self.plan.variant()), Err));
-            for i in 0..width {
-                // Invalid lanes are isolated; initialize them rather than
-                // reading malformed input or stale data.
-                self.inputs[i * self.capacity + lane] = if error.is_none() { input[i] } else { 0. };
+            // Invalid lanes are isolated; initialize them rather than reading
+            // malformed input or stale data.
+            let lanes = self.inputs.iter_mut().skip(lane).step_by(self.capacity);
+            if error.is_none() {
+                for (slot, &value) in lanes.zip(input) {
+                    *slot = value;
+                }
+            } else {
+                for slot in lanes.take(width) {
+                    *slot = 0.;
+                }
             }
         }
         let simd = self.use_simd(n);

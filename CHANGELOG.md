@@ -7,6 +7,9 @@ their linked reports.
 
 ## Unreleased
 
+- `nitride --help` lists every command; unreadable sources name their path.
+- Add the MIT license text at the repository root.
+
 ### Global execution planning experiment
 
 - Profile guarded singleton sequential, incremental, parallel, scalar-batch and SIMD engines plus fused policy subsets, choosing a disjoint architecture with bounded exact-cover search under a shared value-buffer budget. Gravity selects fusion plus incremental execution with a 64.1% lower modeled score and verifies 24,576 bitwise results. [Guide](docs/guides/global-execution-planning.md).
@@ -113,7 +116,12 @@ their linked reports.
   [December plan](docs/superpowers/plans/2026-12-31-nitride-improvements.md) for
   performance work and open acceptance gates.
 
-### Merged after 0.4.0
+## [0.5.0](https://github.com/TovarishN/Nitride/releases/tag/v0.5.0) — 2026-12-20
+
+[Release notes](docs/releases/0.5.0.md) ·
+[Changes since 0.4.0](https://github.com/TovarishN/Nitride/compare/v0.4.0...v0.5.0).
+
+### Authoring and testing
 
 - Versioned lexical libraries, standalone language starters and bounded authoring
   fixes. [PR #53](https://github.com/TovarishN/Nitride/pull/53), [authoring guide](docs/guides/authoring.md).
@@ -121,7 +129,7 @@ their linked reports.
   tests and VS Code Testing backed by cancellable native workers.
   [PR #54](https://github.com/TovarishN/Nitride/pull/54), [testing guide](docs/guides/language-testing.md).
 
-### Current feature branch — not merged or released
+### Engine, editor and embedding
 
 **Breaking: C# moved to [CSNitride](https://github.com/TovarishN/CSNitride).** Nitride no longer
 contains a C# parser.
