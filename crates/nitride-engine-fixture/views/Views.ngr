@@ -1,0 +1,38 @@
+// Every shape typed syntax views give a field or a rule.
+syntax module Views
+{
+  using Words;
+
+  syntax File = Items:Item*;
+  syntax Item = Let / Mixed / Same / Group / Words.Pair / Use / Option / Bare;
+  // Required, optional and word-only fields; a rule of words.
+  syntax Let = "let" Visible:LetWord? Name:Name "=" Value:Expr ";";
+  syntax LetWord = "pub" / "priv";
+  syntax Mixed = "mixed" Either:(Name / Number) Maybe:(Name / "none") State:("on" / "off") ";";
+  // One label twice, and one over several rules.
+  syntax Same = "same" Value:Name ("," Value:Name)? ";";
+  syntax Group = "group" List:(Name; ",")* Entry:("[" Number Name "]")? ";";
+  // Fields named like Rust's words and the views' own methods.
+  syntax Option = "option" Type:Name Text:Name Id:Name ";";
+  // A rule listed both itself and inside another choice.
+  syntax Use = "use" Target:Target ";";
+  syntax Target = Call / Callable;
+  syntax Callable = Member / Call;
+  syntax Member = Base:Name "." Name:Name;
+  syntax Call = Function:Name "(" ")";
+  // A child without a label.
+  syntax Bare = "bare" Name ";";
+  extensible syntax Expr
+  {
+    | Num = Value:Number
+    | Ref = Name
+    | Paren = "(" Inner:Expr ")"
+    | Add = Left:Expr "+" Right:Expr precedence 1 left
+    | Negate = "-" Operand:Expr precedence 2
+    // Stands for its element, except for the word, which has none.
+    | transparent Plain = Words.Pair / "nil"
+    // These tie, which makes an Ambiguous node.
+    | Left = "tie" Name
+    | Right = "tie" Name
+  }
+}

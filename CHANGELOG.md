@@ -9,6 +9,9 @@ their linked reports.
 
 - `nitride --help` lists every command; unreadable sources name their path.
 - Add the MIT license text at the repository root.
+- Generate typed views of syntax trees: a Rust type for each syntax rule and a
+  method for each field, so a grammar change is a compile error in the code that
+  reads it. Off by default. [Guide](docs/guides/embedding.md#typed-syntax-views).
 
 ### Global execution planning experiment
 

@@ -5,6 +5,7 @@ mod natives;
 fn main() {
     compile("language/Engine.nproj", "engine.rs");
     compile("lexical/project.json", "lexical.rs");
+    compile("views/Views.nproj", "views.rs");
     println!("cargo:rerun-if-changed=src/natives.rs");
 }
 
@@ -18,8 +19,9 @@ fn compile(project: &str, output: &str) {
     for input in &prepared.inputs {
         println!("cargo:rerun-if-changed={}", input.display());
     }
-    let generated =
-        nitride_codegen::generate_in(&prepared.data.to_string(), &natives::NATIVES).unwrap();
+    let data = prepared.data.to_string();
+    let mut generated = nitride_codegen::generate_in(&data, &natives::NATIVES).unwrap();
+    generated += &nitride_codegen::views(&data).unwrap();
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     std::fs::write(out.join(output), generated).unwrap();
 }

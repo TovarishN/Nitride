@@ -123,6 +123,72 @@ including `parse_snapshot_generated` with the generated `PARSER`, remain availab
 for applications that need incremental/generated parsing or recovery. Syntax-only
 profiles cannot compile or execute through the facade.
 
+## Typed syntax views
+
+Code that reads a syntax tree can name rules and fields as Rust types and
+methods instead of strings. Ask for them in `build.rs`:
+
+```rust
+use nitride::build::{Options, compile_project_with};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    compile_project_with("language/project.json", "rates.rs", &Options::default().views(true))?;
+    Ok(())
+}
+```
+
+The output then also has a module `tree`, with a module inside for each grammar
+module. For a grammar module `Rates` with
+
+```text
+syntax File = Items:Item*;
+syntax Item = Rate / Note;
+syntax Rate = "rate" From:Name "/" To:Name "=" Value:Number Unit:Name? ";";
+syntax Note = "note" Body:(Name / Number) ";";
+```
+
+a reader is
+
+```rust
+use language::tree::{self, rates::{Item, NoteBody}};
+
+let tree = tree::parse(source, Limits::default(), ParseOptions::default())?;
+for item in tree.root().items() {
+    match item {
+        Item::Rate(rate) => {
+            let unit = rate.unit().map(|unit| unit.text()); // an Option
+            add(rate.from().text(), rate.to().text(), rate.value().text(), unit);
+        }
+        Item::Note(note) => match note.body() {
+            NoteBody::Name(name) => println!("{}", name.text()),
+            NoteBody::Number(number) => println!("{}", number.text()),
+        },
+    }
+}
+```
+
+- A rule that is only a choice of rules is an enum, as is an extensible
+  category. Other syntax rules are structs; token rules are `view::Token`.
+- A field is a value, an `Option` or an iterator, as the grammar allows. One that
+  can hold several rules has an enum named after the rule and field.
+- Every view has `id()`, `span()` (byte offsets) and `text()`. A field with one of
+  those names, `cast` or a Rust keyword gets an underscore: `Type` is `type_()`.
+- `tree::parse` also fails on an ambiguous parse, and always keeps alias nodes.
+
+**Words leave nothing in the tree.** A field such as `State:("on" / "off")` has no
+method; the type's documentation says so. Give the words a rule of their own,
+`State:Switch` with `syntax Switch = "on" / "off";`, and read its `text()`. In
+`Value:(Name / "none")` the word makes the field an `Option`. Children without a
+label have no method either, unless the rule is only a choice of them.
+
+Existing code can move over in steps: `tree.syntax()` is the ordinary
+`SyntaxTree`, a view's `id()` is its node there, and `Rate::cast(&tree, id)`
+returns the view of a node, or `None` if it is something else.
+
+Generation fails, naming the rules, when two names would be the same in Rust or
+one cannot be used there. Views read strict parses only, not recovered trees or
+incremental snapshots.
+
 ## Compatibility contract
 
 The facade follows the workspace version. Public source APIs,

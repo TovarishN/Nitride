@@ -1,0 +1,10 @@
+let a = 1;
+let pub é = -(b + <c>) + nil; // a word, a pair and a comment
+mixed a none on;
+mixed 2 b off;
+same a; same a, b;
+group; group a, b [3 c];
+<k>
+use f(); use a.b;
+option a b c;
+bare x;
