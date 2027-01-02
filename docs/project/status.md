@@ -1,8 +1,10 @@
 # Current project status
 
-Updated December 31, 2026. The last independently verified published checkpoint is
-[**0.4.0**](https://github.com/TovarishN/Nitride/releases/tag/v0.4.0).
-[Release notes and verification](../releases/0.4.0.md) cover the three native platforms.
+Updated January 2, 2027. The latest published release is
+[**0.5.0**](https://github.com/TovarishN/Nitride/releases/tag/v0.5.0), published December 20, 2026
+by a passing release workflow for the three native platforms ([notes](../releases/0.5.0.md)).
+Its packages have no separate installed-editor acceptance record; the last release with one is
+[0.4.0](../releases/0.4.0.md).
 Engine milestones, background analysis, independent document scheduling and the
 release-training fix were merged through [PR #43](https://github.com/TovarishN/Nitride/pull/43),
 [PR #44](https://github.com/TovarishN/Nitride/pull/44),
@@ -15,10 +17,8 @@ with all hosted checks passing. Visual acceptance and painted-frame latency rema
 
 ## December 31 development checkpoint
 
-The locally recorded main revision `dc0ea95` contains workspace version 0.5.0
-and its [release preparation notes](../releases/0.5.0.md). The published 0.5.0
-artifact was not independently verified in this environment. The 0.4.0 claims
-above are historical. The following are already present in the recorded main:
+The recorded main revision `dc0ea95` follows the 0.5.0 release. It contains the
+following; the first two items shipped in 0.5.0 and the others are unreleased:
 
 - C# ownership moved to CSNitride; the Engine fixture supplies engine tests.
 - Manifest composition, explicit workspace selection and inline rewrite provenance
@@ -92,7 +92,7 @@ acquisition failures before checkout, confirmed by GitHub annotations. The later
 records timings, annotations and the distinction from subsequent local branch work.
 No runner, timeout or concurrency settings were changed for that finding.
 
-## Unreleased Rust embedding
+## Rust embedding
 
 The development tree adds a [`nitride` facade](../guides/embedding.md), optional Cargo
 build-script support, and a [standalone calculator](../../examples/embedded-calculator/)
@@ -101,7 +101,7 @@ that owns its grammar and catalog. Default runtime dependencies are limited to
 Parse/check/preflight/execute errors retain diagnostics and invocation traces,
 and whole-program preflight precedes host effects. The guide documents the
 `0.x` source compatibility contract and generated-code version boundaries.
-The facade is not part of the published 0.4.0 checkpoint and has not been
+The facade first shipped in the 0.5.0 source release and has not been
 published to crates.io. Local macOS checks and an external copied-consumer
 acceptance exercise the recipe; hosted cross-platform validation remains pending.
 

@@ -95,6 +95,7 @@ are separate claims; see [current status](project/status.md) for remaining limit
 
 - [Changelog](../CHANGELOG.md): published releases and unreleased work.
 - [macOS CI investigation](testing/macos-runner-capacity.md): hosted-runner capacity failures and the later passing checkpoint.
+- [0.5.0 release notes](releases/0.5.0.md).
 - [0.4.0 release](releases/0.4.0.md) and [packaged editor acceptance](releases/0.4.0-editor-acceptance.md).
 - [Authoring acceptance](testing/authoring-acceptance.md) and [language-testing acceptance](testing/language-testing-acceptance.md).
 - [Editor responsiveness](benchmarks/reports/benchmark-2026-11-09-editor-responsiveness.md), [projection](benchmarks/reports/benchmark-2026-11-09-editor-projection.md) and [projection walks](benchmarks/reports/benchmark-2026-11-09-projection-walk.md).

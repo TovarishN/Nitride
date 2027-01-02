@@ -3,8 +3,8 @@
 Updated December 31, 2026. The original November 10 section tracks the eight suggestions from the project
 review and the local follow-up on `codex/parser-structure-and-docs`. The recorded
 implementation and documentation commits are local branch work, not a released
-checkpoint or hosted cross-platform acceptance. The published version remains
-0.4.0; [current status](status.md) separates merged development from local work.
+checkpoint or hosted cross-platform acceptance. At that time the published version was
+0.4.0; 0.5.0 has since included it. [Current status](status.md) separates merged development from local work.
 
 ## December 31 follow-up
 

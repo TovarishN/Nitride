@@ -2,6 +2,7 @@ use nitride_core::*;
 mod new_language;
 mod project_debugger;
 mod test_command;
+mod usage;
 
 fn main() -> std::process::ExitCode {
     match run() {
@@ -43,6 +44,12 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             return Err("test runs do not accept grants".into());
         }
         return test_command::run(&args[1..]);
+    }
+    if let [arg] = args.as_slice()
+        && matches!(arg.as_str(), "--help" | "-h" | "help")
+    {
+        println!("{}", usage::HELP);
+        return Ok(true);
     }
     if args.first().is_some_and(|a| a == "new") {
         new_language::run(&args)?;
@@ -407,8 +414,14 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         );
         return Ok(true);
     }
-    let path = match args.as_slice() { [path] => path, [flag, path] if flag == "--observe" => path, _ => return Err("usage: nitride prepare <project.nproj|project.json> [--output <language.json>] | catalog [<file.ncatalog>...] | interface [--target rust|wit|wit-binding] <project.nproj|project.json> | conform calendar|<project.nproj|project.json> | parse <project.nproj|project.json> <source>... | run <project.nproj|project.json> <source>... | debug <project.nproj|project.json> <source>... | binding draft <project.nproj|project.json> <interface> <component.wasm> | [--grant <effect>]... | --calendar <source> | <source.portable> | --observe <source> | --functions <source> | --calls <source> | --dates <source> [--today yyyy-MM-dd] | --rewrites <source> [--today yyyy-MM-dd] | --inference <source> | --namespaces <source> | --power <source> | --parse-xml <source> | --parse-composition <source> | --bench <source> <iterations> | --recover <profile> <source> | --recover-batch | extension <description.json> --out <folder> [--editor vscode|zed] [--server <program> --platform <id>] | lsp | --version".into()) };
-    let result = nitride_cli::observe(&std::fs::read_to_string(path)?);
+    let path = match args.as_slice() {
+        [path] if !path.starts_with('-') => path,
+        [flag, path] if flag == "--observe" => path,
+        _ => return Err(usage::HELP.into()),
+    };
+    let source = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {path}: {e}\nRun `nitride --help` for the commands."))?;
+    let result = nitride_cli::observe(&source);
     println!("{result}");
     Ok(result["ok"] == true)
 }

@@ -223,7 +223,7 @@ members with a warning. Package and install for your host, for example:
 
 ```sh
 scripts/package-vscode.sh darwin-arm64
-code --install-extension dist/nitride-0.4.0-darwin-arm64.vsix
+code --install-extension dist/nitride-$(python3 scripts/version.py check)-darwin-arm64.vsix
 ```
 
 Other packaging targets are `linux-x64` and `win32-x64`. That build trains the
@@ -235,7 +235,7 @@ as a release:
 
 ```sh
 scripts/package-vscode.sh --no-pgo darwin-arm64
-code --install-extension dist/no-pgo/nitride-0.4.0-darwin-arm64.vsix
+code --install-extension dist/no-pgo/nitride-$(python3 scripts/version.py check)-darwin-arm64.vsix
 ```
 
 A file can also choose its language with a Nitrogen signature such as
@@ -281,6 +281,10 @@ agreement with Nitrogen is not a product acceptance requirement.
 | [JSON comparison](docs/benchmarks/json/json-comparison.md) | Generated JSON parser against System.Text.Json, throughput work, warm-up on other files |
 | [Incremental checkpoint](docs/archive/stages/stage34-evidence.md) | Edit measurements and Roslyn baseline |
 | [Latest recorded parser checkpoint](docs/archive/stages/stage44-evidence.md) | Paired timings, recovery filtering, validation |
+
+## License
+
+Nitride is available under the [MIT license](LICENSE).
 
 ## Credits
 

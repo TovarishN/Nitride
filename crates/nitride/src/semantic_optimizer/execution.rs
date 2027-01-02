@@ -347,7 +347,7 @@ pub(crate) fn validate_calibration_shape(
     if !(1..=256).contains(&samples) {
         return Err(CalibrationError::SampleCount);
     }
-    if !(3..=9).contains(&rounds) || rounds % 2 == 0 {
+    if !(3..=9).contains(&rounds) || rounds.is_multiple_of(2) {
         return Err(CalibrationError::RoundCount);
     }
     Ok(())
